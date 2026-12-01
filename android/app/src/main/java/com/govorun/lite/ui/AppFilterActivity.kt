@@ -1,88 +1,56 @@
 package com.govorun.lite.ui
 
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.drawable.Drawable
 import android.os.Bundle
-import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.runtime.*
 import com.govorun.lite.ui.design.GovorunTheme
-import com.govorun.lite.ui.filter.AppFilterScreen
-import com.govorun.lite.ui.filter.FilterApp
+import com.govorun.lite.ui.filter.*
 import com.govorun.lite.util.Prefs
+import com.product.ui.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class AppFilterActivity : ComponentActivity() {
-    private var apps by mutableStateOf<List<FilterApp>>(emptyList())
-    private var mode by mutableStateOf(Prefs.APP_FILTER_BLACKLIST)
+    private var visit by mutableIntStateOf(0)
+
+    override fun onResume() {
+        super.onResume()
+        visit++
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        mode = Prefs.getAppFilterMode(this)
-        val savedPackages = Prefs.getAppFilterPackages(this)
-        setContent {
-            GovorunTheme {
-                AppFilterScreen(
-                    apps = apps,
-                    mode = mode,
-                    onBack = ::finish,
-                    onMode = ::changeMode,
-                    onToggle = ::toggleApp,
-                )
+        setContent { GovorunTheme { Filter(visit) } }
+    }
+
+    @Composable
+    private fun Filter(visit: Int) {
+        var mode by remember(visit) { mutableStateOf(Prefs.getAppFilterMode(this)) }
+        var selected by remember(visit) { mutableStateOf(Prefs.getAppFilterPackages(this)) }
+        var apps by remember { mutableStateOf<List<AppRuleItem>?>(null) }
+        fun select(pkg: String, add: Boolean) {
+            val current = Prefs.getAppFilterPackages(this)
+            selected = if (add) current + pkg else current - pkg
+            Prefs.setAppFilterPackages(this, selected)
+        }
+        fun changeMode(value: String) {
+            mode = value
+            Prefs.setAppFilterMode(this, value)
+        }
+        val include = mode == Prefs.APP_FILTER_WHITELIST
+        AppFilterScreen("Где показывать птичку", if (include) "Показывать в приложениях" else "Скрывать в приложениях",
+            apps, selected.associateWith { null }, ::finish, { select(it, true) }, { select(it, false) }) {
+            SettingsSection("Показывать птичку") {
+                SettingsRadioRow(title = "Кроме выбранных приложений", selected = !include, onClick = { changeMode(Prefs.APP_FILTER_BLACKLIST) })
+                ProductDivider()
+                SettingsRadioRow(title = "Только в выбранных приложениях", selected = include,
+                    summary = if (include && selected.isEmpty()) "Пока список пуст, птичка видна во всех приложениях." else null,
+                    onClick = { changeMode(Prefs.APP_FILTER_WHITELIST) })
             }
         }
-        lifecycleScope.launch {
-            apps = withContext(Dispatchers.IO) { loadApps(savedPackages) }
-        }
-    }
-
-    private fun changeMode(value: String) {
-        mode = value
-        save()
-    }
-
-    private fun toggleApp(packageName: String) {
-        apps = apps.map {
-            if (it.packageName == packageName) it.copy(checked = !it.checked) else it
-        }.sortedWith(compareByDescending<FilterApp> { it.checked }.thenBy { it.label.lowercase() })
-        save()
-    }
-
-    private fun save() {
-        Prefs.setAppFilterMode(this, mode)
-        Prefs.setAppFilterPackages(
-            this,
-            apps.filter { it.checked }.mapTo(mutableSetOf()) { it.packageName },
-        )
-    }
-
-    private fun loadApps(saved: Set<String>): List<FilterApp> {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return packageManager.queryIntentActivities(launcher, 0)
-            .map { it.activityInfo.packageName }
-            .distinct()
-            .filter { it != packageName }
-            .map { packageName ->
-                val info = runCatching {
-                    packageManager.getApplicationInfo(packageName, 0)
-                }.getOrNull()
-                FilterApp(
-                    label = info?.let(packageManager::getApplicationLabel)?.toString()
-                        ?: packageName,
-                    packageName = packageName,
-                    icon = info?.let(packageManager::getApplicationIcon),
-                    checked = packageName in saved,
-                )
-            }
-            .sortedWith(compareByDescending<FilterApp> { it.checked }.thenBy { it.label.lowercase() })
+        LaunchedEffect(visit) { apps = withContext(Dispatchers.IO) { installedRuleApps(this@AppFilterActivity, selected) } }
     }
 }

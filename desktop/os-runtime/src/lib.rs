@@ -7,11 +7,12 @@ pub mod capture;
 pub mod insertion;
 #[cfg(feature = "keyboard")]
 pub mod keyboard;
-#[cfg(feature = "inference")]
+#[cfg(any(feature = "inference", feature = "gigaam-v4"))]
 pub mod inference;
-#[cfg(feature = "inference")]
+#[cfg(any(feature = "inference", feature = "gigaam-v4"))]
 pub mod inference_model;
-#[cfg(feature = "inference")]
+#[cfg(any(feature = "inference", feature = "gigaam-v4"))]
+#[cfg_attr(feature = "gigaam-v4", path = "gigaam_v4.rs")]
 mod pinned_asr;
 pub mod recognition;
 pub mod model_cache;
@@ -20,7 +21,7 @@ pub mod backend_retry;
 pub mod setup;
 #[cfg(all(feature = "capture", feature = "keyboard"))]
 pub mod media;
-#[cfg(feature = "inference")]
+#[cfg(any(feature = "inference", feature = "gigaam-v4"))]
 pub mod vad;
 
 #[cfg(feature = "network")]
@@ -32,8 +33,8 @@ pub mod applications;
 #[cfg(feature="clipboard")]
 pub mod clipboard;
 
-#[cfg(feature = "benchmark")]
+#[cfg(all(feature = "benchmark-tools", any(feature = "inference", feature = "gigaam-v4")))]
 pub mod benchmark;
 
-#[cfg(feature = "benchmark")]
+#[cfg(all(feature = "benchmark-tools", any(feature = "inference", feature = "gigaam-v4")))]
 pub mod benchmark_system;

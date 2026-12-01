@@ -10,12 +10,12 @@ import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Buffered microphone → shared VAD → ordered recognition. */
 class VadRecorder(private val context: Context) {
@@ -27,9 +27,15 @@ class VadRecorder(private val context: Context) {
         private const val VAD_MODEL_ASSET = "silero_vad.onnx"
         private const val SEGMENT_QUEUE_CAPACITY = 8
         internal const val MAX_SPEECH_SEGMENT_SECONDS = 30.0f
-        // Tail buffer is only an emergency flush path. It may retain two
-        // maximum segments so trimming cannot race a 30-second VAD boundary.
-        private const val MIN_TAIL_BYTES = SAMPLE_RATE * 2 / 4           //  0.25s
+
+        // Signed PCM16 noise below -66 dBFS can be present on an otherwise silent microphone.
+        internal fun hasMicrophoneSignal(pcm: ByteArray): Boolean {
+            for (i in 1 until pcm.size step 2) {
+                val sample = (pcm[i].toInt() shl 8) or (pcm[i - 1].toInt() and 0xff)
+                if (sample >= 16 || sample <= -16) return true
+            }
+            return false
+        }
 
         // Reuse VAD between sessions; microphone capture never waits for it.
         @Volatile private var sharedVad: Vad? = null
@@ -37,11 +43,12 @@ class VadRecorder(private val context: Context) {
         private val vadLock = Any()
 
         fun warmUp(context: Context) {
-            getOrBuildVad(context, Prefs.getPauseLengthSeconds(context))
+            getOrBuildVad(context, Prefs.getPauseLengthSeconds(context, atEnd = true))
         }
 
-        internal fun createSessionVad(context: Context, minSilenceSeconds: Float): Vad =
-            synchronized(vadLock) { buildVad(context, minSilenceSeconds) }
+        internal fun createSessionVad(context: Context, minSilenceSeconds: Float,
+            minSpeechSeconds: Float = 0.25f, threshold: Float = 0.5f): Vad =
+            synchronized(vadLock) { buildVad(context, minSilenceSeconds, minSpeechSeconds, threshold) }
 
         // Pause changes require a new native VAD.
         fun getOrBuildVad(context: Context, minSilenceSeconds: Float): Vad =
@@ -58,13 +65,13 @@ class VadRecorder(private val context: Context) {
                 }
             }
 
-        private fun buildVad(context: Context, minSilenceSeconds: Float): Vad {
-            val modelPath = ensureVadModelPath(context)
+        private fun buildVad(context: Context, minSilenceSeconds: Float,
+            minSpeechSeconds: Float = 0.25f, threshold: Float = 0.5f): Vad {
             val sileroConfig = SileroVadModelConfig(
-                model = modelPath,
-                threshold = 0.5f,
+                model = VAD_MODEL_ASSET,
+                threshold = threshold,
                 minSilenceDuration = minSilenceSeconds,
-                minSpeechDuration = 0.25f,
+                minSpeechDuration = minSpeechSeconds,
                 windowSize = VAD_WINDOW_SIZE,
                 maxSpeechDuration = MAX_SPEECH_SEGMENT_SECONDS
             )
@@ -76,33 +83,22 @@ class VadRecorder(private val context: Context) {
                 provider = "cpu",
                 debug = false
             )
-            return Vad(null, vadConfig)
-        }
-
-        private fun ensureVadModelPath(context: Context): String {
-            val dir = File(context.filesDir, "models/vad").also { it.mkdirs() }
-            val f = File(dir, VAD_MODEL_ASSET)
-            if (f.exists() && f.length() > 100_000) return f.absolutePath
-            Log.i(TAG, "Extracting bundled Silero VAD model from assets…")
-            context.assets.open(VAD_MODEL_ASSET).use { input ->
-                f.outputStream().use { output -> input.copyTo(output) }
-            }
-            Log.i(TAG, "VAD model ready (${f.length()} bytes)")
-            return f.absolutePath
+            return Vad(context.assets, vadConfig)
         }
     }
 
     @Volatile var isActive = false
         private set
     private var recognitionLease: RecognitionSessionArbiter.Lease? = null
-    private var job: kotlinx.coroutines.Job? = null
+    private var job: Job? = null
     @Volatile private var microphone: MicrophoneCapture? = null
-    private var stopTailMilliseconds = 0L
-    @Volatile private var stopAtMs: Long = Long.MAX_VALUE
+    internal val firstAcceptedPcm get() = microphone?.firstAcceptedPcm
+    @Volatile private var stopRequested = false
     // Explicit cancel differs from stop: stop flushes and delivers the tail,
     // cancel releases the microphone but discards every queued or in-flight
     // result. This is required by the tap-to-confirm overlay's cross button.
     @Volatile private var discardOutput = false
+
 
     fun start(
         scope: CoroutineScope,
@@ -120,22 +116,21 @@ class VadRecorder(private val context: Context) {
         // Notify only on speech/silence transitions.
         onSpeechActive: (Boolean) -> Unit = {},
         // Dictionary capture can override the normal pause threshold.
-        minSilenceSeconds: Float = Prefs.getPauseLengthSeconds(context),
+        minSilenceSeconds: Float = Prefs.getPauseLengthSeconds(context, atEnd = true),
         preparedCapture: MicrophoneCapture? = null,
+        onSilentCapture: (() -> Unit)? = null,
     ) {
         if (isActive) { preparedCapture?.discard(scope); return }
         val lease = RecognitionSessionCoordinator.process.acquirePrimary() ?: run { preparedCapture?.discard(scope); return }
         recognitionLease = lease
         isActive = true
-        stopAtMs = Long.MAX_VALUE
+        stopRequested = false
         discardOutput = false
 
         val input = preparedCapture ?: MicrophoneCapture.open(context, scope)
         if (input == null) { isActive = false; releaseRecognitionLease(); return }
         microphone = input
         val windowBytes = VAD_WINDOW_SIZE * 2
-        stopTailMilliseconds = com.govorun.lite.shared.SharedDictationRules.processingLimits
-            .getLong("stopTailMilliseconds")
         Log.i(TAG, "VAD recording started (mic capturing)")
 
         job = scope.launch(Dispatchers.IO) {
@@ -150,7 +145,7 @@ class VadRecorder(private val context: Context) {
                 this@VadRecorder.microphone = null
                 withContext(NonCancellable + Dispatchers.Main) { onDone(false) }
                 this@VadRecorder.isActive = false
-                stopAtMs = Long.MAX_VALUE
+                stopRequested = false
                 return@launch
             }
             // All access to the shared native VAD uses the same lock.
@@ -163,16 +158,15 @@ class VadRecorder(private val context: Context) {
                 // and sends the segments on.
                 val segmenter = SpeechSegmenter(vad)
                 var capturedBytes = 0L
+                var receivedSignal = onSilentCapture == null
                 // Tracks isSpeechDetected() across windows so we only emit
                 // edge events to onSpeechActive (start of speech, end of
                 // speech). Initial false matches VAD's post-reset state.
                 var prevSpeechDetected = false
 
-                fun send(segments: List<SpeechSegmenter.Segment>) {
+                suspend fun send(segments: List<SpeechSegmenter.Segment>) {
                     for (segment in segments) {
-                        if (!segmentChannel.trySend(segment.pcm).isSuccess) {
-                            Log.w(TAG, "Segment queue full — dropping segment (transcriber too slow)")
-                        }
+                        segmentChannel.send(segment.pcm)
                         // Report this segment's duration in milliseconds. Short
                         // phrases (~700ms «ага») would round to 0 seconds and
                         // disappear if we converted here — accumulator on the
@@ -184,7 +178,9 @@ class VadRecorder(private val context: Context) {
 
                 try {
                     for (pcmWindow in capture.frames) {
+
                         capturedBytes += pcmWindow.size
+                        if (!receivedSignal) receivedSignal = hasMicrophoneSignal(pcmWindow)
                         // The shared native VAD: accepting a window and reading its segments stay in one critical section.
                         val (segments, speechNow) = synchronized(vadLock) { segmenter.accept(pcmWindow) to segmenter.speech() }
                         send(segments)
@@ -198,24 +194,21 @@ class VadRecorder(private val context: Context) {
                     // The microphone is done; riding streams hear it now, not after recognition.
                     RecognitionSessionCoordinator.process.endPrimaryCapture(lease)
                     onRecordingDuration(capturedBytes * 1000L / (SAMPLE_RATE * 2))
-                    val stoppedByButton = stopAtMs != Long.MAX_VALUE
-                    val beforeFlush = segmenter.emitted
-                    if (!stoppedByButton) {
-                        try {
-                            send(synchronized(vadLock) { segmenter.flush() })
-                        } catch (e: Exception) { Log.w(TAG, "VAD flush failed: ${e.message}") }
-                    }
-                    // Button release ends the phrase: send every captured sample
-                    // since the last completed segment, without another VAD decision.
-                    if ((stoppedByButton || segmenter.emitted == beforeFlush) &&
-                        !discardOutput && segmenter.restBytes() >= if (stoppedByButton) 2 else MIN_TAIL_BYTES) {
-                        val tail = segmenter.rest()
-                        if (!segmentChannel.trySend(tail).isSuccess) {
-                            Log.w(TAG, "Tail segment could not be queued")
+                    if (!receivedSignal) onSilentCapture?.invoke()
+
+                    try {
+                        if (!discardOutput) {
+                            val finalSegments = synchronized(vadLock) {
+                                segmenter.finish {
+                                    // At 100 ms, require stronger speech evidence to reject key clicks.
+                                    createSessionVad(context, minSilenceSeconds, minSpeechSeconds = 0.1f, threshold = 0.7f)
+                                }
+                            }
+                            send(finalSegments)
                         }
-                        onSpeechMillis(tail.size * 1000L / (SAMPLE_RATE * 2))
+                    } finally {
+                        segmentChannel.close()
                     }
-                    segmentChannel.close()
                     if (prevSpeechDetected) {
                         withContext(Dispatchers.Main) { onSpeechActive(false) }
                     }
@@ -223,72 +216,72 @@ class VadRecorder(private val context: Context) {
                 }
             }
 
-            // Fetch the transcriber lazily — AudioRecord is already capturing,
-            // so this happens in parallel with the user's first words reaching
-            // the segment channel. First call can burn 100-500 ms on model load.
-            val transcriber = try {
-                transcriberProvider()
-            } catch (e: Exception) {
-                Log.e(TAG, "Transcriber fetch failed: ${e.message}")
-                onRecognitionMetric(0, 0, false)
-                // Release the process-wide engine slot before any suspending
-                // cleanup. If the parent scope is already cancelled,
-                // cancelAndJoin() throws immediately and code after it would
-                // otherwise never run.
-                releaseRecognitionLease()
-                readerJob.cancel()
-                withContext(NonCancellable) {
-                    input.close()
-                    readerJob.join()
-                    this@VadRecorder.microphone = null
-                    withContext(Dispatchers.Main) { onDone(false) }
-                    this@VadRecorder.isActive = false
-                }
-                return@launch
-            }
-
-            var textInserted = 0
-            try {
-                for (segPcm in segmentChannel) {
-                    val segMs = segPcm.size / 32
-                    try {
-                        val t0 = SystemClock.elapsedRealtime()
-                        onRecognitionStarted()
-                        val text = transcriber.transcribe(segPcm)
-                        val dt = SystemClock.elapsedRealtime() - t0
-                        onRecognitionMetric(segMs.toLong(), dt, true)
-                        // Privacy: never write the recognised text to logcat
-                        // (visible to anyone with adb access). See OfflineTranscriber
-                        // for the same reasoning. Length only.
-                        Log.i(TAG, "Transcribed ${segPcm.size}B (~${segMs}ms audio) in ${dt}ms → ${text.length} chars")
-                        if (!discardOutput && text.isNotBlank()) {
-                            withContext(Dispatchers.Main) { onSegment(text) }
-                            textInserted++
-                        }
-                    } catch (e: Exception) {
-                        onRecognitionMetric(segMs.toLong(), 0, false)
-                        Log.e(TAG, "Segment transcription failed (${segMs}ms audio): ${e.message}")
-                    }
-                }
-            } finally {
-                // Release the lease before suspending, even on service cancellation.
-                releaseRecognitionLease()
-                readerJob.cancel()
-                withContext(NonCancellable) {
-                    input.close()
-                    readerJob.join()
-                    this@VadRecorder.microphone = null
-                    try {
-                        withContext(Dispatchers.Main) {
-                            onDone(!discardOutput && textInserted > 0)
-                        }
-                    } finally {
+            OfflineTranscriber.withModelSession {
+                // Capture and pause detection already run while the recognizer loads.
+                val transcriber = try {
+                    transcriberProvider()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Transcriber fetch failed: ${e.message}")
+                    onRecognitionMetric(0, 0, false)
+                    // Release the process-wide engine slot before any suspending
+                    // cleanup. If the parent scope is already cancelled,
+                    // cancelAndJoin() throws immediately and code after it would
+                    // otherwise never run.
+                    releaseRecognitionLease()
+                    readerJob.cancel()
+                    withContext(NonCancellable) {
+                        input.close()
+                        readerJob.join()
+                        this@VadRecorder.microphone = null
+                        withContext(Dispatchers.Main) { onDone(false) }
                         this@VadRecorder.isActive = false
-                        stopAtMs = Long.MAX_VALUE
                     }
+                    return@launch
                 }
-                // Keep sharedVad alive — it's reused across sessions.
-                Log.i(TAG, "VAD recording stopped")
+
+                var textInserted = 0
+                try {
+                    for (segPcm in segmentChannel) {
+                        val segMs = segPcm.size / 32
+                        try {
+                            val t0 = SystemClock.elapsedRealtime()
+                            onRecognitionStarted()
+                            val text = transcriber.transcribe(segPcm)
+                            val dt = SystemClock.elapsedRealtime() - t0
+                            onRecognitionMetric(segMs.toLong(), dt, true)
+                            // Privacy: never write the recognised text to logcat
+                            // (visible to anyone with adb access). See OfflineTranscriber
+                            // for the same reasoning. Length only.
+                            Log.i(TAG, "Transcribed ${segPcm.size}B (~${segMs}ms audio) in ${dt}ms → ${text.length} chars")
+                            if (!discardOutput && text.isNotBlank()) {
+                                withContext(Dispatchers.Main) { onSegment(text) }
+                                textInserted++
+                            }
+                        } catch (e: Exception) {
+                            onRecognitionMetric(segMs.toLong(), 0, false)
+                            Log.e(TAG, "Segment transcription failed (${segMs}ms audio): ${e.message}")
+                        }
+                    }
+                } finally {
+                    // Release the lease before suspending, even on service cancellation.
+                    releaseRecognitionLease()
+                    readerJob.cancel()
+                    withContext(NonCancellable) {
+                        input.close()
+                        readerJob.join()
+                        this@VadRecorder.microphone = null
+                        try {
+                            withContext(Dispatchers.Main) {
+                                onDone(!discardOutput && textInserted > 0)
+                            }
+                        } finally {
+                            this@VadRecorder.isActive = false
+                            stopRequested = false
+                        }
+                    }
+                    // Keep sharedVad alive — it's reused across sessions.
+                    Log.i(TAG, "VAD recording stopped")
+                }
             }
         }
         job?.invokeOnCompletion {
@@ -301,23 +294,24 @@ class VadRecorder(private val context: Context) {
         }
     }
 
-    /** Button release ends capture; already saved PCM goes straight to recognition. */
+    /** Finish the microphone tail and drain its FIFO even when recognition is still loading. */
     fun stop() {
-        if (!isActive || stopAtMs != Long.MAX_VALUE) return
-        stopAtMs = SystemClock.elapsedRealtime() + stopTailMilliseconds
-        microphone?.stop()
+        if (!isActive || stopRequested) return
+        stopRequested = true
+        microphone?.finishAfterRelease()
         Log.i(TAG, "Stop requested — delivering captured audio")
     }
 
-    /** Abort without recognition delivery; cleanup also releases the lease. */
-    fun cancel() {
-        if (!isActive) return
-        discardOutput = true
-        stopAtMs = SystemClock.elapsedRealtime()
-        // Stop blocking microphone reads before cancelling recognition.
-        microphone?.stop()
-        job?.cancel()
-        Log.i(TAG, "Cancel requested — captured audio and results will be discarded")
+    /** The returned job completes after this capture has released the recognition engine. */
+    fun cancel(): Job? {
+        if (isActive) {
+            discardOutput = true
+            stopRequested = true
+            microphone?.stop()
+            job?.cancel()
+            Log.i(TAG, "Cancel requested — captured audio and results will be discarded")
+        }
+        return job
     }
 
     private fun releaseRecognitionLease() {

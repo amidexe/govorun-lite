@@ -1,0 +1,13 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <!-- Exact SignPath metadata representation (trailing U+FFFD), verified by
+         request 0a014912-8afc-4c81-a243-baf4e3031604. Native Windows ProductName
+         remains "Говорун"; do not rename the application or remove this check. -->
+    <pe-file path="Govorun.exe" product-name="Говорун�" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

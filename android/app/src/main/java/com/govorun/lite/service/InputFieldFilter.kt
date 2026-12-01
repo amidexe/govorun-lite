@@ -85,6 +85,18 @@ internal object InputFieldFilter {
         // fields with no IME_ACTION_SEARCH declared get the bubble.
     }
 
+    fun canEditText(node: AccessibilityNodeInfo, info: EditorInfo): Boolean {
+        if (!node.isEditable || node.isPassword || isPasswordField(info) || isSearchField(info) ||
+            node.packageName?.toString() != info.packageName ||
+            info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0 ||
+            info.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        if (android.os.Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive) return false
+        return when (info.inputType and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> false
+            else -> true
+        }
+    }
+
     /**
      * Best EditorInfo approximation available before API 33. Some widgets put
      * the complete object into extras; standard EditText nodes at least expose
@@ -95,6 +107,9 @@ internal object InputFieldFilter {
         node ?: return null
         val fromExtras = node.extras
             .getParcelable<EditorInfo>("android.view.accessibility.EditorInfo")
-        return fromExtras ?: EditorInfo().apply { inputType = node.inputType }
+        return (fromExtras ?: EditorInfo().apply { inputType = node.inputType }).also {
+            if (it.packageName.isNullOrBlank()) it.packageName = node.packageName?.toString()
+            if (it.fieldName == null) it.fieldName = node.viewIdResourceName
+        }
     }
 }

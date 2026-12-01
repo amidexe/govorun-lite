@@ -39,6 +39,8 @@ const OPTIONAL: &[&str] = &[
 ];
 const RESULTS: &[&str] = &[
     "success",
+    "no_change",
+    "auth_failed",
     "client_deadline",
     "admission_deadline",
     "round_trip_deadline",
@@ -106,6 +108,7 @@ pub fn parse(value: &str) -> Option<Fields<'_>> {
             "server_sample" => ["processing", "completed", "failed"].contains(&text),
             "a1_stage" | "a2_stage" => STAGES.iter().any(|(stage, _)| *stage == text),
             "a1_result" | "a2_result" => ATTEMPT_RESULTS.contains(&text),
+            "streaming" => text == "1",
             "model_cached" | "self_hosted" => ["0", "1"].contains(&text),
             _ => {
                 (REQUIRED.contains(&key) || OPTIONAL.contains(&key))
@@ -154,7 +157,20 @@ pub fn parse(value: &str) -> Option<Fields<'_>> {
     if fields.contains_key("a2_ms") && !fields.contains_key("a1_ms") {
         return None;
     }
-    if fields.contains_key("full_ms") {
+    let own = fields.get("self_hosted") == Some(&"1");
+    if !own && (["no_change", "auth_failed"].contains(fields.get("result")?)
+        || fields["elapsed_ms"].parse::<u32>().ok()? > 120_000)
+    { return None; }
+    // Streaming recognition and insertion can overlap and have no shared end-to-end total.
+    if fields.contains_key("streaming") {
+        if fields["phase"] != "local" || fields["result"] != "success"
+            || own || fields.contains_key("full_ms")
+            || fields.keys().any(|key| !REQUIRED.contains(key) &&
+                !["streaming", "recognition_ms", "insertion_ms", "audio_ms", "model_load_ms", "model_cached"].contains(key))
+            || !fields.contains_key("recognition_ms") || !fields.contains_key("insertion_ms")
+            || REQUIRED.iter().filter(|key| !["phase", "result"].contains(key)).any(|key| fields[key] != "0")
+        { return None; }
+    } else if fields.contains_key("full_ms") {
         let total = fields["full_ms"].parse::<u32>().ok()?;
         let sum = DELIVERY.iter().try_fold(0u32, |sum, key| sum.checked_add(fields.get(key)?.parse().ok()?))?;
         if sum != total { return None; }
@@ -162,7 +178,9 @@ pub fn parse(value: &str) -> Option<Fields<'_>> {
     Some(fields)
 }
 const DELIVERY: &[&str] = &["tail_ms", "recognition_ms", "delivery_prep_ms", "processing_ms", "insertion_ms"];
-fn extended(key: &str) -> bool { key == "full_ms" || key == "audio_ms" || DELIVERY.contains(&key) }
+fn extended(key: &str) -> bool {
+    ["elapsed_ms", "full_ms", "audio_ms"].contains(&key) || DELIVERY.contains(&key)
+}
 pub(super) fn digits(value: &str, maximum: usize) -> bool {
     !value.is_empty() && value.len() <= maximum && value.bytes().all(|byte| byte.is_ascii_digit())
 }

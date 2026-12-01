@@ -2,18 +2,24 @@ package com.govorun.lite.stylization
 
 import android.content.Context
 import com.govorun.lite.BuildConfig
+import com.govorun.lite.R
 import com.govorun.lite.account.GovorunAccountRepository
 import com.govorun.lite.account.officialStylizationAccessState
 import com.govorun.lite.model.stylization.OfficialStylizationSnapshot
+import com.govorun.lite.model.stylization.EmojiMode
 import com.govorun.lite.model.stylization.PunctuationMode
+import com.govorun.lite.model.stylization.StyleOptions
 import com.govorun.lite.model.stylization.StylizationClientOutcome
 import com.govorun.lite.model.stylization.StylizationFallbackReason
 import com.govorun.lite.model.stylization.StylizationInputMode
 import com.govorun.lite.model.stylization.StylizationRequestFailure
+import com.govorun.lite.model.stylization.StylizationRequestStyle
 import com.govorun.lite.model.stylization.StylizationResponse
 import com.govorun.lite.model.stylization.StylizationResult
 import com.govorun.lite.model.stylization.StylizationSelection
+import com.govorun.lite.model.stylization.StylizationSkipReason
 import com.govorun.lite.model.stylization.TextStyle
+import com.govorun.lite.stylization.SelfHostedStylePresets.KEYBOARD_STYLE_PREFIX
 import com.govorun.lite.util.AppLog
 import com.govorun.lite.util.HomePreferences
 import com.govorun.lite.util.Prefs
@@ -28,20 +34,48 @@ internal class StylizationCoordinator(
     private val hasInternet: (Context) -> Boolean = NetworkAvailability::hasUsableNetwork,
 ) {
     private val appContext = context.applicationContext
+    private val explicitClient = client ?: ConfiguredStylizationClient(appContext, explicitEdit = true)
     private val client = client ?: ConfiguredStylizationClient(appContext)
 
     suspend fun process(
         recognizedText: String,
         inputMode: StylizationInputMode,
         packageName: String? = null,
-        /** A style chosen for this one text (Echo's «Улучшить через Говорун»): «light», «custom:<id>»; null — the app's rule. */
         styleValue: String? = null,
         /** Another product's request ([ProductLabel.ECHO] for Echo's): Govorun's server only, whatever the person chose for
          *  dictation, counted under that product's own line. */
         product: String? = null,
+    ): StylizationResult = process(recognizedText, inputMode, packageName, styleValue, product, keyboardEdit = false)
+
+    suspend fun processAutomaticDictation(text: String, mode: StylizationInputMode, app: String) =
+        process(text, mode, app, null, null, keyboardEdit = false, appRule = app)
+
+    suspend fun processManualEdit(text: String, styleId: String, packageName: String? = null): StylizationResult =
+        process(text, StylizationInputMode.CONFIRM, packageName, styleId, null, keyboardEdit = true, manualEdit = true)
+
+    suspend fun processDictationOverride(text: String, styleId: String, appRule: String? = null): StylizationResult =
+        if (styleId == ManualTextStyles.DICTATION) process(text, StylizationInputMode.CONFIRM, appRule,
+            styleValue = null, product = null, keyboardEdit = false, manualEdit = true, showDictationFeedback = true, appRule = appRule)
+        else process(text, StylizationInputMode.CONFIRM, null, styleId, null, keyboardEdit = true,
+            manualEdit = true, showDictationFeedback = true)
+
+    private suspend fun process(
+        recognizedText: String,
+        inputMode: StylizationInputMode,
+        packageName: String?,
+        styleValue: String?,
+        product: String?,
+        keyboardEdit: Boolean,
+        manualEdit: Boolean = false,
+        showDictationFeedback: Boolean = !manualEdit && product == null,
+        appRule: String? = null,
     ): StylizationResult = DiagnosticAttempt.collect(appContext) {
-        val ports = AndroidPorts(styleValue, product)
-        val ticket = StyleProcessingFeedback.begin(ports.sessionGeneration(), ports.selfHostedSelected(), product = product != null)
+        val ports = AndroidPorts(styleValue, product, keyboardEdit, manualEdit, appRule)
+        if (keyboardEdit && styleValue != null && styleValue != ManualTextStyles.DICTATION &&
+            styleValue.startsWith(KEYBOARD_STYLE_PREFIX) != ports.selfHostedSelected()) {
+            return@collect StylizationResult(recognizedText, skipReason = StylizationSkipReason.STYLIZATION_DISABLED)
+        }
+        val ticket = StyleProcessingFeedback.begin(ports.sessionGeneration(), ports.selfHostedSelected(), showDictationFeedback)
         try {
             SharedStylizationExecutor(ports).process(recognizedText, inputMode, packageName,
                 digest = kotlin.coroutines.coroutineContext[TextOperation]?.requestClass == "digest", product = product != null).also {
@@ -65,9 +99,12 @@ internal class StylizationCoordinator(
         }
     }
 
-    private inner class AndroidPorts(private val styleValue: String? = null, private val product: String? = null) : SharedStylizationPorts {
+    private inner class AndroidPorts(private val styleValue: String?, private val product: String?,
+                                     private val keyboardEdit: Boolean, private val manualEdit: Boolean, private val appRule: String?) : SharedStylizationPorts {
         private var preparationMilliseconds = 0L
-        override fun selfHostedEnabled() = StylizationServerPreferences.stylizationEnabled(appContext)
+        private val typedTextServer = if (keyboardEdit) StylizationServerPreferences.mode(appContext) else null
+        private val ownRoute = StylizationServerPreferences.selfHostedRoute(appContext, manualEdit)
+        override fun selfHostedEnabled() = manualEdit || StylizationServerPreferences.stylizationEnabled(appContext)
         override fun storageAvailable() = GovorunAccountRepository.state.value.secureStorageProblem == null
         override fun sessionGeneration() = GovorunAccountRepository.state.value.sessionGeneration
         override suspend fun prepareAccess(requiredCredits: Int) {
@@ -77,12 +114,12 @@ internal class StylizationCoordinator(
         // Only the person's refusal counts: a server in the home network keeps working without internet.
         override fun networkRefused() = com.govorun.lite.network.NetworkPolicy.activeRefusal(appContext) != null
         override fun selfHostedSelected() =
-            StylizationServerPreferences.mode(appContext) == StylizationServerMode.SELF_HOSTED
+            (typedTextServer ?: StylizationServerPreferences.mode(appContext)) == StylizationServerMode.SELF_HOSTED
 
         override fun officialState(): OfficialStylizationSnapshot {
             val account = GovorunAccountRepository.state.value
             return OfficialStylizationSnapshot(
-                enabled = Prefs.isStylizationEnabled(appContext),
+                enabled = manualEdit || Prefs.isStylizationEnabled(appContext),
                 acceptedTermsVersion = Prefs.getStylizationConsentVersion(appContext),
                 currentTermsVersion = StylizationTerms.CURRENT_VERSION,
                 accessState = officialStylizationAccessState(account),
@@ -94,19 +131,27 @@ internal class StylizationCoordinator(
         override fun officialConfigured() = BuildConfig.OFFICIAL_STYLES_API_URL.isNotBlank()
         override fun hasInternet() = hasInternet(appContext)
         override fun resolveStyle(packageName: String?): StylizationSelection {
-            val resolved = StylizationStylePreferences.resolve(appContext, packageName, styleValue)
+            if (keyboardEdit && (styleValue == null || styleValue == ManualTextStyles.PROOFREAD)) {
+                return StylizationSelection(true, StylizationRequestStyle.Proofread, null,
+                    StyleOptions(emojiMode = EmojiMode.OFF), appContext.getString(R.string.manual_edit_fix))
+            }
+            val currentDictationStyle = styleValue == ManualTextStyles.DICTATION
+            val resolved = StylizationStylePreferences.resolve(appContext, appRule,
+                styleValue.takeUnless { currentDictationStyle }, explicitDictationStyle = currentDictationStyle, forAutomaticDictation = appRule != null)
             return StylizationSelection(resolved.enabled, resolved.style,
                 resolved.customPreset?.instruction ?: if (resolved.style == TextStyle.CUSTOM) {
                     Prefs.getStylizationCustomInstruction(appContext)
-                } else null, resolved.options)
+                } else null, resolved.options,
+                resolved.displayName(appContext))
         }
 
         override suspend fun request(text: String, mode: StylizationInputMode,
                                      selection: StylizationSelection, characters: Int): StylizationResponse = try {
+            if (typedTextServer != null) check(typedTextServer == StylizationServerPreferences.mode(appContext))
             DiagnosticAttempt.current?.recordRequestCharacters(text.length)
             // A product label selects the existing product allowance; the operation context is forwarded unchanged.
             kotlinx.coroutines.withContext(product?.let(::ProductLabel) ?: kotlin.coroutines.EmptyCoroutineContext) {
-                client.stylize(text, selection.style, mode, selection.instruction,
+                (if (manualEdit) explicitClient else client).stylize(text, selection.style, mode, selection.instruction,
                     selection.options.punctuation, selection.options.emojiEnabled,
                     selection.options.profanityFilterEnabled, selection.options.resolvedEmojiMode,
                     preparationMillis = preparationMilliseconds)
@@ -118,19 +163,37 @@ internal class StylizationCoordinator(
         }
 
         override suspend fun processSelfHosted(text: String, mode: StylizationInputMode): StylizationResult {
-            val settings = StylizationServerPreferences.settings(appContext)
-            return SelfHostedProcessing.process(text,
+            if (typedTextServer != null &&
+                (typedTextServer != StylizationServerPreferences.mode(appContext) || !selfHostedEnabled())) {
+                return StylizationResult(text, skipReason = StylizationSkipReason.STYLIZATION_DISABLED)
+            }
+            val route = ownRoute
+            if (route == null || StylizationServerPreferences.selfHostedRoute(appContext, manualEdit) != route)
+                return StylizationResult(text, skipReason = StylizationSkipReason.STYLIZATION_DISABLED)
+            val settings = route.settings
+            val presetId = styleValue?.takeIf { keyboardEdit && it != ManualTextStyles.DICTATION }
+                ?.removePrefix(KEYBOARD_STYLE_PREFIX)
+                ?: appRule?.let { DictationAppRules.ownPrompts(appContext)[it] }
+                    ?.takeIf { id -> ManualTextStyles.catalog(appContext).any { it.id == id } }
+                    ?.removePrefix(KEYBOARD_STYLE_PREFIX)
+            val prompt = StylizationServerPreferences.resolvedPrompt(appContext, presetId)
+                ?: return StylizationResult(text, skipReason = StylizationSkipReason.STYLIZATION_DISABLED)
+            val effort = prompt.reasoningEffort.takeUnless { it == SelfHostedReasoningEffort.DEFAULT }
+                ?: settings.reasoningEffort
+            return SelfHostedProcessing.process(text, styleName = prompt.displayName(appContext),
                 record = { LocalDiagnosticJournal.recordTiming(appContext, it.encode()) },
             ) {
                 require(settings.isComplete && settings.hasConsent)
-                selfHostedClientFactory(settings).stylize(text = text, style = TextStyle.CUSTOM,
-                    inputMode = mode, instruction = settings.generalPrompt,
+                selfHostedClientFactory(settings.copy(reasoningEffort = effort)).stylize(text = text, style = TextStyle.CUSTOM,
+                    inputMode = mode, instruction = prompt.instruction,
                     punctuationMode = PunctuationMode.NORMAL, emojiEnabled = false,
                     profanityFilterEnabled = false)
-            }
+            }.takeIf { StylizationServerPreferences.selfHostedRoute(appContext, manualEdit) == route }
+                ?: StylizationResult(text, skipReason = StylizationSkipReason.STYLIZATION_DISABLED)
         }
 
         override fun didStyle(starter: Boolean) {
+            if (product == null) HomePreferences.recordImprovementUse(appContext)
             if (starter) HomePreferences.dismissStarterGuidance(appContext)
         }
 

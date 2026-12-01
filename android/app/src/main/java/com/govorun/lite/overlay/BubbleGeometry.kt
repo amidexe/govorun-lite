@@ -25,9 +25,6 @@ internal fun fallbackShakeOffset(progress: Float, amplitude: Float): Float {
     return sin(clamped * PI.toFloat() * 4f) * (1f - clamped) * amplitude
 }
 
-internal fun processingControlWidthDp(previousWasHold: Boolean): Float =
-    if (previousWasHold) 124f else 152f
-
 internal data class ExclusiveIconAlphas(
     val outgoing: Float,
     val incoming: Float,
@@ -152,11 +149,9 @@ internal fun buildAnchoredContextualGeometry(
     )
 }
 
-/** Android's minimum touch target (Material and accessibility guidance). */
-internal const val MIN_TOUCH_TARGET_DP = 48f
-
 /** Bird circle diameter at 100 %: the rail's height, so the circle only stretches sideways. */
 internal const val BUBBLE_BASE_DP = 48f
+internal const val BUBBLE_ICON_DP = 32f
 
 /** The earlier circle size the idle touch window is still measured from. */
 internal const val BUBBLE_TOUCH_BASE_DP = 56f
@@ -170,25 +165,8 @@ internal fun bubbleTouchExtentPx(density: Float, sizeScale: Float): Int {
     return base + (base * 0.4f).toInt()
 }
 
-/**
- * True when [x] belongs to the cancel action of the confirmation control.
- *
- * Cancel is the secondary action, so it gets only the minimum touch target
- * centred on its icon; everything else, including the dots between the two
- * icons, confirms. The target never grows past the rail, so on a narrow
- * control it stays at the far edge instead of eating the confirm side.
- */
-internal fun isCancelTarget(
-    x: Float,
-    cancelX: Float,
-    rail: RectF,
-    anchoredLeft: Boolean,
-    minTargetPx: Float,
-): Boolean {
-    val half = minTargetPx / 2f
-    return if (anchoredLeft) {
-        x >= minOf(cancelX - half, rail.right - minTargetPx)
-    } else {
-        x <= maxOf(cancelX + half, rail.left + minTargetPx)
-    }
+internal fun recordingActionAt(x: Float, width: Int, anchoredLeft: Boolean): BubbleView.Action {
+    if (x < 0 || x >= width || width < 2) return BubbleView.Action.NONE
+    val leftHalf = x < width / 2
+    return if (leftHalf == anchoredLeft) BubbleView.Action.CONFIRM else BubbleView.Action.CANCEL
 }

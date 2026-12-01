@@ -10,6 +10,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.core.content.res.ResourcesCompat
+import com.google.android.material.color.MaterialColors
+import com.product.ui.ProductNotice
 import com.google.android.material.color.DynamicColors
 import com.govorun.lite.R
 import com.govorun.lite.overlay.BubbleView
@@ -37,7 +40,8 @@ import com.govorun.lite.util.UiAppearancePrefs
  */
 class BubbleOverlayController(
     private val service: AccessibilityService,
-    private val callbacks: Callbacks
+    private val callbacks: Callbacks,
+    private val onEditAnchorChanged: () -> Unit = {},
 ) {
 
     enum class RecordingUiMode {
@@ -55,7 +59,7 @@ class BubbleOverlayController(
         /** Quick tap. Service decides start vs stop. */
         fun onTap()
         /** Long press detected; service starts hold-to-talk recording. */
-        fun onHoldStart()
+        fun onHoldStart(fromVolumeKey: Boolean = false)
         /** Hold released. silent=true on CANCEL/system abort, false on natural release. */
         fun onHoldStop(silent: Boolean)
         /** Anchored bird action in tap-to-confirm mode. */
@@ -75,6 +79,7 @@ class BubbleOverlayController(
     private val screenAwakeController = RecordingScreenAwakeController(service)
     private var bubbleView: BubbleView? = null
     private var touchView: BubbleInputView? = null
+    private var notice: ProductNotice? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var touchParams: WindowManager.LayoutParams? = null
 
@@ -116,6 +121,8 @@ class BubbleOverlayController(
     /** Tear down the overlay; called from service onDestroy. */
     fun destroy() {
         callbacks.onPointerCancel()
+        notice?.reset()
+        notice = null
         screenAwakeController.release()
         touchView?.let { v ->
             try { windowManager.removeView(v) } catch (_: Exception) {}
@@ -136,6 +143,24 @@ class BubbleOverlayController(
         // overlay view instead of carrying the previous orientation's value.
         bubbleParams?.y = Prefs.getBubbleY(service)
         attachFreshBubble(initiallyVisible)
+    }
+
+    internal var idleStyle: BirdRecordingStyle? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            updateBadges()
+        }
+    internal var sessionStyle: BirdRecordingStyle? = null
+        set(value) {
+            field = value
+            updateBadges()
+        }
+
+    private fun updateBadges() {
+        val idle = idleStyle?.automaticServer
+        val session = sessionStyle?.takeIf { it == idleStyle }?.automaticServer
+        bubbleView?.setImprovementBadges(idle, session)
     }
 
     private var recordingActive = false
@@ -207,6 +232,14 @@ class BubbleOverlayController(
         applyKeepScreenFlag()
     }
 
+    fun showNotice(message: Int) {
+        val input = touchView ?: return
+        val fill = MaterialColors.getColor(input, com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFECE6F0.toInt())
+        val ink = MaterialColors.getColor(input, com.google.android.material.R.attr.colorOnSurface, 0xFF1D1B20.toInt())
+        val typeface = ResourcesCompat.getFont(input.context, com.product.ui.R.font.geist_variable) ?: android.graphics.Typeface.DEFAULT
+        notice?.show(service.getString(message), ProductNotice.Style(fill, ink, typeface))
+    }
+
     fun showStylizationFallback() {
         val now = SystemClock.elapsedRealtime()
         if (now - lastFallbackSignalAt < 2_000L) return
@@ -221,8 +254,9 @@ class BubbleOverlayController(
         val params = bubbleParams ?: return
         // Screen stays on while recording (subject to prefs/VAD override)
         // OR unconditionally while the model is processing a hold-to-talk result.
-        val keepScreenOn = processingActive ||
-            (recordingActive && (Prefs.isKeepScreenOnEnabled(service) || speechActiveOverride))
+        val keepScreenOn = shouldKeepDictationScreenOn(
+            service, recordingActive, processingActive, speechActiveOverride,
+        )
         screenAwakeController.setActive(keepScreenOn)
         params.flags = if (keepScreenOn) {
             params.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -234,10 +268,14 @@ class BubbleOverlayController(
 
     /** Push the visibility decision into the view on its own looper. */
     fun setVisibility(visibility: Int) {
-        if (visibility != View.VISIBLE) callbacks.onPointerCancel()
+        if (visibility != View.VISIBLE) {
+            callbacks.onPointerCancel()
+            notice?.reset()
+        }
         bubbleView?.post {
             bubbleView?.visibility = visibility
             touchView?.visibility = visibility
+            onEditAnchorChanged()
         }
     }
 
@@ -245,11 +283,12 @@ class BubbleOverlayController(
         val control = bubbleView ?: return
         val input = touchView ?: return
         val params = touchParams ?: return
+        val placement = bubbleParams ?: return
         val width = control.inputWidthPx()
         val height = control.controlHeightPx()
-        val gravity = bubbleHorizontalGravity() or Gravity.CENTER_VERTICAL
-        val x = edgeMarginPx()
-        val y = bubbleParams?.y ?: params.y
+        val gravity = placement.gravity
+        val x = placement.x
+        val y = placement.y
         val layoutChanged = params.width != width ||
             params.height != height ||
             params.gravity != gravity ||
@@ -271,6 +310,12 @@ class BubbleOverlayController(
         if (layoutChanged && input.isAttachedToWindow) {
             try { windowManager.updateViewLayout(input, params) } catch (_: Exception) {}
         }
+        onEditAnchorChanged()
+    }
+
+    internal fun editAnchor() = touchView?.takeIf {
+        isVisible() && bubbleView?.currentPresentation() == BubbleView.Presentation.IDLE &&
+            it.isAttachedToWindow && it.width > 0
     }
 
     fun isVisible(): Boolean = bubbleView?.visibility == View.VISIBLE
@@ -303,6 +348,7 @@ class BubbleOverlayController(
     /** Edge margin change — update x in LayoutParams in place; no rebuild. */
     fun applyEdgeMargin() {
         val params = bubbleParams ?: return
+        notice?.reset()
         params.x = edgeMarginPx()
         touchParams?.x = params.x
         try { windowManager.updateViewLayout(bubbleView, params) } catch (_: Exception) {}
@@ -327,8 +373,8 @@ class BubbleOverlayController(
      */
     private fun bubbleContext(): Context {
         val appearance = UiAppearancePrefs.read(service)
-        // Light/dark follows the system, not the app's theme choice: the bird floats
-        // over other apps and their keyboard, so a faint bird must read on those.
+        // The system theme supplies the palette. The bird's contrast also accounts
+        // for other windows showing through its translucent fill.
         val themed = ContextThemeWrapper(service, R.style.Theme_GovorunLite)
         return if (appearance.dynamicColor) {
             DynamicColors.wrapContextIfAvailable(themed)
@@ -341,6 +387,7 @@ class BubbleOverlayController(
     private fun attachFreshBubble(initiallyVisible: Boolean) {
         callbacks.onPointerCancel()
         val params = bubbleParams ?: return
+        notice?.reset()
         params.x = edgeMarginPx()
         touchView?.let {
             try { windowManager.removeView(it) } catch (_: Exception) {}
@@ -405,7 +452,10 @@ class BubbleOverlayController(
             syncTouchWindow()
             true
         }
-        BubbleGestureHandler(service, windowManager, callbacks).install(
+        BubbleGestureHandler(service, windowManager, callbacks) {
+            applySide()
+            applyEdgeMargin()
+        }.install(
             input,
             fresh,
             inputParams,
@@ -418,7 +468,9 @@ class BubbleOverlayController(
             Log.e(TAG, "Failed to add bubble input view", e)
         }
         bubbleView = fresh
+        updateBadges()
         touchView = input
+        notice = ProductNotice(input, windowManager)
         touchParams = inputParams
     }
 

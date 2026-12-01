@@ -3,3 +3,20 @@ shared/schema/** linguist-generated=true
 desktop/src/ipc/generated/** linguist-generated=true
 # Preserve upstream license bytes, including their original line endings.
 desktop/THIRD_PARTY_LICENSES.txt -text -whitespace linguist-generated=true
+shared/core/src/credits/limits.rs linguist-generated=true
+
+/desktop/vendor/handy-keys/** linguist-vendored=true
+
+# License copies and build tooling do not contribute to GitHub language statistics.
+CC-BY-SA-3.0.html linguist-documentation
+/android/scripts/** -linguist-detectable
+/android/embedded-keyboard/swipe/build_native.py -linguist-detectable
+/android/embedded-keyboard/swipe/runtime/build-minimal-executorch.sh -linguist-detectable
+/android/embedded-keyboard/swipe/runtime/prepare_runtime.py -linguist-detectable
+/desktop/scripts/** -linguist-detectable
+/desktop/src-tauri/installer/cleanup.nsh -linguist-detectable
+/macos/Makefile -linguist-detectable
+/macos/scripts/** -linguist-detectable
+/shared/scripts/** -linguist-detectable
+/windows/BuildSupport/Transcribe/** -linguist-detectable
+/windows/scripts/** -linguist-detectable

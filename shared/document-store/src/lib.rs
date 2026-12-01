@@ -6,6 +6,7 @@
 //! old files hold old consent and never fill a recovered base. Dictation never waits
 //! on any of it: every failure reads as an unavailable document.
 pub mod recovery;
+mod local_document;
 use recovery::{back_up, interrupted, replace, Replaced};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};

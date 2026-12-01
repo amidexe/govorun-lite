@@ -1,143 +1,254 @@
 <script lang="ts">
   import { useDesktopApi } from '../../shared/state/desktop-context';
-  import { dictionarySnapshot } from './model.ts';
-  import { dictionaryText, parseDictionary } from './text';
+  import { editorSnapshot, phoneticsSnapshot, type EditorSnapshot } from './model';
+  import { addEntry } from './document';
   import { useNativeSnapshot } from '../../shared/state/native-snapshot.svelte';
   import { dictionaryDraft as draft } from './draft.svelte';
   import Icon from '../../shared/ui/Icon.svelte';
   const api = useDesktopApi();
-  const dictionary = useNativeSnapshot(
-    'dictionary.snapshot',
-    dictionarySnapshot,
+  const rules = useNativeSnapshot(
+    'dictionary.editor.snapshot',
+    editorSnapshot,
     'dictionary.changed',
   );
-  let busy = $state(false),
+  const phonetics = useNativeSnapshot(
+    'dictionary.phonetics.snapshot',
+    phoneticsSnapshot,
+    'dictionary.phonetics.changed',
+  );
+  let entry = $state(''),
+    entryMessage = $state(''),
     message = $state(''),
-    toggleError = $state(''),
-    saved = $state(false);
-  $effect(() => {
-    if (dictionary.value && !draft.dirty) {
-      draft.text = dictionaryText(dictionary.value.entries);
-      draft.loaded = true;
-    }
-  });
-  function edited() {
-    draft.dirty = true;
-    saved = false;
-    message = '';
-  }
-  function discard() {
-    if (!dictionary.value) return;
-    draft.text = dictionaryText(dictionary.value.entries);
+    saved = $state(false),
+    busy = $state(false);
+  let ready = $derived(!!rules.value && !rules.failed);
+  function resetDraft(value = rules.value) {
+    if (!value) return;
+    draft.rules = value;
+    draft.text = value.text;
     draft.dirty = false;
+  }
+  $effect(() => {
+    if (!draft.dirty && rules.value) resetDraft(rules.value);
+  });
+  function edited(value: string) {
+    draft.text = value;
+    draft.dirty = draft.text !== draft.rules?.text;
     saved = false;
     message = '';
   }
-  async function save() {
+  async function update(change: (base: EditorSnapshot) => Promise<void>, adding = false) {
+    if (!draft.rules || !rules.value || busy) return;
+    const report = (text: string) => {
+      if (adding) entryMessage = text;
+      else message = text;
+    };
+    report('');
     message = '';
-    let entries;
-    try {
-      entries = parseDictionary(draft.text, dictionary.value?.entries ?? []);
-    } catch (error) {
-      message = error instanceof Error ? error.message : 'Проверьте правила словаря.';
+    saved = false;
+    if (rules.value.revision !== draft.rules.revision) {
+      report('Словарь изменился. Скопируйте нужные строки и нажмите «Сбросить».');
       return;
     }
-    if (!dictionary.value) return;
     busy = true;
     try {
-      const value = await api.invoke('dictionary.replace', {
-        enabled: dictionary.value.enabled,
-        revision: dictionary.value.revision,
-        entries,
-      });
-      dictionary.accept(value);
-      draft.dirty = false;
-      saved = true;
-    } catch {
-      message = 'Не удалось сохранить словарь. Ваши изменения остались в редакторе.';
+      await change(draft.rules);
+    } catch (error) {
+      await rules.refresh();
+      report(
+        error instanceof InputError
+          ? error.message
+          : 'Не удалось сохранить изменения. Введённый текст остался на экране.',
+      );
     } finally {
       busy = false;
     }
   }
-  async function toggle(control: HTMLInputElement) {
+  class InputError extends Error {}
+  async function write(base: EditorSnapshot, text: string) {
+    const next = await api.invoke('dictionary.saveText', { ...base, text });
+    rules.accept(next);
+    return next;
+  }
+  function save() {
+    return update(async (base) => {
+      resetDraft(await write(base, draft.text));
+      saved = true;
+    });
+  }
+  function quickAdd() {
+    return update(async (base) => {
+      let text, unsaved;
+      try {
+        text = addEntry(base.text, entry);
+        unsaved = draft.dirty ? addEntry(draft.text, entry) : text;
+      } catch (e) {
+        throw new InputError((e as Error).message);
+      }
+      if (text === base.text && unsaved === draft.text) {
+        entryMessage = 'Такая запись уже есть в словаре.';
+        return;
+      }
+      const next = text === base.text ? base : await write(base, text);
+      draft.rules = next;
+      draft.text = unsaved;
+      draft.dirty = unsaved !== next.text;
+      entry = '';
+      entryMessage = next.enabled
+        ? 'Добавлено в словарь.'
+        : 'Добавлено. Включите словарь, чтобы применять замены.';
+    }, true);
+  }
+  function toggleDictionary(control: HTMLInputElement) {
+    const enabled = control.checked;
+    return update(async (base) => {
+      const next = await write({ ...base, enabled }, base.text);
+      draft.rules = next;
+    }).finally(() => {
+      control.checked = !!rules.value?.enabled;
+    });
+  }
+  async function togglePhonetics(control: HTMLInputElement) {
+    if (!phonetics.value || busy) return;
     busy = true;
-    toggleError = '';
+    message = '';
     try {
-      dictionary.accept(await api.invoke('dictionary.setEnabled', { enabled: control.checked, revision: dictionary.value!.revision }));
+      phonetics.accept(
+        await api.invoke('dictionary.setPhonetics', {
+          ...phonetics.value,
+          enabled: control.checked,
+        }),
+      );
     } catch {
-      toggleError = 'Не удалось применить настройку. Попробуйте ещё раз.';
+      await phonetics.refresh();
+      message = 'Не удалось применить настройку.';
     } finally {
+      control.checked = !!phonetics.value?.enabled;
       busy = false;
-      control.checked = dictionary.value?.enabled ?? false;
     }
   }
 </script>
 
-{#if dictionary.failed}<div class="notice" role="alert">
-    Не удалось обновить словарь. <button onclick={dictionary.refresh}>Повторить</button>
-  </div>{/if}
-{#if draft.loaded}
+{#if rules.failed || phonetics.failed}
+  <p class="notice" role="alert">
+    Не удалось загрузить настройки словаря.
+    <button onclick={() => Promise.all([rules.refresh(), phonetics.refresh()])}>Повторить</button>
+  </p>
+{/if}
+{#if draft.rules}
   <section class="surface">
-    <label class="setting-row">
-      <span
-        ><strong>Использовать словарь замен</strong><small
-          >Правила применяются после распознавания и до обработки текста</small
-        ></span
+    <label class="setting-row"
+      ><strong>Использовать словарь замен</strong>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={rules.value?.enabled}
+        disabled={busy || !ready}
+        onchange={(e) => toggleDictionary(e.currentTarget)}
+      /></label
+    >
+    <label class="setting-row"
+      ><span
+        ><strong>Узнавать названия на латинице по звучанию</strong>
+        <small>Добавьте нужное написание. Говорун попробует узнать название по звучанию в русской диктовке.</small></span
       >
       <input
         type="checkbox"
         role="switch"
-        checked={dictionary.value?.enabled ?? false}
-        onchange={(event) => toggle(event.currentTarget)}
-        disabled={busy || dictionary.failed || !dictionary.value}
-      />
-    </label>
-    {#if toggleError}<p class="error" role="alert">{toggleError}</p>{/if}
+        checked={phonetics.value?.enabled}
+        disabled={busy || !ready || !rules.value?.enabled || !phonetics.value || phonetics.failed}
+        onchange={(e) => togglePhonetics(e.currentTarget)}
+      /></label
+    >
   </section>
   <section class="surface">
-    <div class="section-heading">
-      <div>
-        <h2>Словарь замен</h2>
-        <p>Работает локально; синхронизация зависит от выбранного режима аккаунта.</p>
-      </div>
-    </div>
-    <div class="editor-actions">
-      <span role="status" class="success"
-        >{saved ? 'Сохранено' : draft.dirty ? 'Есть несохранённые изменения' : ''}</span
-      >
-      <button onclick={discard} disabled={busy || !draft.dirty}
-        ><Icon name="ph_arrow_counter_clockwise" size={14} />Сбросить</button
-      >
-      <button class="primary" onclick={save} disabled={busy || !draft.dirty}
-        ><Icon name="ph_check" size={14} />{busy ? 'Сохраняем…' : 'Сохранить'}</button
-      >
-    </div>
+    <h2>Словарь</h2>
+    <form
+      class="entry-form"
+      onsubmit={(e) => {
+        e.preventDefault();
+        void quickAdd();
+      }}
+    >
+      <input
+        bind:value={entry}
+        oninput={() => { entryMessage = ''; }}
+        aria-label="Слово или замена"
+        placeholder="Название или исходное = замена"
+        required
+        disabled={busy || !ready}
+      />
+      <button class="primary" type="submit" disabled={busy || !ready || !entry.trim()}>
+        Добавить
+      </button>
+    </form>
+    {#if entryMessage}<p class="entry-status" role="status">{entryMessage}</p>{/if}
+    <p class="sync-note">После входа в аккаунт словарь синхронизируется между устройствами.</p>
     <textarea
-      aria-label="Правила замен"
+      aria-label="Замены и термины"
       spellcheck="false"
-      bind:value={draft.text}
-      oninput={edited}
-      disabled={busy}></textarea>
-    {#if message}<p class="error" role="alert">{message}</p>{/if}
+      value={draft.text}
+      oninput={(e) => edited(e.currentTarget.value)}
+      disabled={busy || !ready}></textarea>
+    <div class="editor-actions">
+      <span role="status">
+        {#if draft.dirty}Есть несохранённые изменения
+        {:else if saved}{rules.value?.enabled ? 'Сохранено' : 'Сохранено. Словарь выключен.'}{/if}
+      </span>
+      <button
+        onclick={() => {
+          resetDraft();
+          message = '';
+          saved = false;
+        }}
+        disabled={busy || !ready || !draft.dirty}
+      >
+        <Icon name="ph_arrow_counter_clockwise" size={14} />Сбросить</button
+      >
+      <button class="primary" onclick={save} disabled={busy || !ready || !draft.dirty}>
+        <Icon name="ph_check" size={14} />{busy ? 'Сохраняем…' : 'Сохранить'}</button
+      >
+    </div>
+    {#if message}<p class="notice" role="status">{message}</p>{/if}
   </section>
   <section class="surface">
     <h2>Формат</h2>
     <div class="example">
-      <code>говорун = Говорун</code>
-      <p>Заменить слово</p>
+      <code>Orbit=Orbit</code>
+      <p>Название для замены по звучанию</p>
     </div>
     <div class="example">
-      <code>эй ай, аи = AI</code>
-      <p>Несколько вариантов через запятую</p>
+      <code>говорун = Говорун</code>
+      <p>Заменить слово</p>
     </div>
     <div class="example">
       <code>ну вот =</code>
       <p>Удалить выражение</p>
     </div>
   </section>
-{:else if dictionary.loading}<p role="status">Загружаем словарь…</p>{/if}
+{:else if rules.loading || phonetics.loading}<p role="status">Загружаем словарь…</p>{/if}
 
 <style>
+  .setting-row small {
+    display: block;
+  }
+  .entry-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .entry-form input {
+    flex: 1;
+    min-width: 0;
+  }
+  .entry-status {
+    margin: 8px 0 0;
+    color: var(--secondary);
+  }
+  .sync-note {
+    margin-top: 16px;
+  }
   textarea {
     min-height: 220px;
     width: 100%;

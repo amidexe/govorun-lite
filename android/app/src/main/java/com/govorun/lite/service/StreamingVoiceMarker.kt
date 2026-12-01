@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.util.concurrent.CancellationException
 
 /** Holds native text fragments and executes the shared streaming instructions. */
-internal class StreamingVoiceMarker(private val marker: String) {
+internal class StreamingVoiceMarker(private var marker: String) {
     private var state: JSONObject? = null
     private val pending = mutableListOf<String>()
     private var bridgeFailed = false

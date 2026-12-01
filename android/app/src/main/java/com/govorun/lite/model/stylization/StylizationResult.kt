@@ -7,6 +7,7 @@ data class StylizationResult(
     val latencyBucket: String = "unknown",
     val fallbackReason: StylizationFallbackReason? = null,
     val skipReason: StylizationSkipReason? = null,
+    val appliedStyle: String? = null,
 )
 
 enum class StylizationFallbackReason {

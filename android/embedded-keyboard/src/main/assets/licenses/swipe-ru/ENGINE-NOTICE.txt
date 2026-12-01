@@ -1,0 +1,12 @@
+Powered by FUTO Swipe technology.
+Russian and English encoder: unmodified honorable_sturgeon, FUTO Model Weights License1.0.
+Source https://huggingface.co/futo-org/futo-swipe, revision315d42583233b71d75665d076cfa2f2c7c6f43ad.
+
+The Govorun CTC decoder (copyright (c) 2026 Dmitrii Kiselev) uses GPL-3.0-only. The Govorun runtime bridge uses MIT. The Android keyboard application uses GPL-3.0-only. ExecuTorch 1.6.0 uses BSD. Govorun builds the ARM64 XNNPACK runtime from the tagged sources with LLM and training extensions disabled and compiles the upstream Kotlin Tensor class with a separate boolean input adapter. The source revision and artifact hashes are recorded in runtime-provenance.json. Bundled native library notices are under minimal-runtime/.
+
+Russian decoder coefficients: HeliBoard Gesture Data Project contributors, CC BY-SA4.0.
+Source https://codeberg.org/eclexic/heliboard-gesture-data, revision7d39bc9831d088192e133dae9ea6cd2a6127bae4. Our modification: decoder parameters selected using permitted Russian validation only; no weight changes.
+
+Compiled Russian dictionary: CC BY-SA3.0; FrequencyWords/OpenSubtitles2018 and Alexander I. Lebedev Russian dictionary. Retained attribution, revisions, license and disclaimer in NOTICE.txt, README_ru_RU.txt and provenance files. Our modification: affix expansion, filtering, folded lookup with original surface forms, indexed UTF8/DAFSA export. No swipe test targets used.
+
+All referenced licenses are packaged in this directory.

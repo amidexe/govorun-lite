@@ -1,0 +1,10 @@
+Russian previous-word context index
+
+Text from Tatoeba and its contributors. The contributor list is included in TATOEBA-CONTRIBUTORS.json.
+CC0 sentences: https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Russian sentences: https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2
+License: https://creativecommons.org/licenses/by/2.0/fr/
+Terms: https://tatoeba.org/fr/terms_of_use
+Text normalized and deduplicated. Adjacent-word counts converted to clipped, quantized scores.
+Corpus snapshots and their hashes are in CONTEXT-PROVENANCE.json.

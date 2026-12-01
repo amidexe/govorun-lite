@@ -1,0 +1,19 @@
+{
+  "format": "GNC2, GNC1 numeric payload followed by length-prefixed UTF-8 vocabulary in model ID order",
+  "bytes": 2932076,
+  "sha256": "0ccd95c0312b4e249fd16e76abaa4b58a8a8a8f083a045763c99966e2a2cc6ba",
+  "rows": 32770,
+  "int8_package_sha256": "94eb8e0ff0fe8cfb399353ae737f25cb8f41c4c8c9eea5f0c5d09dba496e4e0e",
+  "numeric_sha256": "d386a16155ffab9686e5c85a02e25d47894c6a4b4c64211b1fad5a2fab1ff6e2",
+  "training_source_licenses": {
+    "cc0": "CC0-1.0",
+    "expanded": "CC-BY-2.0-FR"
+  },
+  "training_source_sha256": {
+    "data/tatoeba-cc0/sentences_CC0.tar.bz2": "3eac700137b7498ac7b5d50203a01cbd0127379823cd2a24c4159462afabbd51",
+    "data/tatoeba-cc0/rus_sentences_detailed.tsv.bz2": "16e6147510b4f09f97636940aaf674dee68a47910276c9a122e81453527eb329"
+  },
+  "contributors_sha256": "13b3836de88f0225e4e687a63d3cbde7972fd2718f915ad002c356472131e2bf",
+  "export_source_sha256": "b28c8311b376641f83df4dd5b1d9006e1320f85537ea62e130a8bf470b86afd5",
+  "reranking": "0.25 times clipped difference between the three-word and last-word queries"
+}

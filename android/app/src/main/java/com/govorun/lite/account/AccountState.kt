@@ -75,7 +75,7 @@ data class AccountAuthority(
 data class AccountState(
     val authority: AccountAuthority = AccountAuthority(),
     val available: Boolean = false,
-    val networkAvailable: Boolean = true,
+    val connection: AccountConnection = AccountConnection.AVAILABLE,
     /** The network is missing because of the user's offline or roaming choice. */
     val networkRefusal: com.govorun.lite.network.NetworkRefusal? = null,
     val profileFresh: Boolean = true,
@@ -108,6 +108,8 @@ data class AccountState(
     val profileGeneration: Long = 0,
     val sessionGeneration: Long = 0,
 ) {
+    val networkAvailable: Boolean get() = connection == AccountConnection.AVAILABLE
+
     val starterLocallyExhausted: Boolean
         get() = styleWindowPresentation().starterLocallyExhausted
 

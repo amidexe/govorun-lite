@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package ru.govorun.keyboard.ui
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.RippleDrawable
+import android.text.Layout
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import ru.govorun.keyboard.Appearance
+import ru.govorun.keyboard.KeyboardTypography
+import ru.govorun.keyboard.Palette
+import ru.govorun.keyboard.R
+
+internal const val MAX_KEYBOARD_SUGGESTIONS = 8
+
+/** Rebind a bounded pool; longer words take their own width and the strip scrolls. */
+internal class KeyboardCandidateRow(private val context: Context, private val strip: LinearLayout,
+    private val choose: (String) -> Unit, private val restore: () -> Unit, private val forget: (String) -> Unit) {
+    private data class State(val words: List<String>, val alternate: String?, val gestureAlternatives: List<String>, val recommendation: String?,
+        val mode: Int, val palette: Palette, val face: Typeface, val percent: Int, val scale: Float, val unit: Float)
+    private data class Item(val label: String, val suggestion: Boolean = false, val recommended: Boolean = false,
+        val hold: (() -> Unit)? = null, val icon: Int? = null, val description: String? = null, val action: () -> Unit)
+    private data class Style(val suggestion: Boolean, val recommended: Boolean, val icon: Int?, val palette: Palette,
+        val face: Typeface, val percent: Int, val scale: Float, val unit: Float)
+    private var state: State? = null
+    private var items = emptyList<Item>()
+    private val pool = ArrayList<Button>(MAX_KEYBOARD_SUGGESTIONS)
+    private val styles = ArrayList<Style?>(MAX_KEYBOARD_SUGGESTIONS)
+    val viewport = object : HorizontalScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val cap = MeasureSpec.getSize(widthMeasureSpec)
+            fitFirstSuggestions(cap)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            val restore = canvas.save()
+            canvas.clipRect(scrollX, scrollY, scrollX + width, scrollY + height)
+            try { super.dispatchDraw(canvas) } finally { canvas.restoreToCount(restore) }
+        }
+    }.apply {
+        isFillViewport = true
+        isHorizontalScrollBarEnabled = false
+        isHorizontalFadingEdgeEnabled = true
+        setFadingEdgeLength((8 * resources.displayMetrics.density).roundToInt())
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(strip, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+    }
+
+    private fun fitFirstSuggestions(width: Int) {
+        val widths = IntArray(items.size) { WRAP_CONTENT }
+        var remaining = width
+        var visibleCount = 0
+        if (width > 0 && items.firstOrNull()?.suggestion == true) {
+            for (index in items.indices) {
+                val button = pool[index]
+                val textWidth = ceil(Layout.getDesiredWidth(button.text, button.paint)).toInt()
+                val natural = (textWidth + button.compoundPaddingLeft + button.compoundPaddingRight)
+                    .coerceAtLeast(button.minWidth).coerceAtMost(width)
+                if (natural > remaining) break
+                widths[index] = natural
+                remaining -= natural
+                visibleCount++
+            }
+        }
+        // Fill the first screen with whole words. The rest remain reachable by scrolling.
+        for (index in items.indices) {
+            val button = pool[index]
+            if (button.maxWidth != width) button.maxWidth = width
+            if (index < visibleCount) {
+                val extra = remaining / (visibleCount - index)
+                widths[index] += extra
+                remaining -= extra
+            }
+            if (button.layoutParams.width != widths[index]) {
+                button.layoutParams.width = widths[index]
+                strip.forceLayout()
+            }
+        }
+    }
+
+    init {
+        repeat(3) { button(it) }
+        viewport.visibility = View.INVISIBLE
+    }
+    val populated: Boolean get() = items.isNotEmpty()
+
+    fun render(words: List<String>, alternate: String?, gestureAlternatives: List<String>, recommendation: String?, recovery: Boolean,
+        hidden: Boolean, palette: Palette, unit: Float) {
+        val mode = if (hidden) 0 else if (recovery) 2 else if (words.isNotEmpty()) 1 else 0
+        val next = State(if (mode == 1) words.take(MAX_KEYBOARD_SUGGESTIONS) else emptyList(), alternate, gestureAlternatives, recommendation,
+            mode, palette, KeyboardTypography.typeface(context), Appearance.prefs(context).getInt(KeyboardPreferences.FONT, 0),
+            context.resources.configuration.fontScale, unit)
+        if (next == state) return
+        state = next
+        when (mode) {
+            1 -> showWords()
+            2 -> display(listOf(Item("Вернуть текст", action = restore)))
+            else -> display(emptyList())
+        }
+    }
+
+    private fun showWords() {
+        val current = requireNotNull(state)
+        display(current.words.mapIndexed { index, word -> wordItem(word, showAlternatives = index == 0) })
+    }
+
+    private fun wordItem(word: String, showAlternatives: Boolean = false) =
+        Item(word, suggestion = true, recommended = word == state?.recommendation,
+            hold = { showWordActions(word, showAlternatives) }, action = { choose(word) })
+
+    private fun showWordActions(word: String, showAlternatives: Boolean) {
+        val current = requireNotNull(state)
+        val actions = buildList {
+            add(Item("", icon = R.drawable.ic_clipboard_back,
+                description = context.getString(R.string.keyboard_suggestion_actions_back), action = ::showWords))
+            add(Item(context.getString(R.string.keyboard_hide_action),
+                description = context.getString(R.string.keyboard_hide_suggestion, word), action = { forget(word) }))
+            if (showAlternatives) {
+                (listOfNotNull(current.alternate) + current.gestureAlternatives).distinct()
+                    .filterNot { it.equals(word, ignoreCase = true) }.forEach { add(wordItem(it)) }
+            }
+        }
+        display(actions)
+    }
+
+    private fun button(index: Int): Button {
+        while (pool.size <= index) {
+            val position = pool.size
+            val button = Button(context).apply {
+                isAllCaps = false; maxLines = 1; minWidth = 0; minimumWidth = 0
+                letterSpacing = 0f; gravity = Gravity.CENTER; includeFontPadding = false
+                setOnClickListener { items.getOrNull(position)?.action?.invoke() }
+                setOnLongClickListener { items.getOrNull(position)?.hold?.let { it(); true } ?: false }
+            }
+            pool.add(button); styles.add(null)
+            strip.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        }
+        return pool[index]
+    }
+
+    private fun display(entries: List<Item>) {
+        val current = requireNotNull(state)
+        val moved = items.map(Item::label) != entries.map(Item::label)
+        if (entries.isNotEmpty()) button(entries.lastIndex)
+        pool.forEachIndexed { index, button ->
+            val before = items.getOrNull(index); val after = entries.getOrNull(index)
+            if (before?.label != after?.label || before?.description != after?.description || before?.suggestion != after?.suggestion) {
+                button.cancelPendingInputEvents(); button.isPressed = false
+            }
+            if (before != null && after == null) button.text = ""
+            button.visibility = if (after == null) View.GONE else View.VISIBLE
+        }
+        items = entries
+        if (moved) viewport.scrollTo(0, 0)
+        entries.forEachIndexed { index, item ->
+            val button = pool[index]
+            if (!TextUtils.equals(button.text, item.label)) button.text = item.label
+            button.isLongClickable = item.hold != null
+            if (button.contentDescription != item.description) button.contentDescription = item.description
+            val style = Style(item.suggestion, item.recommended, item.icon, current.palette, current.face, current.percent,
+                current.scale, current.unit)
+            if (styles[index] != style) {
+                styles[index] = style
+                if (item.suggestion) KeyboardCandidateTypography.apply(button, current.percent)
+                else button.textSize = 15f
+                button.typeface = if (item.recommended) Typeface.create(current.face, 600, false) else current.face
+                button.ellipsize = if (item.suggestion) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
+                button.minWidth = (48 * current.unit).roundToInt()
+                val padding = (8 * current.unit).roundToInt()
+                button.setPadding(padding, 0, padding, 0)
+                button.setTextColor(current.palette.text)
+                val icon = item.icon?.let(context::getDrawable)?.mutate()
+                val side = (18 * current.unit).roundToInt()
+                icon?.setBounds(0, 0, side, side)
+                icon?.setTint(current.palette.muted)
+                button.setCompoundDrawablesRelative(icon, null, null, null)
+                button.background = RippleDrawable(ColorStateList.valueOf(current.palette.pressed), null,
+                    Appearance.background(Color.WHITE, 0f))
+            }
+        }
+    }
+}

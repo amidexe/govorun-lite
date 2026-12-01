@@ -18,6 +18,7 @@ internal class SpeechSegmenter(private val vad: Vad) {
     private val retained = ByteArrayOutputStream()
     private var retainedStart = 0L
     private var position = 0L
+    private var realEnd = 0L
     private var origin = 0L
     private var originPending = false
     private var lastEnd = 0L
@@ -49,6 +50,7 @@ internal class SpeechSegmenter(private val vad: Vad) {
         // A short window is fed too, padded only at its end.
         val samples = FloatArray(WINDOW_SAMPLES) { if (shorts.hasRemaining()) shorts.get().toFloat() / 32768f else 0f }
         vad.acceptWaveform(samples)
+        realEnd = position + size / 2
         position += WINDOW_SAMPLES
         return drain()
     }
@@ -62,6 +64,46 @@ internal class SpeechSegmenter(private val vad: Vad) {
     fun flush(): List<Segment> {
         vad.flush()
         return drain()
+    }
+
+    /** End of input. Short words may be shorter than the live detector's minimum.
+     * Replay only unconfirmed audio. Padding closes the detector and is never sent to ASR. */
+    fun finish(shortDetector: () -> Vad): List<Segment> {
+        val confirmed = flush()
+        if (confirmed.isNotEmpty() || retained.size() == 0) return confirmed
+        val pcm = rest()
+        retained.reset()
+        if (!VadRecorder.hasMicrophoneSignal(pcm)) return emptyList()
+        val detector = shortDetector()
+        try {
+            val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val window = FloatArray(WINDOW_SAMPLES)
+            while (samples.hasRemaining()) {
+                for (i in window.indices) window[i] = if (samples.hasRemaining()) samples.get() / 32768f else 0f
+                detector.acceptWaveform(window)
+            }
+            window.fill(0f)
+            repeat(5) { detector.acceptWaveform(window) }
+            detector.flush()
+            val end = pcm.size / 2
+            val segments = ArrayList<Segment>()
+            var previousEnd = 0
+            while (!detector.empty()) {
+                val speech = detector.front()
+                detector.pop()
+                val start = (speech.start - VadOpening.PREROLL_SAMPLES).coerceIn(previousEnd.toLong(), end.toLong()).toInt()
+                val stop = (speech.start + speech.samples.size).coerceAtMost(end.toLong()).toInt()
+                if (speech.start < stop && start < stop) {
+                    segments += Segment(pcm.copyOfRange(start * 2, stop * 2), retainedStart + start,
+                        (stop - speech.start).toInt())
+                    previousEnd = stop
+                }
+            }
+            emitted += segments.size
+            return segments
+        } finally {
+            detector.release()
+        }
     }
 
     /** Silero starts over where the sound goes on; what was retained is dropped. */
@@ -87,12 +129,15 @@ internal class SpeechSegmenter(private val vad: Vad) {
             val start = origin + segment.start
             val retainedEnd = retainedStart + retained.size() / 2
             val opening = VadOpening.range(emitted == 0, start, retainedStart, retainedEnd, lastEnd)
-            segments += Segment(VadOpening.pcm(opening, retained, retainedStart, segment.samples),
-                if (opening.isEmpty()) start else opening.first, segment.samples.size)
+            val count = (realEnd - start).coerceIn(0, segment.samples.size.toLong()).toInt()
+            if (count > 0) {
+                segments += Segment(VadOpening.pcm(opening, retained, retainedStart, segment.samples, count),
+                    if (opening.isEmpty()) start else opening.first, count)
+            }
             // Silence confirmed: everything retained so far went with the segment.
             retained.reset()
             retainedStart = retainedEnd
-            lastEnd = start + segment.samples.size
+            lastEnd = start + count
             emitted++
         }
         return segments

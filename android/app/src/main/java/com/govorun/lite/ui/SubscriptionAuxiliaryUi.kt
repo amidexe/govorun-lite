@@ -1,12 +1,14 @@
 package com.govorun.lite.ui
 
 import com.govorun.lite.account.active
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,10 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.product.ui.productCardColors
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -31,7 +32,12 @@ import com.govorun.lite.account.BillingPlan
 import com.govorun.lite.account.BillingSubscription
 import com.govorun.lite.account.PromoCodeInputException
 import com.govorun.lite.account.StyleAccess
+import com.product.ui.ProductDivider
+import com.product.ui.ProductSettingsScaffold
 import com.product.ui.ProductTokens
+import com.product.ui.SettingsLinkRow
+import com.product.ui.SettingsSection
+import com.product.ui.productScreenPadding
 import com.product.ui.productFeedCard
 import java.io.IOException
 import java.time.Instant
@@ -63,13 +69,13 @@ internal fun TariffDiscoveryAction(onClick: () -> Unit) {
 }
 
 @Composable
-internal fun SubscriptionManagementDialog(
+internal fun SubscriptionManagementScreen(
     subscription: BillingSubscription,
     actions: com.govorun.lite.account.BillingActions,
     working: Boolean,
     onCancel: () -> Unit,
     onContactSupport: () -> Unit,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
     onCancelPlanChange: () -> Unit = {},
     actionMessage: String? = null,
     statusAvailable: Boolean = true,
@@ -78,105 +84,91 @@ internal fun SubscriptionManagementDialog(
     onRefresh: () -> Unit = {},
 ) {
     val summary = subscriptionManagementSummary(subscription, statusAvailable = statusAvailable)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Управление подпиской", style = MaterialTheme.typography.titleLarge) },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Xxl),
-            ) {
-                if (statusAvailable && subscription.planCode.isNotBlank()) {
-                    Text(if (subscription.planCode == "pro") "Про" else "Базовая",
-                        style = MaterialTheme.typography.titleMedium)
-                }
-                if (statusAvailable) {
-                    SubscriptionManagementCharge(subscription, statusAvailable, updating)
-                }
-                if (statusAvailable && subscription.state != "pending") {
-                    summary.periodEnd?.let {
-                        Text("${summary.periodLabel} $it", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    BackHandler(onBack = onBack)
+    ProductSettingsScaffold(title = "Управление подпиской", onBack = onBack) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(productScreenPadding()),
+            verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap),
+        ) {
+            if (statusAvailable) {
+                SettingsSection {
+                    Column(
+                        Modifier.fillMaxWidth().padding(ProductTokens.Spacing.Section),
+                        verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
+                    ) {
+                        if (subscription.planCode.isNotBlank()) {
+                            Text(if (subscription.planCode == "pro") "Про" else "Базовая",
+                                style = MaterialTheme.typography.titleMedium)
+                        }
+                        SubscriptionManagementCharge(subscription, statusAvailable, updating)
+                        if (subscription.state != "pending") summary.periodEnd?.let {
+                            Text("${summary.periodLabel} $it", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
-                if (statusAvailable) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                SubscriptionPaymentMethodActions(
-                    method = subscription.paymentMethod,
-                    statusAvailable = statusAvailable,
-                    working = working,
-                    onRemove = onRemovePaymentMethod,
-                    onRefresh = onRefresh,
-                    canRemove = actions.removeCard,
-                    updating = updating,
-                )
-                if (actions.cancelRenewal) {
-                    OutlinedButton(
-                        onClick = onCancel,
-                        enabled = !working,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = ProductTokens.Size.TouchTarget),
-                    ) { Text("Отключить подписку", style = MaterialTheme.typography.labelLarge) }
-                }
-                if (actions.cancelPlanChange) {
-                    Text("Запланирована смена тарифа")
-                    OutlinedButton(onClick = onCancelPlanChange, enabled = !working) {
-                        Text("Отменить смену тарифа")
-                    }
-                }
-                actionMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onContactSupport, enabled = !working) { Text("Поддержка") }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
-    )
+            SubscriptionPaymentMethodActions(
+                method = subscription.paymentMethod,
+                statusAvailable = statusAvailable,
+                working = working,
+                onRemove = onRemovePaymentMethod,
+                onRefresh = onRefresh,
+                canRemove = actions.removeCard,
+                updating = updating,
+            )
+            if (actions.cancelRenewal || actions.cancelPlanChange) {
+                SettingsSection {
+                    if (actions.cancelRenewal) {
+                        SettingsLinkRow(title = "Отключить подписку", enabled = !working, onClick = onCancel)
+                    }
+                    if (actions.cancelPlanChange) {
+                        if (actions.cancelRenewal) ProductDivider()
+                        SettingsLinkRow(title = "Отменить смену тарифа", summary = "Запланирована смена тарифа",
+                            enabled = !working, onClick = onCancelPlanChange)
+                    }
+                }
+            }
+            actionMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            SettingsSection {
+                SettingsLinkRow(title = "Поддержка", enabled = !working, onClick = onContactSupport)
+            }
+        }
+    }
 }
 
 @Composable
-internal fun SubscriptionHelpDialog(
+internal fun SubscriptionHelpScreen(
     details: List<String>,
     onContactSupport: () -> Unit,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Поддержка по подписке") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Xl),
-            ) {
-                Text(
-                    SUBSCRIPTION_SUPPORT_EMAIL,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    details.joinToString("\n"),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    "Вопросы об оплате, отмене или возврате? Напишите в поддержку — " +
-                        "мы проверим платёж и ответим.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                OutlinedButton(
-                    onClick = onContactSupport,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = ProductTokens.Size.TouchTarget),
-                ) { Text("Написать в поддержку") }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = ProductTokens.Size.TouchTarget),
-                ) { Text("Закрыть") }
+    BackHandler(onBack = onBack)
+    ProductSettingsScaffold(title = "Поддержка по подписке", onBack = onBack) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(productScreenPadding()),
+            verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap),
+        ) {
+            SettingsSection {
+                Column(
+                    Modifier.fillMaxWidth().padding(ProductTokens.Spacing.Section),
+                    verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
+                ) {
+                    Text(SUBSCRIPTION_SUPPORT_EMAIL, style = MaterialTheme.typography.bodyMedium)
+                    Text(details.joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Вопросы об оплате, отмене или возврате? Напишите в поддержку — " +
+                            "мы проверим платёж и ответим.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
-        },
-        confirmButton = {},
-    )
+            OutlinedButton(
+                onClick = onContactSupport,
+                modifier = Modifier.fillMaxWidth().heightIn(min = ProductTokens.Size.TouchTarget),
+            ) { Text("Написать в поддержку") }
+        }
+    }
 }
 
 @Composable
@@ -346,9 +338,7 @@ internal fun SubscriptionPaymentAlertCard(
     Card(
         modifier = Modifier.productFeedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors = productCardColors(),
     ) {
         Column(
             modifier = Modifier.padding(ProductTokens.Spacing.Section),
@@ -374,7 +364,7 @@ internal fun DemoPurchaseDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ProductAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(planName(plan)) },
         text = { Text("Тестовая покупка без списания денег.") },
@@ -393,9 +383,7 @@ internal fun BillingCard(
         modifier = modifier,
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
         border = border,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors = productCardColors(),
     ) {
         Column(modifier = Modifier.padding(ProductTokens.Spacing.Section), content = content)
     }

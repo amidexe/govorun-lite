@@ -4,8 +4,8 @@ import android.content.Context
 import com.govorun.lite.storage.GovorunPreferences
 
 /**
- * «Кнопка громкости» (an experiment, off by default): a held volume-down dictates where the bubble is shown, and on the lock
- * screen records in the app given the volume-key permission. Off: Govorun never touches the key.
+ * Opt-in for volume-down dictation with the keyboard or bird. Recording in another
+ * app from the lock screen uses that app's separate volume-key grant.
  */
 internal object VolumeKeyPrefs {
     fun isEnabled(context: Context): Boolean =

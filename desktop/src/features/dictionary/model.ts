@@ -30,3 +30,20 @@ export function dictionarySnapshot(value: unknown): DictionarySnapshot {
     throw new Error('invalid_dictionary');
   return item as unknown as DictionarySnapshot;
 }
+
+export type PhoneticsSnapshot = { enabled: boolean; revision: string | null };
+export type EditorSnapshot = { enabled: boolean; revision: string; text: string };
+
+export function phoneticsSnapshot(value: unknown): PhoneticsSnapshot {
+  const item = record(value);
+  if (typeof item.enabled !== 'boolean' || !(item.revision === null || typeof item.revision === 'string'))
+    throw new Error('invalid_phonetics_snapshot');
+  return { enabled: item.enabled, revision: item.revision };
+}
+
+export function editorSnapshot(value: unknown): EditorSnapshot {
+  const item = record(value);
+  if (typeof item.enabled !== 'boolean' || typeof item.revision !== 'string' || !item.revision ||
+      typeof item.text !== 'string') throw new Error('invalid_dictionary_editor');
+  return { enabled: item.enabled, revision: item.revision, text: item.text };
+}

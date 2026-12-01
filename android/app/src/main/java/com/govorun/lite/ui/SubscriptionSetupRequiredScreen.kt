@@ -24,7 +24,7 @@ internal fun SubscriptionSetupRequiredScreen(
 ) {
     SubscriptionEntryStepScreen(
         title = "Сначала завершите настройку Говоруна",
-        body = "Проверьте микрофон и специальные возможности. После этого здесь появятся стили и варианты доступа.",
+        body = "Проверьте микрофон и выбранный способ диктовки.",
         actionTitle = "Завершить настройку", onBack = onBack, onAction = onCompleteSetup,
     )
 }

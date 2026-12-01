@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
 pub(crate) const MAX_BYTES: usize = 240 * 1024;
+const MAX_RULES: usize = 5_000;
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -71,8 +72,12 @@ fn lines(raw: &str) -> Vec<Line<'_>> {
             }
         });
         let entry = candidate.clone().filter(|entry| {
-            let count = entry.from.split(',').filter(|v| !v.trim().is_empty()).count();
-            let fits = usable(entry) && entries < 5_000 && variants + count <= 5_000;
+            let count = entry
+                .from
+                .split(',')
+                .filter(|v| !v.trim().is_empty())
+                .count();
+            let fits = usable(entry) && entries < MAX_RULES && variants + count <= MAX_RULES;
             if fits {
                 entries += 1;
                 variants += count;
@@ -116,8 +121,8 @@ fn validate_entries(entries: &[Entry]) -> Result<()> {
         .iter()
         .map(|e| e.from.split(',').filter(|v| !v.trim().is_empty()).count())
         .sum();
-    if entries.len() > 5_000
-        || variants > 5_000
+    if entries.len() > MAX_RULES
+        || variants > MAX_RULES
         || entries
             .iter()
             .any(|e| !ids.insert(e.id.to_ascii_lowercase()) || !valid_id(&e.id) || !usable(e))
@@ -148,6 +153,122 @@ pub(crate) fn parse(raw: &str) -> Result<Vec<Entry>> {
     let entries: Vec<_> = lines(raw).into_iter().filter_map(|l| l.entry).collect();
     validate_entries(&entries)?;
     Ok(entries)
+}
+
+/// Add one quick-entry field without rewriting any existing rules or comments.
+pub(crate) fn add_entry(raw: &str, input: &str, term_section: &str) -> serde_json::Value {
+    use serde_json::json;
+    let input = input.trim();
+    let mapping = input.split_once('=');
+    let (from, to) = mapping
+        .map(|(from, to)| (from.trim(), to.trim()))
+        .unwrap_or((input, input));
+    if term_section.is_empty()
+        || term_section.chars().count() > 500
+        || term_section.chars().any(char::is_control)
+        || from.is_empty()
+        || from.starts_with('#')
+        || input.contains(" → ")
+        || input.chars().any(char::is_control)
+        || (mapping.is_none() && from.contains(','))
+        || from.chars().count() > 500
+        || to.chars().count() > 500
+    {
+        return json!({"reason": "format"});
+    }
+    let mut aliases = Vec::new();
+    let mut keys = HashSet::new();
+    for alias in from.split(',').map(str::trim) {
+        if alias.is_empty() {
+            return json!({"reason": "format"});
+        }
+        let key = alias.to_lowercase();
+        if keys.insert(key.clone()) {
+            aliases.push((key, alias));
+        }
+    }
+    let mut existing = HashSet::new();
+    let mut has_target = false;
+    if raw.len() > MAX_BYTES {
+        return json!({"reason": "tooLarge"});
+    }
+    let mut variant_count = 0;
+    let section_key = term_section.to_lowercase();
+    let mut header_end = None;
+    let mut offset = 0;
+    for line in lines(raw) {
+        if header_end.is_none()
+            && line
+                .body
+                .strip_prefix('#')
+                .is_some_and(|title| title.trim().to_lowercase() == section_key)
+        {
+            header_end = Some(offset + line.body.len());
+        }
+        offset += line.body.len() + line.ending.len();
+        let Some(rule) = line.entry else { continue };
+
+        has_target |= rule.to == to;
+        for alias in rule
+            .from
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            variant_count += 1;
+            let key = alias.to_lowercase();
+            if keys.contains(&key) {
+                if rule.to != to {
+                    return json!({"reason": "conflictingRule"});
+                }
+                existing.insert(key);
+            }
+        }
+    }
+    let pending: Vec<_> = aliases
+        .into_iter()
+        .filter(|(key, _)| !existing.contains(key))
+        .map(|(_, alias)| alias)
+        .collect();
+    if pending.is_empty() || (mapping.is_none() && has_target) {
+        return json!({"raw": raw});
+    }
+
+    let nl = raw
+        .find(['\r', '\n'])
+        .map(|i| {
+            if raw[i..].starts_with("\r\n") {
+                "\r\n"
+            } else {
+                &raw[i..i + 1]
+            }
+        })
+        .unwrap_or("\n");
+    let separator = if raw.is_empty() || raw.ends_with(['\r', '\n']) {
+        ""
+    } else {
+        nl
+    };
+    let updated = if mapping.is_some() {
+        let source = pending.join(",");
+        let line = format!("{source} = {to}");
+        if pair(&line) != Some((source.as_str(), to)) {
+            return json!({"reason": "format"});
+        }
+        format!("{raw}{separator}{}", line.trim_end())
+    } else {
+        // Android has historically grouped standalone terms under this optional heading.
+        let term = format!("{to}={to}");
+        if let Some(at) = header_end {
+            format!("{}{nl}{term}{}", &raw[..at], &raw[at..])
+        } else {
+            format!("{raw}{separator}# {term_section}{nl}{term}")
+        }
+    };
+    if updated.len() > MAX_BYTES || variant_count + pending.len() > MAX_RULES {
+        return json!({"reason": "tooLarge"});
+    }
+    json!({"raw": updated})
 }
 
 pub(crate) fn edit(raw: &str, entries: Vec<Entry>) -> Result<String> {

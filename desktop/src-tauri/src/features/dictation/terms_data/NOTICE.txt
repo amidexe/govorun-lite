@@ -1,0 +1,29 @@
+Russian conversational swipe dictionaries
+
+Derived from FrequencyWords by Hermit Dave, OpenSubtitles2018 Russian frequencies.
+Source revision: f8a65e6ddc17e0baa2e366a909986798d8dbe55b
+https://github.com/hermitdave/FrequencyWords/tree/f8a65e6ddc17e0baa2e366a909986798d8dbe55b
+
+Data license: Creative Commons Attribution-ShareAlike 3.0 Unported.
+https://creativecommons.org/licenses/by-sa/3.0/
+The pinned README explicitly grants version 3.0 for content.
+The repository's MIT license applies to code, not these dictionaries.
+
+Modified by Govorun keyboard, 2026-11-04: lowercase, Cyrillic/length
+filter, minimum frequency 3, fold ё→е and ъ→ь for search, aggregate counts, retain
+original-spelling aliases, select top150k/top300k, compile own DAFSA.
+These modified dictionary data are distributed under CC BY-SA 3.0 Unported.
+No endorsement by upstream authors is implied. See included license copy.
+Build code is licensed separately; this notice does not relicense source data.
+
+Additional vocabulary: Alexander I. Lebedev Russian dictionary, copyright
+1997-2008, from LibreOffice/dictionaries, pinned revision and terms in the
+included README_ru_RU.txt and libreoffice-ru-provenance.json. Preserve these
+terms/disclaimer and no-endorsement condition.
+Modified by Govorun keyboard: expand affixes with unmunch, lowercase,
+Cyrillic/length filter, fold search paths, union vocabulary, preserve spellings,
+compile DAFSA. Added forms without observed FrequencyWords counts receive a
+ranking floor of 1, which is not an observed corpus count. Alias count 0 means
+lexical presence only, not measured usage. Compiled combined dictionary is
+distributed under CC BY-SA 3.0 with these retained additional source notices.
+No swipe training/validation/test targets are read by this builder.

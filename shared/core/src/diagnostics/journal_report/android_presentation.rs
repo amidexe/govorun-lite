@@ -29,11 +29,11 @@ pub(crate) fn present(mut fields: Option<Fields<'_>>, outcome: Option<&str>, rea
         if fallback && !insertion && f["result"] == "success" {
             f.insert("result", legacy(reason.unwrap_or("")));
         }
-        let success = f["result"] == "success" && !fallback;
+        let success = matches!(f["result"], "success" | "no_change") && !fallback;
         let mut details = delivery::report(f);
         if insertion { details += "\nКод: GV-I01. Не удалось вставить текст."; }
         return json!({"title":delivery::summary(f),"details":details,
-            "shortSummary":delivery::compact(f),"category":"Распознавание",
+            "shortSummary":delivery::compact(f),"category":if f.get("self_hosted") == Some(&"1") {"Свой сервер"} else {"Распознавание"},
             "attention":(!success && f["result"] != "cancelled") || insertion,"success":success});
     }
     let success = !fallback && (skipped || outcome == Some("STYLED"));

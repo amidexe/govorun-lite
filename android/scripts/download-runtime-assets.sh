@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore runtime resources already published with version 1.x, verified by hash.
+# Restore the bundled benchmark audio and pinned 16 kHz speech detector.
 set -euo pipefail
 SCRIPT_PATH="$(realpath "${BASH_SOURCE[0]}")"
 ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
@@ -16,17 +16,21 @@ hash_file() {
 for entry in \
   'benchmark.wav|d8aaaa18a5098d7c6de0595ae7ac1e64cacd0d4022af3595213bdaf23be77e69' \
   'benchmark_long.wav|1868ece0195dfa9fc2394be24865d1133c8452a8292a397db45ba8c3ed9e01e3' \
-  'silero_vad.onnx|9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'; do
+  'silero_vad.onnx|59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b'; do
   name="${entry%%|*}"
   expected="${entry#*|}"
   if [[ -f "$DEST/$name" && "$(hash_file "$DEST/$name")" == "$expected" ]]; then
     printf 'OK %s\n' "$name"
     continue
   fi
+  url="$BASE/$name"
+  if [[ "$name" == silero_vad.onnx ]]; then
+    url="https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad_16k_op15.onnx"
+  fi
   temporary="$(mktemp "$DEST/.runtime-download.XXXXXX")"
   trap 'rm -f -- "${temporary:-}"' EXIT
   curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
-    --output "$temporary" "$BASE/$name"
+    --output "$temporary" "$url"
   [[ "$(hash_file "$temporary")" == "$expected" ]] || {
     printf 'Runtime asset hash mismatch: %s\n' "$name" >&2
     exit 1

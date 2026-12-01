@@ -4,7 +4,7 @@ import com.govorun.lite.account.active
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,7 +44,7 @@ internal fun PromoOfferConfirmationDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ProductAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(preview.title) },
         text = {
@@ -101,7 +101,7 @@ internal fun PromoCodeDialog(
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ProductAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Промокод") },
         text = {

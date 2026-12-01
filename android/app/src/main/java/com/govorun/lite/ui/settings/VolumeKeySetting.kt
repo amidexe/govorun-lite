@@ -1,6 +1,6 @@
 package com.govorun.lite.ui.settings
 
-import androidx.compose.material3.AlertDialog
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -8,41 +8,59 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.SpeakerHigh
 
-/**
- * «Диктовка по удержанию «−»» (an experiment, off by default). Turning it on asks once, plainly, because it changes what a
- * volume key does: the person should think whether they need it. Turning it off needs no question.
- */
 @Composable
 internal fun VolumeKeySetting(
     checked: Boolean,
+    accessibilityEnabled: Boolean,
+    unavailable: Boolean,
     onChange: (Boolean) -> Unit,
+    onAccessibility: () -> Unit,
+    onRecover: () -> Unit,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
     SettingsSwitchRow(
-        title = "Диктовка по удержанию «−» (эксперимент)",
-        summary = "Где видна птичка, удержание кнопки громкости «−» начинает диктовку, как удержание самой птички",
+        title = "Диктовка кнопкой уменьшения громкости",
+        summary = if (unavailable) "Удержание сейчас недоступно"
+            else if (!accessibilityEnabled) "Удерживайте кнопку, чтобы начать диктовку. Для этого нужны спецвозможности Android."
+            else "Удержание запускает диктовку. Короткое нажатие меняет громкость.",
         checked = checked,
-        onCheckedChange = { if (it) asking = true else onChange(false) },
+        onCheckedChange = { enabled ->
+            if (enabled && !accessibilityEnabled) asking = true else onChange(enabled)
+        },
+        icon = PhosphorIcons.Regular.SpeakerHigh,
     )
+    if (unavailable) {
+        SettingsDivider()
+        VolumeKeyRecoveryRow(accessibilityEnabled, onRecover)
+    }
     if (asking) {
-        AlertDialog(
+        ProductAlertDialog(
             onDismissRequest = { asking = false },
-            title = { Text("Включить диктовку по «−»?") },
+            title = { Text("Диктовка кнопкой громкости") },
             text = {
-                Text(
-                    "Когда видна птичка, удержание «−» — это диктовка, а громкость в этот момент меняется только коротким " +
-                        "нажатием. Во время звонка, будильника и музыки кнопка остаётся обычной громкостью.\n\n" +
-                        "Это эксперимент: если мешает, выключите здесь же.",
-                )
+                Text("Включите спецвозможности для Говоруна, чтобы он мог распознавать удержание кнопки уменьшения громкости.")
             },
             confirmButton = {
                 TextButton(onClick = {
                     asking = false
-                    onChange(true)
-                }) { Text("Включить") }
+                    if (accessibilityEnabled) onChange(true) else onAccessibility()
+                }) { Text("Открыть спецвозможности") }
             },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Отмена") } },
         )
     }
+}
+
+@Composable
+internal fun VolumeKeyRecoveryRow(serviceEnabled: Boolean, onClick: () -> Unit) {
+    SettingsLinkRow(
+        title = "Открыть спецвозможности",
+        summary = if (serviceEnabled) "Включите службу Говоруна заново, чтобы кнопка заработала."
+            else "Включите службу Говоруна, чтобы кнопка заработала.",
+        onClick = onClick,
+    )
 }

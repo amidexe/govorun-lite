@@ -29,6 +29,27 @@ impl Provider {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ReasoningEffort {
+    #[default]
+    Default,
+    None,
+    Low,
+    High,
+}
+impl ReasoningEffort {
+    pub(super) fn api_value(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            Self::None => Some("none"),
+            Self::Low => Some("low"),
+            Self::High => Some("high"),
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -37,6 +58,8 @@ pub struct Configuration {
     pub endpoint: String,
     pub model: String,
     pub prompt: String,
+    #[serde(default)]
+    pub reasoning_effort: ReasoningEffort,
     pub proxy_enabled: bool,
     #[serde(rename = "proxyURL")]
     pub proxy_url: String,
@@ -70,11 +93,21 @@ impl Configuration {
                 Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
             ))
     }
+    pub(super) fn api_reasoning_effort(&self) -> Option<&'static str> {
+        if self.provider == Provider::Gemini {
+            return None;
+        }
+        self.reasoning_effort.api_value()
+    }
     pub fn fingerprint(&self) -> Result<String> {
-        Ok(format!(
+        let mut fingerprint = format!(
             "{}\n{}",
             super::endpoint::chat(&self.endpoint)?,
             self.model.trim()
-        ))
+        );
+        if let Some(effort) = self.api_reasoning_effort() {
+            fingerprint.push_str(&format!("\nreasoning_effort={effort}"));
+        }
+        Ok(fingerprint)
     }
 }

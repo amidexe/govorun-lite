@@ -8,7 +8,7 @@ import android.net.NetworkCapabilities
 /** Android connectivity facts, including per-app blocking, plus recovery triggers. */
 internal class AccountNetworkRecovery(
     private val context: Context,
-    private val onConnectionChanged: (Boolean) -> Unit = {},
+    private val onConnectionChanged: (AccountConnection) -> Unit = {},
     private val onNetworkAvailable: () -> Unit,
 ) {
     private val manager = context.getSystemService(ConnectivityManager::class.java)

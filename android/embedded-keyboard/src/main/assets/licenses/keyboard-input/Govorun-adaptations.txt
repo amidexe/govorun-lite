@@ -1,0 +1,5 @@
+Govorun Android editing module, based on Apache-2.0 AOSP LatinIME components.
+Copyright (C) 2012 The Android Open Source Project.
+Upstream commit: 127336e9f29d69607eab55982324b210279ae8c5
+Adaptations: extracted expected-selection reconciliation and bounded Unicode word scanning; use atomic SurroundingText on API 31+, checked editor writes, editor-scoped composition, balanced batches and no text logs.
+The module does not include the full LatinIME application, its prediction engine, fonts or model weights. Canonical case forms from the Russian dictionary are separately attributed in licenses/russian-suggestions/NOTICE.txt.

@@ -1,0 +1,2 @@
+Govorun includes a modified copy of handy-keys. The recorder integrates global keyboard shortcuts with the desktop client. See LICENSE.
+Upstream: https://crates.io/crates/handy-keys

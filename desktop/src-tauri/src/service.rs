@@ -1,6 +1,7 @@
 #[cfg(feature = "private-fixtures")]
-#[path = "service_fixture.rs"]
-mod private_fixture;
+mod private_fixture {
+    include!(env!("GOVORUN_DESKTOP_SERVICE_FIXTURE"));
+}
 #[path = "service_lifecycle.rs"]
 mod lifecycle;
 pub(crate) use lifecycle::deliver;
@@ -354,6 +355,7 @@ impl Services {
                 owner.invoke(method,params).await
             }
             crate::features::Route::Clipboard => {
+                if method.starts_with("dictationDebug.") { return crate::dictation_debug::invoke(method,&params); }
                 if let Some(reply)=crate::last_dictation::invoke(method,&params) { return reply; }
                 let owner=self.clipboard.lock().await.clone().ok_or("clipboard_unavailable")?;
                 owner.invoke(method,params).await

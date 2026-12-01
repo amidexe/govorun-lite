@@ -18,6 +18,12 @@ internal object EchoApp {
 
     fun matches(packageName: String): Boolean = packageName == PACKAGE || (BuildConfig.DEBUG && packageName == "$PACKAGE.debug")
 
+    fun installed(context: android.content.Context): Boolean {
+        val apps = context.packageManager
+        return apps.getLaunchIntentForPackage(PACKAGE) != null ||
+            (BuildConfig.DEBUG && apps.getLaunchIntentForPackage("$PACKAGE.debug") != null)
+    }
+
     /** The person let Echo use Govorun: only then does Govorun's account show Echo's own limit. */
     fun connected(context: android.content.Context): Boolean =
         runCatching { com.govorun.lite.api.RecognitionAuthorizationStore(context).approvedPackages().any(::matches) }.getOrDefault(false)

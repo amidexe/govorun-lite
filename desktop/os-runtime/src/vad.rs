@@ -1,4 +1,4 @@
-//! Existing pinned Sherpa/Silero C ABI; no new model or inference algorithm.
+//! Streaming Silero speech detection through the pinned sherpa-onnx C API.
 use std::{
     error::Error,
     ffi::{c_char, c_void, CString},
@@ -177,23 +177,26 @@ pub struct Vad {
 }
 impl Vad {
     pub fn new(model: &Path, runtime: &Path, pause: f32) -> Result<Self, Box<dyn Error>> {
+        Self::with_detection(model, runtime, pause, 0.25, 0.3)
+    }
+
+    fn with_detection(
+        model: &Path, runtime: &Path, pause: f32, min_speech: f32, threshold: f32,
+    ) -> Result<Self, Box<dyn Error>> {
         let path = model_path(model)?;
         let provider = CString::new("cpu")?;
         let config = Config {
             silero: Silero {
                 model: path.as_ptr(),
-                // Handy's threshold. With the preroll and the raw tail on key release it
-                // lost fewer quiet phrases in long synthetic dictations and produced no
-                // text on 132 noise clips (bench of 23 Oct 2026).
-                threshold: 0.3,
+                threshold,
                 // «Пауза после речи», 2 s unless chosen otherwise: shorter cuts split
                 // sentences and lost boundary words on the dictation-pauses corpus (24 Oct 2026).
                 min_silence: pause,
-                min_speech: 0.25,
+                min_speech,
                 window: 512,
-                // Soft cap: past 15 s the detector cuts at a shorter pause, so the
-                // decode left after key release stays short on slow CPUs.
-                max_speech: 15.0,
+                // V4 can keep a complete phrase for 30 s. Forcing an earlier cut can
+                // turn the quiet ending of a sentence into an independent ASR input.
+                max_speech: if cfg!(feature = "gigaam-v4") { 30.0 } else { 15.0 },
             },
             sample_rate: 16000,
             threads: 1,
@@ -216,6 +219,46 @@ impl Vad {
             last_end: 0,
         })
     }
+    /// A word cut short at release may never have triggered the live 250 ms minimum.
+    /// Look only at the outstanding PCM; detector padding is excluded from decoder input.
+    pub fn short_final_words(
+        model: &Path, runtime: &Path, pause: f32, pcm: &[f32],
+    ) -> Result<Vec<Vec<f32>>, Box<dyn Error>> {
+        if !pcm.iter().any(|s| s.abs() >= 16.0 / 32768.0) {
+            return Ok(Vec::new());
+        }
+        // Rechecking just 100 ms needs stronger speech evidence to reject key clicks.
+        let mut vad = Self::with_detection(model, runtime, pause, 0.1, 0.7)?;
+        vad.first_pending = false;
+        let mut result = Vec::new();
+        let mut frames = pcm.chunks_exact(512);
+        for window in &mut frames {
+            result.extend(vad.accept(window)?);
+        }
+        result.extend(vad.finish_input(frames.remainder(), 5)?);
+        Ok(result)
+    }
+
+    /// Finish the last partial frame. Any extra silence advances only the detector.
+    pub fn finish_input(&mut self, partial: &[f32], silence_windows: usize) -> Result<Vec<Vec<f32>>, Box<dyn Error>> {
+        let real_end = self.history_start + self.history.len() + partial.len();
+        let mut result = Vec::new();
+        if !partial.is_empty() {
+            let mut window = [0.0; 512];
+            window[..partial.len()].copy_from_slice(partial);
+            result.extend(self.accept(&window)?);
+        }
+        for _ in 0..silence_windows {
+            result.extend(self.accept(&[0.0; 512])?);
+        }
+        result.extend(self.flush()?);
+        if let Some(last) = result.last_mut() {
+            let padding = self.last_end.saturating_sub(real_end);
+            last.truncate(last.len().saturating_sub(padding));
+        }
+        Ok(result)
+    }
+
     pub fn segments(&self, pcm: &[f32]) -> Vec<usize> {
         let mut segments = Vec::new();
         for chunk in pcm.chunks(512) {

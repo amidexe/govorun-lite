@@ -140,7 +140,13 @@ class SubscriptionActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         GovorunAccountRepository.refreshStyleCreditBalance()
-        launchSubscription { controller.resumeStarter() }
+        val firstLogin = intent.getBooleanExtra(MainActivity.EXTRA_CONTINUE_STYLIZATION, false)
+        intent.removeExtra(MainActivity.EXTRA_CONTINUE_STYLIZATION)
+        if (firstLogin && !StarterActivationHandoff.pending(this)) {
+            com.govorun.lite.stylization.StylizationConsent.requestEnable(this) { }
+        } else {
+            launchSubscription { controller.resumeStarter() }
+        }
         checkoutRecovery.refresh(full = true)
     }
 

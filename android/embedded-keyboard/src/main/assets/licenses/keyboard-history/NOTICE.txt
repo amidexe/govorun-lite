@@ -1,0 +1,11 @@
+Delayed keyboard history adapted from HeliBoard, commit 2d9869b2bf466874492f529d40630e135f4f14af.
+Copyright (C) 2013 The Android Open Source Project, modified by HeliBoard contributors.
+Source: app/src/main/java/helium314/keyboard/latin/DictionaryFacilitatorImpl.kt
+https://github.com/HeliBorg/HeliBoard/blob/2d9869b2bf466874492f529d40630e135f4f14af/app/src/main/java/helium314/keyboard/latin/DictionaryFacilitatorImpl.kt
+SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only.
+Full licences: licenses/keyboard-input/AOSP-NOTICE.txt and licenses/GPL-3.0.txt.
+Govorun changes: scheduler adapter, identity-checked pending writes, cancellation on editor changes, existing personal-word storage retained. The upstream 25-second delay is unchanged.
+
+Suggestion strip weights also follow the same HeliBoard revision:
+app/src/main/java/helium314/keyboard/latin/suggestions/SuggestionStripLayoutHelper.java
+Govorun changes: keep the configured font size and text scale 1.0; use Android middle ellipsis while retaining the full word for insertion and accessibility. No upstream text shrinking is used.

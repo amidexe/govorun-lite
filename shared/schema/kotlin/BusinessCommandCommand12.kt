@@ -42,6 +42,11 @@ data class BusinessCommandCommand12_voiceMappings(
     val `correct`: String,
     val `raw`: String
 ) : BusinessCommandCommand12 { override val `kind`: String = "voiceMappings" }
+data class BusinessCommandCommand12_addEntry(
+    val `input`: String,
+    val `raw`: String,
+    val `term_section`: String
+) : BusinessCommandCommand12 { override val `kind`: String = "addEntry" }
 data class BusinessCommandCommand12_textMapping(
     val `raw`: String,
     val `recognized`: String,

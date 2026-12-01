@@ -12,6 +12,8 @@ object RecognitionApi {
     // A complete recording: quiet boundaries split passes, without treating VAD misses as silence.
     const val CONTINUOUS_PROFILE_FILE = 2
     const val CAPABILITY_FILE_AUDIO_COVERAGE = 1 shl 6
+    // Optional whole-block speech filtering for sparse files; full coverage remains the default.
+    const val CAPABILITY_FILE_SPEECH_FILTER = 1 shl 7
     const val CAPABILITY_CONTINUOUS_PROFILES = 1
     const val CAPABILITY_PRIMARY_APP_PREEMPTION = 1 shl 1
     const val CAPABILITY_LONG_FORM_FILES = 1 shl 2
@@ -27,10 +29,11 @@ object RecognitionApi {
             CAPABILITY_LONG_FORM_FILES or
             CAPABILITY_WORD_TIMESTAMPS or
             CAPABILITY_SHARED_ENGINE or
-            CAPABILITY_DICTATION_SIGNAL or CAPABILITY_FILE_AUDIO_COVERAGE
+            CAPABILITY_DICTATION_SIGNAL or CAPABILITY_FILE_AUDIO_COVERAGE or CAPABILITY_FILE_SPEECH_FILTER
     // OR-ed into the profile of recognizeContinuousWithProfile to receive onFinalResultTimed.
     const val CONTINUOUS_FLAG_WORD_TIMESTAMPS = 1 shl 16
     const val CONTINUOUS_FLAG_DICTATION_SIGNAL = 1 shl 17
+    const val CONTINUOUS_FLAG_FILE_SPEECH_FILTER = 1 shl 18
     const val CONTINUOUS_PROFILE_MASK = 0xFFFF
     // Keeps a one-shot timed result (three parallel arrays) below the Binder transaction cap.
     const val MAX_TIMED_RESULT_WORDS = 10_000

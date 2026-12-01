@@ -71,7 +71,7 @@ impl Request {
         let admission = crate::style_text::admit_class(payload.text.encode_utf16().collect(),
             payload.request_class.as_deref())?;
         if !crate::request::uuid(&request_id)
-            || !["formal", "light", "concise", "custom"].contains(&payload.style.as_str())
+            || !["formal", "light", "concise", "proofread", "custom"].contains(&payload.style.as_str())
             || !["hold", "confirm"].contains(&payload.input_mode.as_str())
             || !["less", "normal"].contains(&payload.punctuation_mode.as_str())
             || !["off", "restrained", "lively", "bright"].contains(&payload.emoji_mode.as_str())

@@ -60,12 +60,18 @@ pub(crate) fn evaluate(command:Value)->Result<Value> {
                 let value=if !valid_style(value) {"formal"} else {value};
                 json!({"options":choices::option_for(&context,value).unwrap_or_else(Options::defaults)})
             } else {
-                let values=profiles(&command["profiles"])?;
-                let value=command["package"].as_str().and_then(|key|values.get(key)).unwrap_or(&Value::Null);
-                let mut bound=rule(value)?;
+                let mut bound = if let Some(style) = command["styleValue"].as_str() {
+                    rule(&bound_profile(&json!({"styleValue": style}))?)?
+                } else {
+                    let values = profiles(&command["profiles"])?;
+                    rule(command["package"].as_str().and_then(|key| values.get(key)).unwrap_or(&Value::Null))?
+                };
                 if let Some(rule)=&mut bound {
+                    if command["explicitDictationStyle"] == true && rule.style_value.as_deref() == Some("off") {
+                        rule.style_value = None;
+                    }
                     if rule.style_value.as_deref().is_some_and(|v|v.starts_with("custom:") && choices::option_for(&context,v).is_none()) {
-                        rule.style_value=Some("formal".into());
+                        rule.style_value=None;
                     }
                 }
                 let resolved=dictation::resolve_rule(context.clone(),bound.as_ref())?;

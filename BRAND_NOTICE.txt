@@ -2,13 +2,14 @@ GOVORUN BRAND NOTICE / УВЕДОМЛЕНИЕ О БРЕНДЕ
 
 Code license / Лицензия на код
 
-Except for the Brand Assets identified below and third-party components under
-their own notices, the source code in this repository is licensed under the MIT
-License in LICENSE.
+The MIT License in LICENSE is the default for this repository. Components
+with their own licenses, including the Android keyboard and swipe decoder
+under GPL-3.0-only, are governed by those licenses. The Brand Assets are
+covered by the separate terms below.
 
-За исключением перечисленных ниже брендовых материалов и сторонних компонентов
-с собственными уведомлениями, исходный код этого репозитория распространяется
-по MIT License из файла LICENSE.
+Лицензия MIT из файла LICENSE применяется по умолчанию. Для компонентов со
+своими лицензиями действуют их условия, включая GPL-3.0-only для клавиатуры
+Android и декодера свайпа. Условия для брендовых материалов указаны ниже.
 
 No brand license / Права на бренд не предоставляются
 
@@ -46,7 +47,7 @@ of the code remain permitted to the extent required by applicable law.
 другое название, логотип, иконки приложений и визуальное оформление; заменить
 или удалить перечисленные ниже Брендовые материалы; не заявлять и не создавать
 впечатление официальности, связи, одобрения или поддержки со стороны «Говоруна»
-или Дмитрия Киселёва. Иное использование требует предварительного письменного
+или Дмитрия Киселева. Иное использование требует предварительного письменного
 разрешения. Достоверное указание происхождения кода допускается в пределах,
 предусмотренных применимым законодательством.
 

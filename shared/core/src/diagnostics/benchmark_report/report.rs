@@ -65,10 +65,7 @@ pub(super) fn suite(facts: &Facts) -> String {
             .map(|code| format!("\nКод: {code} · этап: {}", facts.stage))
             .unwrap_or_else(|| "\nУстройства ещё не проверены.".into());
     } else if facts.devices.iter().all(|device| device.backend == "cpu") {
-        text += &format!(
-            "\nДоступная через {} видеокарта не найдена.",
-            facts.system.gpu_api()
-        );
+        text += "\nДля этой модели доступна проверка на CPU.";
     }
     text+="\nGPU проверяется без перехода на CPU. Неудачный тест не мешает проверке остальных устройств.\nМикрофон, горячие клавиши, вставка и онлайн-обработка не тестировались. Текст записей в отчёт не включён.\nУспешное распознавание подтверждает эту нагрузку, а не исправность всех драйверов.";
     text
@@ -84,12 +81,12 @@ fn summary(facts: &Facts) -> String {
         return String::new();
     }
     measured.sort_by(|left, right| right.1.total_cmp(&left.1));
-    let api = |device: &Device| {
-        if device.backend == "cpu" {
-            "CPU"
-        } else {
-            facts.system.gpu_api()
-        }
+    let api = |device: &Device| match device.backend.as_str() {
+        "coreml" => "Core ML",
+        "directml" => "DirectML",
+        "metal" => "Metal",
+        "vulkan" => "Vulkan",
+        _ => "CPU",
     };
     let (version, platform) = match &facts.system {
         SystemFacts::Macos { version, .. } => (version, "macOS"),
@@ -128,11 +125,7 @@ pub(super) fn measurement(result: &Measurement) -> String {
     } else {
         "Windows"
     };
-    let model = if result.platform == "macos" {
-        "GigaAM v3 E2E RNNT · GGUF Q8_0 · transcribe.cpp 0.2.1"
-    } else {
-        &result.model
-    };
+    let model = &result.model;
     format!("Говорун — тест скорости · {}\n{platform} · {model}\nРежим: {}\nСкорость: x{speed:.1}\nПервый запуск: {} мс ({})\nЗагрузка модели: {} мс\nПовторный: {} мс ({})\nДлинный: {} мс ({})\nАудио: {} / {} мс\nМикрофон не использовался. Только встроенные примеры.",result.suite,result.requested_backend,
         numeric(result.cold.milliseconds),result.cold.backend,numeric(result.load_ms),numeric(result.warm.milliseconds),result.warm.backend,
         numeric(result.longer.milliseconds),result.longer.backend,numeric(result.short_audio_ms),numeric(result.long_audio_ms))

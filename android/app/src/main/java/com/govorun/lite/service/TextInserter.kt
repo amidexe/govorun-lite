@@ -45,26 +45,36 @@ internal class TextInserter(
     private val onConfirmed: () -> Unit = {},
 ) {
 
-    fun insert(text: String): Boolean {
+    fun insert(text: String, target: BirdInsertionTarget): Boolean {
         // Delivery has admitted this payload; a dictionary command can be only a newline/tab.
         if (text.isEmpty()) return false
-        // Before the attempts: the text that "all paths failed" would drop stays copyable.
-        LastDictation.remember(service, text)
 
-        if (inputMethodBridge.tryCommit(text)) {
+        val live = inputMethodBridge.activeStatisticsEditor()
+        val eligible = com.govorun.lite.stats.InputStatisticsStore.countableField(live)
+        if (live?.packageName == target.info.packageName && inputMethodBridge.tryCommit(text)) {
             onConfirmed()
-            AndroidStatsRecorder.create(service).addWords(StatsStore.countWords(text))
+            recordInsertion(text, eligible)
             return true
         }
         // commitText didn't land (IC null or zombie). Walk the accessibility
         // tree and write directly via ACTION_SET_TEXT.
-        if (setTextOnFocusedEditable(text)) {
+        if (setTextOnFocusedEditable(text, target)) {
             onConfirmed()
-            AndroidStatsRecorder.create(service).addWords(StatsStore.countWords(text))
+            recordInsertion(text, eligible = false)
             return true
         } else {
             AppLog.log(service, "Paste: all paths failed — dropped len=${text.length}")
             return false
+        }
+    }
+
+    private fun recordInsertion(text: String, eligible: Boolean) {
+        val words = StatsStore.countWords(text)
+        AndroidStatsRecorder.create(service).addWords(words)
+        if (eligible) {
+            val acceptedWords = spokenWords.findAll(text).count().toLong()
+            if (acceptedWords > 0) com.govorun.lite.stats.InputStatisticsStore.enqueue(service,
+                java.time.LocalDate.now().toString(), com.govorun.lite.stats.InputCounts(voice = acceptedWords))
         }
     }
 
@@ -74,10 +84,10 @@ internal class TextInserter(
      * into its current contents, and commits via ACTION_SET_TEXT +
      * ACTION_SET_SELECTION. Returns true on success.
      */
-    private fun setTextOnFocusedEditable(text: String): Boolean {
-        val root = service.rootInActiveWindow ?: return false
-        val node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?.takeIf { it.isEditable } ?: return false
+    private fun setTextOnFocusedEditable(text: String, target: BirdInsertionTarget): Boolean {
+        val current = BirdInsertionTarget.current(service, inputMethodBridge.activeStatisticsEditor()) ?: return false
+        if (!target.matches(current) || current.password) return false
+        val node = current.node ?: return false
         // Force the node to re-fetch its data from the source view before
         // we read text/cursor off it. The accessibility tree lags the real
         // UI: after Telegram sends a message the field becomes empty but
@@ -119,6 +129,7 @@ internal class TextInserter(
     }
 
     private companion object {
+        private val spokenWords = Regex("""[\p{L}\p{Nd}][\p{L}\p{Nd}\p{Mn}]*""")
         // Per-locale Telegram message-input placeholders. node.text exactly
         // matching one of these (in a Telegram-family package) is treated as
         // empty so we don't splice user dictation behind the placeholder.

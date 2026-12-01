@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
+import com.govorun.lite.LiteApp
 import com.govorun.lite.api.CallerIdentityResolver
 import com.govorun.lite.api.RecognitionApi
 import com.govorun.lite.api.RecognitionAuthorizationStore
@@ -18,8 +19,8 @@ import com.govorun.lite.util.VolumeKeyPrefs
 internal enum class VolumeKeyRoute { PASS, DICTATE, APP }
 
 /**
- * Volume-down held (an experiment, both parts off by default). Only Govorun has accessibility; it listens to the key and lends it.
- * With «Диктовка по удержанию «−»» on, where its bubble is shown a hold dictates exactly as holding the bubble does. On the lock
+ * Volume-down held (both parts off by default). Only Govorun has accessibility; it listens to the key and lends it.
+ * When enabled, holding volume down uses the visible keyboard or bubble. On the lock
  * screen a hold records in Говорун Эхо when the person gave it the key in «API для приложений»; that switch alone decides it. A
  * short press, a call, an alarm or music: the key stays an ordinary volume key.
  */
@@ -31,34 +32,47 @@ internal object VolumeKeyRules {
         enabled: Boolean,
         locked: Boolean,
         audioBusy: Boolean,
-        bubbleVisible: Boolean,
+        dictationAvailable: Boolean,
         appTarget: Boolean,
     ): VolumeKeyRoute =
         when {
             audioBusy -> VolumeKeyRoute.PASS
             locked -> if (appTarget) VolumeKeyRoute.APP else VolumeKeyRoute.PASS
-            enabled && bubbleVisible -> VolumeKeyRoute.DICTATE
+            enabled && dictationAvailable -> VolumeKeyRoute.DICTATE
             else -> VolumeKeyRoute.PASS
         }
 }
 
-/** The key as holding the bubble: down prepares the microphone, a hold starts, the release stops, a short press cancels. */
-internal fun volumeKeyForBubble(
+internal class VolumeDictationTarget(
+    val prepare: () -> Unit,
+    val discardPreparation: () -> Unit,
+    val startHold: () -> (() -> Unit)?,
+)
+
+/** Routes the key to the visible dictation surface, keeping that choice through release. */
+internal fun volumeKeyForDictation(
     context: Context,
     bubble: BubbleOverlayController.Callbacks,
-    bubbleVisible: () -> Boolean,
-) = VolumeKeyController(context, bubbleVisible, bubble::isVadActive, bubble::onPointerDown, bubble::onPointerCancel, bubble::onHoldStart) {
-    bubble.onHoldStop(false)
+    bubbleAvailable: () -> Boolean,
+    cameraInForeground: () -> Boolean,
+): VolumeKeyController {
+    val overlay = VolumeDictationTarget(bubble::onPointerDown, bubble::onPointerCancel) {
+        if (bubbleAvailable() && !bubble.isVadActive()) {
+            bubble.onHoldStart(fromVolumeKey = true)
+            val stop = { bubble.onHoldStop(false) }
+            stop
+        } else null
+    }
+    return VolumeKeyController(context, dictationTarget = {
+        (context.applicationContext as? LiteApp)?.keyboardVolumeTarget()
+            ?: overlay.takeIf { bubbleAvailable() && !bubble.isVadActive() }
+    }, cameraInForeground = cameraInForeground)
 }
 
 internal class VolumeKeyController(
     private val context: Context,
-    private val bubbleVisible: () -> Boolean,
-    private val dictationActive: () -> Boolean,
-    private val onDictateDown: () -> Unit,
-    private val onDictateCancel: () -> Unit,
-    private val onDictateStart: () -> Unit,
-    private val onDictateStop: () -> Unit,
+    private val dictationTarget: () -> VolumeDictationTarget?,
+    private val cameraInForeground: () -> Boolean = { false },
 ) {
     private enum class Phase { Idle, Pending, Active, Passthrough }
 
@@ -66,6 +80,8 @@ internal class VolumeKeyController(
     private var phase = Phase.Idle
     private var route = VolumeKeyRoute.PASS
     private var target: Intent? = null
+    private var dictation: VolumeDictationTarget? = null
+    private var stopDictation: (() -> Unit)? = null
     private val longPress = Runnable(::onLongPress)
 
     /** True when the event is consumed; anything Govorun does not take reaches the system as an ordinary key. */
@@ -89,21 +105,24 @@ internal class VolumeKeyController(
         if (phase != Phase.Idle) return phase != Phase.Passthrough
         val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         target = if (locked) appTarget() else null
+        val enabled = VolumeKeyPrefs.isEnabled(context)
+        val audioBusy = audioBusy()
+        dictation = if (enabled && !locked && !audioBusy) dictationTarget() else null
         route =
             VolumeKeyRules.route(
-                enabled = VolumeKeyPrefs.isEnabled(context),
+                enabled = enabled,
                 locked = locked,
-                audioBusy = audioBusy(),
-                // A dictation the person started by a tap is not the key's to stop.
-                bubbleVisible = bubbleVisible() && !dictationActive(),
+                audioBusy = audioBusy,
+                dictationAvailable = dictation != null,
                 appTarget = target != null,
             )
-        if (route == VolumeKeyRoute.PASS) {
+        // Decide on the first down. The physical shutter needs the original down/up pair.
+        if (route == VolumeKeyRoute.PASS || cameraInForeground()) {
             phase = Phase.Passthrough
             return false
         }
         phase = Phase.Pending
-        if (route == VolumeKeyRoute.DICTATE) onDictateDown()
+        if (route == VolumeKeyRoute.DICTATE) dictation?.prepare?.invoke()
         handler.postDelayed(longPress, VolumeKeyRules.HOLD_MS)
         return true
     }
@@ -113,7 +132,11 @@ internal class VolumeKeyController(
         phase = Phase.Active
         Log.i(TAG, "event=volume_key_hold route=$route")
         when (route) {
-            VolumeKeyRoute.DICTATE -> onDictateStart()
+            VolumeKeyRoute.DICTATE -> {
+                val pending = dictation
+                stopDictation = pending?.startHold?.invoke()
+                if (stopDictation == null) pending?.discardPreparation?.invoke()
+            }
             VolumeKeyRoute.APP -> launch(RecognitionApi.VOLUME_KEY_START)
             VolumeKeyRoute.PASS -> Unit
         }
@@ -123,10 +146,14 @@ internal class VolumeKeyController(
         val was = phase
         handler.removeCallbacks(longPress)
         phase = Phase.Idle
+        val pending = dictation
+        val stop = stopDictation
+        dictation = null
+        stopDictation = null
         return when (was) {
             Phase.Pending -> {
                 // A short press: the volume the person meant, as the system would have set it.
-                if (route == VolumeKeyRoute.DICTATE) onDictateCancel()
+                if (route == VolumeKeyRoute.DICTATE) pending?.discardPreparation?.invoke()
                 context.getSystemService(AudioManager::class.java)?.adjustSuggestedStreamVolume(
                     AudioManager.ADJUST_LOWER,
                     AudioManager.USE_DEFAULT_STREAM_TYPE,
@@ -136,7 +163,7 @@ internal class VolumeKeyController(
             }
             Phase.Active -> {
                 when (route) {
-                    VolumeKeyRoute.DICTATE -> onDictateStop()
+                    VolumeKeyRoute.DICTATE -> stop?.invoke()
                     VolumeKeyRoute.APP -> launch(RecognitionApi.VOLUME_KEY_STOP)
                     VolumeKeyRoute.PASS -> Unit
                 }
@@ -148,6 +175,11 @@ internal class VolumeKeyController(
 
     fun reset() {
         handler.removeCallbacks(longPress)
+        if (phase == Phase.Pending) dictation?.discardPreparation?.invoke()
+        if (phase == Phase.Active) stopDictation?.invoke()
+        dictation = null
+        stopDictation = null
+        target = null
         phase = Phase.Idle
     }
 

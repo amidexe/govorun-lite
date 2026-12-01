@@ -1,0 +1,25 @@
+<resources>
+    <string name="embedded_keyboard_label">Клавиатура Говоруна</string>
+    <string name="embedded_subtype_ru" translatable="false">Русский (Россия)</string>
+    <string name="embedded_subtype_en" translatable="false">English (US)</string>
+    <string name="keyboard_commands">Keyboard commands</string>
+    <string name="keyboard_compact_panel">Compact panel</string>
+    <string name="keyboard_compact_in_landscape">Compact panel in landscape</string>
+    <string name="keyboard_compact_in_landscape_summary">Turn off to open with the full keyboard.</string>
+    <string name="keyboard_delete_acceleration">Backspace acceleration</string>
+    <string name="keyboard_delete_acceleration_summary">Holding Backspace deletes words at increasing speed in text fields. In regular mode, it deletes one character at a time at a steady rate.</string>
+    <string name="keyboard_command_settings">Keyboard settings</string>
+    <string name="keyboard_panel_modes">Keyboard modes</string>
+    <string name="keyboard_panel_mode_full">Full keyboard</string>
+    <string name="keyboard_panel_mode_compact">Compact panel</string>
+    <string name="keyboard_panel_mode_fixed">Docked panel</string>
+    <string name="keyboard_panel_mode_floating">Floating panel</string>
+    <string name="hardware_keyboard_setting">When a physical keyboard is connected</string>
+    <string name="hardware_keyboard_system">Follow Android</string>
+    <string name="hardware_keyboard_full">Full keyboard</string>
+    <string name="keyboard_vibration_device_off">Turn on vibration and haptics in Android.</string>
+    <string name="keyboard_vibration_keys_off">Turn on keyboard haptics in Android.</string>
+    <string name="keyboard_vibration_settings_unavailable">Open the phone settings and look for vibration under Sound.</string>
+    <string name="keyboard_fold_action">Collapse keyboard</string>
+    <string name="keyboard_expand_action">Expand keyboard</string>
+</resources>

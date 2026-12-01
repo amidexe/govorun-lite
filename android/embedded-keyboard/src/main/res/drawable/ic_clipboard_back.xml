@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phosphor Icons, MIT. Mirrored from the bundled ArrowRight vector. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp" android:height="26dp" android:autoMirrored="true"
+    android:viewportWidth="256" android:viewportHeight="256">
+    <group android:pivotX="128" android:scaleX="-1">
+        <path android:fillColor="#FF000000" android:pathData="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z" />
+    </group>
+</vector>

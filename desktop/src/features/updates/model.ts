@@ -88,6 +88,8 @@ export function updateMessage(status: UpdateStatus): string {
 export function updateError(code: string | null | undefined): string {
   if (!code) return '';
   if (code === 'updates_cancelled') return 'Загрузка отменена.';
+  if (code === 'updates_model_required')
+    return 'Файлы модели недоступны. Нажмите «Обновить», чтобы повторить загрузку.';
   if (code === 'maintenance_busy')
     return 'Обновление готово. Завершите диктовку и попробуйте ещё раз.';
   if (

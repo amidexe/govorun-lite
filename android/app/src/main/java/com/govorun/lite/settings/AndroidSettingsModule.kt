@@ -38,6 +38,7 @@ internal object AndroidSettingsModule {
                 if (SettingsEffect.ALPHA in effects) applyBubbleAlphaFromPrefs()
                 if (SettingsEffect.SIDE in effects) applyBubbleSideFromPrefs()
                 if (SettingsEffect.EDGE_MARGIN in effects) applyBubbleEdgeMarginFromPrefs()
+                if (SettingsEffect.SELECTION_EDIT in effects) refreshBirdSelection()
             }
         },
     )

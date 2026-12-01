@@ -1,16 +1,18 @@
 package com.govorun.lite.ui.settings
 
 import android.content.Context
-import com.govorun.lite.BuildConfig
 import com.govorun.lite.R
 import com.govorun.lite.account.GovorunAccountRepository
-import com.govorun.lite.model.stylization.TextStyle
-import com.govorun.lite.stylization.titleRes
+import com.govorun.lite.diagnostics.AppLifecycleDiagnostics
+import com.govorun.lite.network.NetworkPolicy
 import com.govorun.lite.util.AccessibilityHelper
+import com.govorun.lite.util.DictationSurfaceSettings
+import com.govorun.lite.util.DictationSurfaceSettings.KeyboardSelection
+import com.govorun.lite.util.KeyboardInputPrefs
+import com.govorun.lite.util.ModelUnloadPrefs
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.util.VolumeKeyPrefs
 import com.govorun.lite.util.RecordingModePrefs
-import com.govorun.lite.util.StylizationPrefs
 import com.govorun.lite.util.UiAppearancePrefs
 import com.govorun.lite.util.VoiceMarkerPrefs
 
@@ -24,9 +26,13 @@ class SettingsSnapshotReader(context: Context) {
     fun read(): SettingsUiState {
         val appearance = UiAppearancePrefs.read(appContext)
         val account = GovorunAccountRepository.state.value
+        val birdServiceEnabled = AccessibilityHelper.isLiteServiceEnabled(appContext)
+        val serviceConnected = AppLifecycleDiagnostics.serviceConnected.value
+        val keyboard = DictationSurfaceSettings.keyboardSelection(appContext)
+        val dictationSurface = DictationSurfaceSettings.current(appContext, keyboard)
+        val needsChoice = DictationSurfaceSettings.needsChoice(appContext, dictationSurface, birdServiceEnabled)
+        val network = NetworkPolicy.choice(appContext).value
         return SettingsUiState(
-            selfHosted = com.govorun.lite.stylization.StylizationServerPreferences.mode(appContext) ==
-                com.govorun.lite.stylization.StylizationServerMode.SELF_HOSTED,
             storageUnavailable = com.govorun.lite.storage.GovorunPreferences.unavailable(appContext),
             themeMode = appearance.themeMode,
             dynamicColor = appearance.dynamicColor,
@@ -41,47 +47,35 @@ class SettingsSnapshotReader(context: Context) {
             recordingMode = RecordingModePrefs.read(appContext),
             haptics = Prefs.isHapticsEnabled(appContext),
             volumeKey = VolumeKeyPrefs.isEnabled(appContext),
-            holdPlain = RecordingModePrefs.isHoldPlain(appContext),
+            compactOnVolumeHold = KeyboardInputPrefs.compactOnVolumeHold(appContext),
             positionLocked = Prefs.isBubblePositionLocked(appContext),
             pause = Prefs.getPauseLength(appContext),
             headsetMicrophone = com.govorun.lite.util.MicrophonePrefs.headset(appContext),
-            stylizationSummary = stylizationSummary(),
             accessSummary = settingsAccessSummary(account),
+            signedIn = account.signedIn,
+            selfHosted = com.govorun.lite.stylization.ManualTextStyles.usesOwnServer(appContext),
             voiceMarkerMode = VoiceMarkerPrefs.read(appContext),
             legacyVoiceMarker = VoiceMarkerPrefs.deliveryMarker(appContext) == "legacy_text",
             hideInSearch = Prefs.isHideInSearchEnabled(appContext),
+            birdSelectionEdit = Prefs.showsBirdSelectionEdit(appContext),
             appFilterSummary = appFilterSummary(),
             keepScreenOn = Prefs.isKeepScreenOnEnabled(appContext),
             rememberLastDictation = com.govorun.lite.service.LastDictation.isEnabled(appContext),
-            noNetworkInRoaming = com.govorun.lite.network.NetworkPolicy.choice(appContext).value
-                ?.noNetworkInRoaming ?: true,
+            noNetworkInRoaming = network?.noNetworkInRoaming ?: true,
+            offline = network?.offline == true,
+            modelUnloadMinutes = ModelUnloadPrefs.read(appContext),
             autoStopMinutes = Prefs.getAutoStopMinutes(appContext),
-            serviceEnabled = AccessibilityHelper.isLiteServiceEnabled(appContext),
+            serviceEnabled = birdServiceEnabled,
+            serviceConnected = serviceConnected,
+            needsSurfaceChoice = needsChoice,
+            dictationSurface = dictationSurface,
+            keyboardSelected = keyboard == KeyboardSelection.GOVORUN,
+            fullKeyboardInSearch = KeyboardInputPrefs.fullKeyboardInSearch(appContext),
             diagnosticEvents = localDiagnosticRows(appContext),
-            birdConnectionNeedsAttention = birdConnectionNeedsAttention(
-                AccessibilityHelper.isLiteServiceEnabled(appContext),
-                com.govorun.lite.diagnostics.AppLifecycleDiagnostics.serviceConnected.value,
-            ),
+            birdConnectionNeedsAttention = !needsChoice && dictationSurface == com.govorun.lite.util.DictationSurface.BIRD &&
+                birdConnectionNeedsAttention(birdServiceEnabled, serviceConnected),
         )
     }
-
-    private fun stylizationSummary(): String = when {
-        !hasStylizationService() ->
-            appContext.getString(R.string.settings_stylization_body_unavailable)
-        !Prefs.isStylizationEnabled(appContext) ->
-            appContext.getString(R.string.settings_stylization_body_off)
-        else -> {
-            val style = TextStyle.fromApiId(Prefs.getStylizationStyle(appContext))
-            appContext.getString(
-                R.string.settings_stylization_body_on,
-                appContext.getString(style.titleRes),
-            )
-        }
-    }
-
-    private fun hasStylizationService(): Boolean =
-        BuildConfig.ACCOUNT_API_URL.startsWith("https://") &&
-            BuildConfig.OFFICIAL_STYLES_API_URL.startsWith("https://")
 
     private fun appFilterSummary(): String {
         val mode = Prefs.getAppFilterMode(appContext)

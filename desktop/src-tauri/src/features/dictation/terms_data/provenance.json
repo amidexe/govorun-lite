@@ -1,0 +1,16 @@
+{
+  "license": "CC-BY-SA-3.0 compiled dictionary; retain Lebedev redistribution notice",
+  "base_words": 300000,
+  "expanded_source_rows": 1290242,
+  "new_folded_words": 996131,
+  "words": 1296131,
+  "states": 105662,
+  "edges": 294691,
+  "arrays_bytes": 13994524,
+  "strings_memory": "Not included in arrays_bytes",
+  "source_expanded_sha256": "cf65d60df5d4dac827dde926ed5f92dd7b4cb6d03d8335c027800f37b0dd41ae",
+  "dictionary_sha256": "1039198a45ca1a7a74ddd8959172f637a04644a7ddb555778867857606bc91f2",
+  "unmunch_package": "1.7.0-4build1",
+  "source_selection": "General published lexicons only; no swipe targets",
+  "new_word_frequency": "Ranking floor 1, not an empirical frequency"
+}

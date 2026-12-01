@@ -15,8 +15,8 @@ import com.govorun.lite.model.stylization.TextStyle
 import com.govorun.lite.settings.AndroidStylizationSettings
 import com.govorun.lite.ui.SubscriptionActivity
 import com.govorun.lite.ui.openOnlineProcessingDocuments
+import com.govorun.lite.util.StylizationPrefs
 import com.govorun.lite.util.Prefs
-import com.govorun.lite.util.RecordingModePrefs
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -30,6 +30,7 @@ object StylizationConsent {
         requestedStyle: String? = null,
         acceptAccessAndTerms: (suspend (String, Boolean) -> Boolean)? = null,
         afterSignIn: Boolean = false,
+        enableAutomatic: Boolean = false,
         onResult: (Boolean) -> Unit,
     ) {
         val account = GovorunAccountRepository.state.value
@@ -52,9 +53,11 @@ object StylizationConsent {
         val choices = TextStyle.entries.filter { it != TextStyle.CUSTOM }.map {
             ConsentStyle(it.apiId, activity.getString(it.titleRes), initialStyleOptions(StylizationStylePreferences.options(activity, it.apiId), firstActivation))
         } + presets.map { ConsentStyle("custom:${it.id}", it.name, initialStyleOptions(StylizationStylePreferences.options(activity, "custom:${it.id}"), firstActivation)) }
+        val saved = StylizationStylePreferences.selectedValue(activity)
+        val preferred = requestedStyle ?: saved.takeIf { StylizationPrefs.hasPendingLoginDefault(activity) }
         val selected = com.govorun.lite.shared.SharedBusiness.evaluate(org.json.JSONObject().put("operation", "styleLibrary")
             .put("command", org.json.JSONObject().put("kind", "activationSelection").put("firstActivation", firstActivation)
-                .put("requested", requestedStyle).put("selected", StylizationStylePreferences.selectedValue(activity))
+                .put("requested", preferred).put("selected", saved)
                 .put("available", org.json.JSONArray(choices.map { it.id })))).getString("selected")
         suspend fun applyInstruction(selection: String, options: StyleOptions, confirmed: Boolean): Boolean {
             if (choices.none { it.id == selection }) return false
@@ -64,7 +67,7 @@ object StylizationConsent {
                 activateAccess = { terms -> acceptAccessAndTerms?.invoke(apiStyle, terms)
                     ?: GovorunAccountRepository.activateStarterGrant(activity, terms, apiStyle, account.promoProgram) },
                 acceptTerms = { GovorunAccountRepository.acceptOnlineTerms(activity) },
-                enableStyle = { recordConsent -> applyStyleSelection(activity, selection, options, recordConsent) },
+                enableStyle = { recordConsent -> applyStyleSelection(activity, selection, options, recordConsent, enableAutomatic) },
                 action = action, confirmed = confirmed)
         }
         if (instruction.kind != "confirmTerms") {
@@ -79,12 +82,11 @@ object StylizationConsent {
             }
             return
         }
-        val changesInputMode = RecordingModePrefs.read(activity) != RecordingModePrefs.REPEAT_TAP
         showStylizationConsentScreen(
             activity = activity,
             styles = choices,
             selectedStyle = selected,
-            changesInputMode = changesInputMode,
+            changesInputMode = false,
             afterSignIn = afterSignIn,
             onOpenTerms = {
                 if (onOpenTerms != null) onOpenTerms()
@@ -100,8 +102,10 @@ object StylizationConsent {
 }
 
 internal fun applyStyleSelection(
-    activity: Activity, selection: String, options: StyleOptions, recordConsent: Boolean,
+    activity: Activity, selection: String, options: StyleOptions, recordConsent: Boolean, enableAutomatic: Boolean,
 ): Boolean {
+    val enable = enableAutomatic || StylizationPrefs.hasPendingLoginDefault(activity) ||
+        (recordConsent && StylizationPrefs.automaticChoiceUnset(activity))
     if (selection.startsWith("custom:")) {
         if (!AndroidCustomStyles.create(activity).select(selection.removePrefix("custom:"))) return false
     } else {
@@ -115,8 +119,9 @@ internal fun applyStyleSelection(
     if (recordConsent) AndroidStylizationSettings.create(activity).acceptTerms(
         StylizationTerms.CURRENT_VERSION, System.currentTimeMillis(),
     )
-    RecordingModePrefs.enableStylizationMode(activity)
-    AndroidStylizationSettings.create(activity).setEnabled(true)
+    if (enable) {
+        AndroidStylizationSettings.create(activity).setEnabled(true)
+    }
     GovorunAccountRepository.prepareOfficialStylePassesForUpcomingDictation()
     return true
 }

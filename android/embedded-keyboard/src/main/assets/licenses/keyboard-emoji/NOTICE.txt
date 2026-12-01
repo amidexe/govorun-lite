@@ -1,0 +1,9 @@
+Keyboard emoji catalog
+
+Unicode emoji strings derived from emoji-datasource-apple 16.0.0 (https://github.com/iamcal/emoji-data), MIT License, Copyright (c) 2013 Cal Henderson.
+The category and subgroup ordering follows the reviewed dev.lebe.keyboard catalog. Govorun renders the strings with the Android system emoji font.
+
+Russian and English names and search keywords come from Unicode CLDR 46.1
+(common/annotations and common/annotationsDerived, en.xml and ru.xml).
+https://github.com/unicode-org/cldr/tree/release-46-1/common
+Copyright © 1991-2024 Unicode, Inc. Licensed under the Unicode License V3.

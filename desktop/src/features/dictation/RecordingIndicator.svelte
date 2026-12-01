@@ -101,13 +101,14 @@
   :global(html),
   :global(body) {
     margin: 0;
-    width: 112px;
+    width: 100%;
     height: 44px;
     background: transparent;
     overflow: hidden;
   }
   .capsule {
     box-sizing: border-box;
+    margin-inline: auto;
     width: 112px;
     height: 44px;
     display: flex;

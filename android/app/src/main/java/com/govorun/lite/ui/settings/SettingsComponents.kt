@@ -1,6 +1,7 @@
 package com.govorun.lite.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.product.ui.ProductDivider
 import com.product.ui.ProductChoiceSheet
@@ -11,7 +12,7 @@ import com.product.ui.SettingsSwitchRow as ProductSettingsSwitchRow
 
 @Composable
 internal fun SettingsSection(
-    title: String,
+    title: String? = null,
     content: @Composable () -> Unit,
 ) = ProductSettingsSection(title, content)
 
@@ -23,7 +24,7 @@ internal fun SettingsLinkRow(
     value: String? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
-) = ProductSettingsLinkRow(icon, title, summary, value, enabled, onClick)
+) = ProductSettingsLinkRow(icon, title, summary, value, enabled, onClick = onClick)
 
 @Composable
 internal fun SettingsSwitchRow(
@@ -31,13 +32,16 @@ internal fun SettingsSwitchRow(
     summary: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-) = ProductSettingsSwitchRow(title, summary, checked, onCheckedChange)
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) = ProductSettingsSwitchRow(title, summary, checked, onCheckedChange, enabled, icon)
 
 @Composable
 internal fun SettingsSummaryRow(
     title: String,
     value: String,
-) = ProductSettingsSummaryRow(title, value)
+    modifier: Modifier = Modifier,
+) = ProductSettingsSummaryRow(title, value, modifier)
 
 @Composable
 internal fun <T> SettingsChoiceSheet(

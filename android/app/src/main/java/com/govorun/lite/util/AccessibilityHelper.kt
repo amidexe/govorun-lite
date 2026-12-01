@@ -114,14 +114,9 @@ object AccessibilityHelper {
         val componentName = android.content.ComponentName(
             context, "com.govorun.lite.service.LiteAccessibilityService"
         ).flattenToString()
-        val highlightBundle = android.os.Bundle().apply {
-            putString(":settings:fragment_args_key", componentName)
-        }
-        return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            putExtra(":settings:fragment_args_key", componentName)
-            putExtra(":settings:show_fragment_args", highlightBundle)
-        }
+        return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .highlightSettingsRow(componentName)
     }
 
     /**
@@ -137,4 +132,10 @@ object AccessibilityHelper {
             // Settings app missing/locked — nothing else to do.
         }
     }
+}
+
+internal fun Intent.highlightSettingsRow(key: String): Intent = apply {
+    val arg = ":settings:fragment_args_key"
+    putExtra(arg, key)
+    putExtra(":settings:show_fragment_args", android.os.Bundle().apply { putString(arg, key) })
 }

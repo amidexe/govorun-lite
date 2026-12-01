@@ -1,0 +1,6 @@
+<resources>
+    <plurals name="text_edit_minimum">
+        <item quantity="one">Text editing needs at least %1$d character</item>
+        <item quantity="other">Text editing needs at least %1$d characters</item>
+    </plurals>
+</resources>

@@ -1,10 +1,13 @@
 package com.govorun.lite.overlay
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Paint
 import android.util.TypedValue
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+
+internal data class BirdIconColors(val tint: Int, val outline: Int?)
 
 internal class BubblePalette(
     private val context: Context,
@@ -13,6 +16,7 @@ internal class BubblePalette(
     private var idleAlphaFraction = DEFAULT_IDLE_ALPHA
     private var recordingAlphaFraction = DEFAULT_RECORDING_ALPHA
     private var birdColor = BirdColors.DEFAULT
+    private var lastIconColors: Pair<Int, BirdIconColors>? = null
 
     private var onSurfaceColor = themeColor(com.google.android.material.R.attr.colorOnSurface, 0xFF1D1B20.toInt())
     private var surfaceColor = themeColor(com.google.android.material.R.attr.colorSurfaceContainerHigh, FALLBACK_SURFACE)
@@ -52,6 +56,31 @@ internal class BubblePalette(
         resolve()
     }
 
+    fun birdIconColors(fill: Int): BirdIconColors {
+        lastIconColors?.let { (background, colors) -> if (background == fill) return colors }
+        // A transparent overlay has no way to know the colour of the host window.
+        // This tone gives the original glyph a solid stroke on both white and black.
+        if (Color.alpha(fill) == 0) return BirdIconColors(TRANSPARENT_INK, null)
+        val ink = onFill
+        val outline = if (hasContrastOverAnyWindow(ink, fill)) null
+            else if (ColorUtils.calculateContrast(ink, Color.BLACK) >= ColorUtils.calculateContrast(ink, Color.WHITE))
+                Color.BLACK else Color.WHITE
+        return BirdIconColors(ink, outline).also { lastIconColors = fill to it }
+    }
+
+    // The overlay cannot assume the host window uses the Govorun theme.
+    private fun hasContrastOverAnyWindow(ink: Int, fill: Int): Boolean {
+        val onBlack = ColorUtils.compositeColors(fill, Color.BLACK)
+        val onWhite = ColorUtils.compositeColors(fill, Color.WHITE)
+        val luminance = ColorUtils.calculateLuminance(ink)
+        val closest = when {
+            luminance <= ColorUtils.calculateLuminance(onBlack) -> onBlack
+            luminance >= ColorUtils.calculateLuminance(onWhite) -> onWhite
+            else -> return false
+        }
+        return ColorUtils.calculateContrast(ink, closest) >= MIN_ICON_CONTRAST
+    }
+
     fun idleBirdColor(): Int = foregroundOn(composeIdleFill())
 
     fun recordingForeground(): Int = foregroundOn(composeRecordingFill())
@@ -81,9 +110,11 @@ internal class BubblePalette(
     fun railForeground(recordingShare: Float): Int =
         ColorUtils.blendARGB(idleBirdColor(), recordingForeground(), recordingShare.coerceIn(0f, 1f))
 
-    fun setThemeColors(colors: BubbleThemeColors) {
-        onSurfaceColor = colors.onSurface
-        surfaceColor = colors.surfaceContainerHigh
+    fun setThemeColors(colors: BubbleThemeColors) = setSurfaceColors(colors.onSurface, colors.surfaceContainerHigh)
+
+    fun setSurfaceColors(foreground: Int, background: Int) {
+        onSurfaceColor = foreground
+        surfaceColor = background
         resolve()
     }
 
@@ -95,6 +126,7 @@ internal class BubblePalette(
 
     /** One colour for every state; only the idle and recording transparency differ. */
     private fun resolve() {
+        lastIconColors = null
         val tone = BirdColors.tone(context, birdColor)
         fillRgb = tone.fill and RGB
         onFill = tone.onFill or OPAQUE
@@ -126,6 +158,8 @@ internal class BubblePalette(
     }
 
     private companion object {
+        const val TRANSPARENT_INK = 0xFF757575.toInt()
+        const val MIN_ICON_CONTRAST = 3.0
         const val RGB = 0x00FFFFFF
         const val OPAQUE = 0xFF000000.toInt()
         const val RECORDING_HALO_ALPHA = 0x40000000

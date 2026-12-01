@@ -1,0 +1,18 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.govorun.lite.ui.OnboardingActivity"
+    android:supportsInlineSuggestions="true"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/embedded_subtype_ru"
+        android:icon="@drawable/ic_subtype_ru"
+        android:imeSubtypeLocale="ru_RU"
+        android:languageTag="ru-RU"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
+        android:label="@string/embedded_subtype_en"
+        android:icon="@drawable/ic_subtype_us"
+        android:imeSubtypeLocale="en_US"
+        android:languageTag="en-US"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+</input-method>

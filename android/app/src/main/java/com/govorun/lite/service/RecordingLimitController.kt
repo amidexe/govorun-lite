@@ -3,7 +3,6 @@ package com.govorun.lite.service
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
 import com.govorun.lite.R
 import com.govorun.lite.util.AppLog
 import com.govorun.lite.util.Haptics
@@ -14,17 +13,16 @@ import org.json.JSONObject
 internal class RecordingLimitController(
     private val context: Context,
     private val stopRecording: (silent: Boolean) -> Unit,
+    private val showNotice: (Int) -> Unit,
+    private val warningFeedback: () -> Unit = { Haptics.doubleTap(context) },
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val stop = Runnable {
-        Toast.makeText(context, R.string.stylization_recording_limit_reached, Toast.LENGTH_LONG)
-            .show()
         stopRecording(false)
     }
     private val warning = Runnable {
-        Toast.makeText(context, R.string.stylization_recording_limit_warning, Toast.LENGTH_LONG)
-            .show()
-        Haptics.doubleTap(context)
+        showNotice(R.string.stylization_recording_limit_warning)
+        warningFeedback()
     }
 
     fun cancel() {

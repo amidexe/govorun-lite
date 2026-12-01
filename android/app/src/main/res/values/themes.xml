@@ -12,4 +12,8 @@
         <item name="colorOnSurface">@color/govorun_on_surface</item>
         <item name="colorSurfaceContainerHigh">@color/govorun_surface_container_high</item>
     </style>
+    <style name="Theme.GovorunLite.ShareTextEdit">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>

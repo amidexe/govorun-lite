@@ -13,11 +13,10 @@ internal object StyleProcessingFeedback {
     data class Ticket(val frame: Frame, val previousFailure: String?)
     private val mutable = MutableStateFlow(Frame())
     val state = mutable.asStateFlow()
-    @Synchronized fun begin(generation: Long, selfHosted: Boolean, product: Boolean = false): Ticket {
+    @Synchronized fun begin(generation: Long, selfHosted: Boolean, showOnHome: Boolean = true): Ticket {
         val previous = mutable.value
         val frame = Frame(previous.revision + 1, generation, selfHosted, Phase.PROCESSING)
-        // Other products use the same processing ports, but never own the last-dictation card.
-        if (!product) mutable.value = frame
+        if (showOnHome) mutable.value = frame
         return Ticket(frame, previous.failureMessage.takeIf {
             previous.generation == generation && previous.selfHosted == selfHosted
         })

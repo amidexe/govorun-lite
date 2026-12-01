@@ -2,14 +2,14 @@ package com.govorun.lite.util
 
 import com.govorun.lite.model.settings.UiThemeMode
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import com.govorun.lite.storage.GovorunPreferences
 
 data class UiAppearance(
     val themeMode: UiThemeMode = UiThemeMode.SYSTEM,
-    // Off by default, as in DayPlan: the Govorun palette unless the user opts in.
-    val dynamicColor: Boolean = false,
+    val dynamicColor: Boolean = true,
 )
 
 /**
@@ -26,6 +26,14 @@ object UiAppearancePrefs {
     private val mutableAppearance = mutableStateOf(UiAppearance())
     val appearance: State<UiAppearance> = mutableAppearance
 
+    internal fun changesUri(context: Context): Uri = Uri.parse("content://${context.packageName}.keyboardStyles/appearance")
+
+    private fun publish(context: Context, appearance: UiAppearance) {
+        if (mutableAppearance.value == appearance) return
+        mutableAppearance.value = appearance
+        context.contentResolver.notifyChange(changesUri(context), null, 0)
+    }
+
     fun initialize(context: Context) {
         mutableAppearance.value = read(context)
     }
@@ -34,7 +42,7 @@ object UiAppearancePrefs {
         val prefs = GovorunPreferences.of(context, FILE_NAME)
         return UiAppearance(
             themeMode = UiThemeMode.fromId(prefs.getString(KEY_THEME_MODE, null)),
-            dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
+            dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, UiAppearance().dynamicColor),
         )
     }
 
@@ -43,7 +51,7 @@ object UiAppearancePrefs {
             .edit()
             .putString(KEY_THEME_MODE, mode.id)
             .apply()
-        mutableAppearance.value = mutableAppearance.value.copy(themeMode = mode)
+        publish(context, mutableAppearance.value.copy(themeMode = mode))
     }
 
     fun setDynamicColor(context: Context, enabled: Boolean) {
@@ -51,7 +59,7 @@ object UiAppearancePrefs {
             .edit()
             .putBoolean(KEY_DYNAMIC_COLOR, enabled)
             .apply()
-        mutableAppearance.value = mutableAppearance.value.copy(dynamicColor = enabled)
+        publish(context, mutableAppearance.value.copy(dynamicColor = enabled))
     }
 
     fun reset(context: Context) {
@@ -59,6 +67,6 @@ object UiAppearancePrefs {
             .edit()
             .clear()
             .apply()
-        mutableAppearance.value = UiAppearance()
+        publish(context, UiAppearance())
     }
 }

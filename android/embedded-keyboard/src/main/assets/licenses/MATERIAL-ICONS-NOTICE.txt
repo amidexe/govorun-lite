@@ -1,0 +1,3 @@
+Material Design Icons, Copyright Google LLC. Apache License 2.0.
+https://github.com/google/material-design-icons
+SVG path data converted to Android VectorDrawable; no Gboard assets used.

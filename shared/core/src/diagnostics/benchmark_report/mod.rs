@@ -104,7 +104,7 @@ impl Facts {
                     }))
                 || !text(&device.name, 160)
                 || device.name.is_empty()
-                || !["cpu", "metal", "vulkan"].contains(&device.backend.as_str())
+                || !["cpu", "metal", "vulkan", "coreml", "directml"].contains(&device.backend.as_str())
                 || (device.id == "cpu") != (device.backend == "cpu")
                 || !["pending", "running", "done", "failed", "cancelled"]
                     .contains(&device.state.as_str())
@@ -176,8 +176,8 @@ impl Measurement {
         self.suite == "gigaam-samples-v1"
             && ["macos", "windows"].contains(&self.platform.as_str())
             && self.requested_backend == if backend == "cpu" { "cpu" } else { "automatic" }
-            && (backend != "metal" || self.platform == "macos")
-            && (backend != "vulkan" || self.platform == "windows")
+            && (!matches!(backend, "metal" | "coreml") || self.platform == "macos")
+            && (!matches!(backend, "vulkan" | "directml") || self.platform == "windows")
             && text(&self.model, 160)
             && self.short_audio_ms == 11290.0
             && self.long_audio_ms == 71250.0

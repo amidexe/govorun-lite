@@ -12,12 +12,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.govorun.lite.overlay.BubbleView
@@ -54,6 +55,66 @@ internal fun BubblePreview(state: SettingsUiState) {
         BubblePlacement.horizontalOffsetPx(context)
     }
     val offset = with(LocalDensity.current) { offsetPx.toDp() }
+    BirdAppearancePreview(left, offset) { recording, modifier ->
+        AndroidView(
+            // The touch padding may be taller than the row. Keep the frame fixed.
+            modifier = modifier.wrapContentHeight(unbounded = true),
+            factory = { viewContext ->
+                BubbleView(viewContext).apply {
+                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+            },
+            update = { bubble ->
+                bubble.setThemeColors(bubbleColors)
+                bubble.applySizeScaleFromPrefs()
+                bubble.setBirdColor(state.birdColor)
+                bubble.setIdleAlpha(state.bubbleAlpha)
+                bubble.setRecordingAlpha(state.recordingAlpha)
+                bubble.setPresentation(
+                    if (recording) BubbleView.Presentation.CONFIRM_RECORDING else BubbleView.Presentation.IDLE,
+                    anchorOnLeft = left,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+internal fun BirdAppearancePreview(
+    left: Boolean,
+    offset: Dp,
+    bird: @Composable (recording: Boolean, modifier: Modifier) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    BirdPreviewPhone {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = PREVIEW_FRAME + GovorunSpacing.large),
+        ) {
+            listOf(false to "В покое", true to "Запись").forEach { (recording, label) ->
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(PREVIEW_ROW_HEIGHT),
+                    contentAlignment = if (left) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    bird(recording, Modifier.offset(x = if (left) PREVIEW_FRAME + offset else -(PREVIEW_FRAME + offset)))
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .align(if (left) Alignment.CenterEnd else Alignment.CenterStart)
+                            .padding(horizontal = PREVIEW_FRAME + GovorunSpacing.large)
+                            .background(scheme.surface, MaterialTheme.shapes.small)
+                            .padding(horizontal = GovorunSpacing.small),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BirdPreviewPhone(content: @Composable BoxScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     val lineColor = scheme.outlineVariant.copy(alpha = 0.6f)
     val frameColor = scheme.outline.copy(alpha = 0.55f)
     val page = scheme.surface
@@ -89,55 +150,8 @@ internal fun BubblePreview(state: SettingsUiState) {
                 // Front camera, so the frame reads as a phone at a glance.
                 drawCircle(frameColor, radius = 2.5.dp.toPx(), center = Offset(size.width / 2f, frame + 7.dp.toPx()))
             },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = PREVIEW_FRAME + GovorunSpacing.large),
-        ) {
-            listOf(
-                BubbleView.Presentation.IDLE to "В покое",
-                BubbleView.Presentation.CONFIRM_RECORDING to "Запись",
-            ).forEach { (presentation, label) ->
-                // Fits the largest bird's touch area (110 dp tall, drawn 67 dp), so changing
-                // the size never moves the screen.
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(PREVIEW_ROW_HEIGHT),
-                    contentAlignment = if (left) Alignment.CenterStart else Alignment.CenterEnd,
-                ) {
-                    AndroidView(
-                        // The view's own touch padding may be taller than the row; let it overflow.
-                        modifier = Modifier
-                            .wrapContentHeight(unbounded = true)
-                            .offset(x = if (left) PREVIEW_FRAME + offset else -(PREVIEW_FRAME + offset)),
-                        factory = { viewContext ->
-                            BubbleView(viewContext).apply {
-                                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                            }
-                        },
-                        update = { bubble ->
-                            bubble.setThemeColors(bubbleColors)
-                            bubble.applySizeScaleFromPrefs()
-                            bubble.setBirdColor(state.birdColor)
-                            bubble.setIdleAlpha(state.bubbleAlpha)
-                            bubble.setRecordingAlpha(state.recordingAlpha)
-                            bubble.setPresentation(presentation, anchorOnLeft = left)
-                        },
-                    )
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(if (left) Alignment.CenterEnd else Alignment.CenterStart)
-                            .padding(horizontal = PREVIEW_FRAME + GovorunSpacing.large)
-                            .background(scheme.surface, MaterialTheme.shapes.small)
-                            .padding(horizontal = GovorunSpacing.small),
-                    )
-                }
-            }
-        }
-    }
+        content = content,
+    )
 }
 
 private val PREVIEW_ROW_HEIGHT = 72.dp

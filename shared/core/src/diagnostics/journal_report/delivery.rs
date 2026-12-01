@@ -8,6 +8,9 @@ pub(crate) fn local_only(f: &Fields<'_>) -> bool {
             .iter().all(|key| number(f, key) == 0)
 }
 pub(crate) fn compact(f: &Fields<'_>) -> Option<String> {
+    if f.contains_key("streaming") {
+        return Some(format!("Распознавание {} мс · вставка {} мс", f["recognition_ms"], f["insertion_ms"]));
+    }
     f.get("full_ms")?;
     let online = number(f, "starts") > 0 || number(f,"self_hosted") == 1;
     let processing = number(f, "processing_ms");
@@ -16,9 +19,10 @@ pub(crate) fn compact(f: &Fields<'_>) -> Option<String> {
         else {format!("На устройстве {device} мс")})
 }
 pub(crate) fn summary(f: &Fields<'_>) -> String {
+    if f.contains_key("streaming") { return "Распознавание завершено".into(); }
     let result=f["result"];
     let title=if result=="cancelled" {"Стилизация отменена"} else {"Распознавание завершено"};
-    let code=support::result(result);
+    let code=if result=="no_change" {None} else {support::result(result)};
     // Older desktop traces measure only processing. Never pass that value off
     // as the full duration of dictation.
     let duration=f.get("full_ms").map(|ms|format!("{ms} мс"))
@@ -53,7 +57,11 @@ fn wire(lines: &mut Vec<String>, f: &Fields<'_>, ms: u64) {
     }
 }
 fn processing(lines: &mut Vec<String>, f: &Fields<'_>, total: u64) {
-    if number(f,"self_hosted") == 1 {return;}
+    if number(f,"self_hosted") == 1 {
+        let request = number(f, "elapsed_ms");
+        if request != total { part(lines, "Запрос к своему серверу", request); }
+        return;
+    }
     let local = number(f, "local_ms");
     let exchange = number(f, "start_ms") + number(f, "wait_ms");
     let finalize = number(f, "finalize_ms");
@@ -70,7 +78,12 @@ fn processing(lines: &mut Vec<String>, f: &Fields<'_>, total: u64) {
 fn technical(lines: &mut Vec<String>, f: &Fields<'_>) {
     if number(f,"self_hosted") == 1 {
         if let Some(status)=f.get("last_http") {lines.push(format!("  HTTP {status}."));}
-        if f["result"] != "success" {lines.push(format!("  {}. Использован исходный текст.",support::label(f["result"])));}
+        match f["result"] {
+            "success" => {},
+            "no_change" => lines.push("  Текст без изменений.".into()),
+            "server_error" => lines.push("  Ошибка обработки. Использован исходный текст.".into()),
+            result => lines.push(format!("  {}. Использован исходный текст.", support::label(result))),
+        }
         return;
     }
     if number(f, "deadline_ms") == 0 && number(f, "starts") == 0 && f.get("result") == Some(&"success") { return; }
@@ -135,6 +148,14 @@ fn recording_facts(lines: &mut Vec<String>, f: &Fields<'_>) {
     }
 }
 pub(crate) fn report(f: &Fields<'_>) -> String {
+    if f.contains_key("streaming") {
+        let mut lines = vec![
+            format!("1. Распознавание — {} мс", f["recognition_ms"]),
+            format!("2. Вставка — {} мс", f["insertion_ms"]),
+        ];
+        recording_facts(&mut lines, f);
+        return lines.join("\n");
+    }
     let mut lines = Vec::new();
     let complete=f.contains_key("full_ms");
     let local=local_only(f);

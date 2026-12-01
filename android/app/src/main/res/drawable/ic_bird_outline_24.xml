@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="2.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="@string/bird_body_path" />
+    <path
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.95"
+        android:strokeLineCap="round"
+        android:pathData="@string/bird_wing_path" />
+    <path
+        android:fillColor="@android:color/white"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="0.6"
+        android:pathData="@string/bird_eye_path" />
+</vector>

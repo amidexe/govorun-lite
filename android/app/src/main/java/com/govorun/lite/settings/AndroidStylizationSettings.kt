@@ -1,6 +1,7 @@
 package com.govorun.lite.settings
 
 import android.content.Context
+import com.govorun.lite.LiteApp
 import com.govorun.lite.account.GovorunAccountRepository
 import com.govorun.lite.settings.StylizationPreferenceEffects
 import com.govorun.lite.settings.StylizationPreferences
@@ -20,9 +21,11 @@ internal object AndroidStylizationSettings {
             },
             effects = object : StylizationPreferenceEffects {
                 override fun preferenceChanged() {
+                    (app as? LiteApp)?.keyboardSettingsChanged()
                     GovorunAccountRepository.onStylizationPreferenceChanged()
                 }
                 override fun consentScopeChanged() {
+                    (app as? LiteApp)?.keyboardSettingsChanged()
                     GovorunAccountRepository.onStylizationConsentScopeChanged()
                 }
             },

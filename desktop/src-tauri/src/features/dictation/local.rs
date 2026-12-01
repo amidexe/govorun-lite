@@ -106,6 +106,7 @@ pub trait Presentation: Send + Sync {
     fn insertion_failure(&self, code: &'static str) { self.failure(code); }
 }
 pub struct Effects {
+    debug: crate::dictation_debug::Capture,
     connection: Option<crate::prepared_connection::Prepared>,
     context: OsContext,
     work: Arc<Work>,
@@ -126,6 +127,7 @@ impl Effects {
         presentation: Arc<dyn Presentation>,
     ) -> Self {
         Self {
+            debug: crate::dictation_debug::begin(),
             connection: None,
             context,
             work,
@@ -148,12 +150,20 @@ impl OsEffects for Effects {
     async fn recognize(&mut self) -> Result<Recognition, Failure> {
         self.work.recognize().await
     }
+    fn debug_terms(&self) -> bool { self.debug.terms() }
+    fn debug_timing(&mut self, ms:[u64;3]) { self.debug.timing(ms); }
+    fn debug_replacements(&mut self, changes: Vec<(String,String)>) { self.debug.replaced(changes); }
+    fn debug_improvement(&mut self, before: &str, after: &str) { self.debug.improved(before, after); }
+    fn terms_lexicon(&self) -> Option<govorun_core::features::dictionary::TermLexicon> {
+        Some(crate::term_lexicon::lexicon)
+    }
     fn keep_original(&mut self, original: &str) {
         crate::last_dictation::keep_original(original);
     }
     async fn paste(&mut self, text: String) -> bool {
         // Before the attempt: a dictation that lands outside a text field can be copied again.
         crate::last_dictation::remember(&text);
+        let text = self.debug.insertion(text);
         let insertion = self.insertion.clone();
         let cancellation = self.cancellation.clone();
         let token = self.work.token.clone();

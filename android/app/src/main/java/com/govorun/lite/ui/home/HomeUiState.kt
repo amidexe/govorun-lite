@@ -3,6 +3,7 @@ package com.govorun.lite.ui.home
 import com.govorun.lite.account.AccountState
 import com.govorun.lite.model.stylization.CustomStylePreset
 import com.govorun.lite.model.stylization.TextStyle
+import com.govorun.lite.util.DictationSurface
 
 data class HomeUiState(
     val ready: Boolean,
@@ -12,12 +13,31 @@ data class HomeUiState(
     val statistics: StatisticsState,
     val dictionary: DictionarySummaryState = DictionarySummaryState(),
     val stylization: StylizationOfferState,
+    val ownServer: StylizationOfferState? = null,
     val account: AccountSummaryState,
-    val showStarterGuidance: Boolean = false,
     val lastDictation: String? = null,
     val lastDictationOriginal: String? = null,
+    val showKeyboardIntro: Boolean = false,
+    val improvementTrialAvailable: Boolean = false,
+    val improvementIntroductionPending: Boolean = false,
     val newProducts: Boolean = false,
+    val desktopNoticeAvailable: Boolean = false,
+    val echoNoticeAvailable: Boolean = false,
+    val keyboardReady: Boolean = false,
+    val volumeKeyUnavailable: Boolean = false,
+    val dictationSurface: DictationSurface? = null,
 ) {
+    internal val offerUpgradeKeyboard get() = showKeyboardIntro && !keyboardReady && dictationSurface == DictationSurface.BIRD
+    internal val offerImprovementTrial get() = ready && improvementIntroductionPending && improvementTrialAvailable && !stylization.enabled
+    internal val showImprovementGuidance get() = ready && improvementIntroductionPending && stylization.readyForProcessing
+
+    internal val onboardingImprovementAction: HomeEvent?
+        get() = stylization.takeIf {
+            ready && ownServer == null && it.homeCard == HomeStylizationCard.ACCESS_SETUP &&
+                it.actionEnabled && it.networkRefusal == null && !it.enabled && !it.retryConnection &&
+                (!it.signedIn || it.starterAvailable)
+        }?.accessEvent
+
     companion object {
         fun loading() = HomeUiState(
             ready = false,
@@ -27,7 +47,6 @@ data class HomeUiState(
             statistics = StatisticsState(),
             stylization = StylizationOfferState(),
             account = AccountSummaryState(),
-            showStarterGuidance = false,
         )
     }
 }
@@ -38,6 +57,10 @@ data class StatisticsState(
     val voiceSeconds: Long = 0,
     val wordHistory: List<Long> = List(14) { 0L },
     val voiceSecondHistory: List<Long> = List(14) { 0L },
+    val input: com.govorun.lite.stats.InputHistory = com.govorun.lite.stats.InputHistory(),
+    val hasAccountVoice: Boolean = false,
+    // Account charts can include dictation from other devices.
+    val deviceWordHistory: List<Long>? = null,
 )
 
 data class DictionarySummaryState(
@@ -56,7 +79,6 @@ data class StylizationOfferState(
     val networkRefusal: com.govorun.lite.network.NetworkRefusal? = null,
     val pauseMessage: String? = null,
     val visible: Boolean = false,
-    val status: String = "Проверяем доступность…",
     val accessLabel: String = "Улучшение текста",
     val actionEnabled: Boolean = false,
     val accessActive: Boolean = false,
@@ -69,31 +91,31 @@ data class StylizationOfferState(
     val termsRequired: Boolean = false,
     val canEnableDirectly: Boolean = false,
     val selfHosted: Boolean = false,
-    val selfHostedStyleTitle: String = "Общий",
+    val hasOwnGeneralPrompt: Boolean = false,
     val customStyles: List<CustomStylePreset> = emptyList(),
     val canCreateCustomStyle: Boolean = false,
     val activeCustomStyleId: String? = null,
     val selectedStyle: TextStyle = TextStyle.FORMAL,
     val actionTitle: String = "Настроить",
-    val actionHint: String = "Выберите вариант доступа",
     val emojiEnabled: Boolean = false,
-    val reducedPunctuationEnabled: Boolean = false,
 ) {
+    val selfHostedStyleTitle: String
+        get() = customStyles.firstOrNull { it.id == activeCustomStyleId }?.name
+            ?: if (hasOwnGeneralPrompt) "Общий промпт" else "Добавьте свой промпт"
     val readyForProcessing: Boolean
         get() = enabled && (selfHosted || processingReady) && pauseMessage == null && !termsRequired
 
+    val isTrialInvitation: Boolean get() = !termsRequired && !retryConnection && networkRefusal == null && (!signedIn || starterAvailable)
+
     val accessEvent: HomeEvent get() = when {
         retryConnection && signedIn -> HomeEvent.RetryConnection
-        selfHosted -> HomeEvent.OpenStylization
         termsRequired -> HomeEvent.RequestStylizationConsent
         !signedIn -> HomeEvent.StartStylization
         starterAvailable -> HomeEvent.RequestStylizationConsent
         else -> HomeEvent.OpenSubscription
     }
     val styleSetupEvent: HomeEvent
-        get() = if (selfHosted) {
-            HomeEvent.OpenStylization
-        } else if (accessActive) {
+        get() = if (accessActive) {
             HomeEvent.RequestStylizationConsent
         } else {
             accessEvent
@@ -125,10 +147,15 @@ data class AccountSummaryState(
     val hasOfficialAccess: Boolean = false,
     val syncing: Boolean = false,
     val syncDecisionPending: Boolean = false,
+    val dailyStyleUsagePercent: Int? = null,
 )
 
 enum class SetupIssue {
+    CHOOSE_SURFACE,
+    ENABLE_KEYBOARD,
     MICROPHONE,
+    KEYBOARD,
+    OTHER_KEYBOARD,
     ACCESSIBILITY,
     ACCESSIBILITY_RESTART,
     AUTOSTART,
@@ -137,6 +164,14 @@ enum class SetupIssue {
 }
 
 sealed interface HomeEvent {
+    data class OpenSection(val page: com.govorun.lite.ui.settings.SettingsPage) : HomeEvent
+    data object PickKeyboard : HomeEvent
+    data object EnableKeyboard : HomeEvent
+    data object OpenKeyboard : HomeEvent
+    data object OpenBird : HomeEvent
+    data object OpenNetwork : HomeEvent
+    data object EnableOwnStyle : HomeEvent
+    data object OpenUpgradeSetup : HomeEvent
     data object OpenSettings : HomeEvent
     data object OpenSubscription : HomeEvent
     data object RetryConnection : HomeEvent
@@ -149,19 +184,28 @@ sealed interface HomeEvent {
     data object MergeAccountData : HomeEvent
     data object KeepAccountDataLocal : HomeEvent
     data object OpenReview : HomeEvent
+    data object OpenEcho : HomeEvent
+    data object DismissEchoNotice : HomeEvent
     data object OpenProducts : HomeEvent
+    data object OpenDesktopVersions : HomeEvent
+    data object DismissDesktopNotice : HomeEvent
     /** A server announcement's button: a release page or our site in the browser. */
     data class OpenLink(val url: String) : HomeEvent
     data class SetOffline(val enabled: Boolean) : HomeEvent
     data object OpenAccessibility : HomeEvent
+    data object OpenDictationSurface : HomeEvent
     data object OpenAutostart : HomeEvent
-    data object OpenAppDetails : HomeEvent
+    data object RepairDictation : HomeEvent
+    data object RequestMicrophone : HomeEvent
     data object RequestBattery : HomeEvent
     data object DismissStarterGuidance : HomeEvent
     data class DismissStyleFeedback(val revision: Long) : HomeEvent
     data class SelectStyle(val style: TextStyle) : HomeEvent
     data class SelectCustomStyle(val id: String) : HomeEvent
-    data object SelectSelfHostedGeneral : HomeEvent
+    /** A null ID chooses the connection's general prompt. */
+    data class SelectSelfHostedStyle(val id: String?) : HomeEvent
+    data object DisableSelfHostedStylization : HomeEvent
+    data object DisableOwnServer : HomeEvent
     data class SaveCustomStyle(
         val id: String?,
         val name: String,

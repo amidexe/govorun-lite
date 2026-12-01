@@ -11,6 +11,9 @@ use crate::{
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
 
+// The 112-point capsule moves up to 4.5 points in either direction.
+const WINDOW_WIDTH: f64 = 124.;
+
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{tauri_panel, CollectionBehavior, PanelBuilder, PanelLevel, StyleMask};
 #[cfg(target_os = "macos")]
@@ -345,7 +348,7 @@ fn create(app: &AppHandle) -> Result<(), &'static str> {
         let panel = PanelBuilder::<_, GovorunRecordingPanel>::new(app, "recording")
             .url(WebviewUrl::App("recording.html".into()))
             .title("Говорун")
-            .size(tauri::Size::Logical(tauri::LogicalSize::new(112., 44.)))
+            .size(tauri::Size::Logical(tauri::LogicalSize::new(WINDOW_WIDTH, 44.)))
             .level(PanelLevel::Status)
             .has_shadow(false)
             .transparent(true)
@@ -372,7 +375,7 @@ fn create(app: &AppHandle) -> Result<(), &'static str> {
     #[cfg(target_os = "windows")]
     tauri::WebviewWindowBuilder::new(app, "recording", WebviewUrl::App("recording.html".into()))
         .title("Говорун")
-        .inner_size(112., 44.)
+        .inner_size(WINDOW_WIDTH, 44.)
         .decorations(false)
         .shadow(false)
         .transparent(true)
@@ -391,7 +394,7 @@ fn create(app: &AppHandle) -> Result<(), &'static str> {
     {
         let area = monitor.work_area();
         let scale = monitor.scale_factor();
-        let x = area.position.x as f64 + (area.size.width as f64 - 112. * scale) / 2.;
+        let x = area.position.x as f64 + (area.size.width as f64 - WINDOW_WIDTH * scale) / 2.;
         let usable_bottom = (area.position.y as f64 + area.size.height as f64) / scale;
         #[cfg(target_os = "macos")]
         let dock = crate::recording_position::dock_reserve(usable_bottom,

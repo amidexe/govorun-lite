@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,9 +26,10 @@ import com.product.ui.ProductDivider
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
 import com.product.ui.ProductTopAction
+import com.product.ui.SettingsLinkRow
 import com.product.ui.SettingsInfoRow
 import com.product.ui.SettingsSection
-import com.product.ui.productScreenPadding
+import com.product.ui.productSettingsPadding
 
 data class BenchmarkUiState(
     val running: Boolean = false,
@@ -44,6 +44,7 @@ data class BenchmarkUiState(
     val device: String = "",
     val system: String = "",
     val error: String? = null,
+    val appVersion: String = "",
 )
 
 @Composable
@@ -79,8 +80,8 @@ fun BenchmarkScreen(
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = productScreenPadding(),
-            verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
+            contentPadding = productSettingsPadding(),
+            verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap),
         ) {
             item {
                 SettingsSection("Тест на этом устройстве") {
@@ -114,20 +115,16 @@ fun BenchmarkScreen(
                 }
             }
             item {
-                Button(
-                    onClick = if (state.running) onCancel else onRun,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = ProductTokens.Spacing.Sm),
-                ) {
-                    Text(if (state.running) "Отменить тест" else stringResource(R.string.benchmark_run))
+                SettingsSection {
+                    SettingsLinkRow(title = if (state.running) "Отменить тест" else stringResource(R.string.benchmark_run),
+                        onClick = if (state.running) onCancel else onRun)
                 }
             }
             item { BenchmarkReportBlock(state, onCopy) }
         }
     }
     if (helpVisible) {
-        AlertDialog(
+        ProductAlertDialog(
             onDismissRequest = { helpVisible = false },
             title = { Text(stringResource(R.string.benchmark_help_title)) },
             text = { Text(stringResource(R.string.benchmark_help_body)) },

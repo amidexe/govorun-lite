@@ -4,7 +4,6 @@
   import { useNativeSnapshot } from '../../shared/state/native-snapshot.svelte';
   const api = useDesktopApi();
   let {
-    platform,
     recordingBusy = false,
   }: { platform: 'macos' | 'windows'; recordingBusy?: boolean } = $props();
   const benchmark = useNativeSnapshot('benchmark.snapshot', benchmarkSnapshot, 'benchmark.changed');
@@ -109,7 +108,7 @@
       {/each}
     </ul>
     {#if !running && devices.every((item) => item.backend === 'cpu')}<p class="status">
-        Видеокарта с поддержкой {platform === 'macos' ? 'Metal' : 'Vulkan'} недоступна для проверки.
+        Для этой модели доступна проверка на CPU.
       </p>{/if}
   {/if}
   <details>

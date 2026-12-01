@@ -1,20 +1,19 @@
 package com.govorun.lite.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.padding
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import com.govorun.lite.account.BillingPaymentMethod
 import com.govorun.lite.account.presentation
+import com.product.ui.ProductDivider
 import com.product.ui.ProductTokens
+import com.product.ui.SettingsLinkRow
+import com.product.ui.SettingsSection
 
 @Composable
 internal fun SubscriptionPaymentMethodActions(
@@ -27,25 +26,38 @@ internal fun SubscriptionPaymentMethodActions(
     updating: Boolean = false,
 ) {
     val card = method?.presentation(statusAvailable)
-    Column(verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md)) {
-        if (card != null || !statusAvailable) {
+    val showStatus = card != null || !statusAvailable
+    val refresh = !working && !updating && (card?.needsRefresh == true || !statusAvailable)
+    val showHint = statusAvailable && method?.state == "none"
+    if (!showStatus && !canRemove && !refresh && !showHint) return
+    SettingsSection("Способ оплаты") {
+        if (showStatus) {
             val text = if (!statusAvailable && !updating) "Не удалось проверить способ оплаты"
                 else card?.text ?: "Проверяем способ оплаты…"
-            SubscriptionPaymentCard(text, method?.kind)
+            Column(Modifier.padding(ProductTokens.Spacing.Section)) {
+                SubscriptionPaymentCard(text, method?.kind)
+            }
         }
         if (canRemove) {
-            OutlinedButton(onClick = onRemove, enabled = !working, modifier = Modifier.fillMaxWidth()) {
-                Text(if (method?.kind == "sbp") "Отключить СБП" else "Отвязать карту", textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
-            }
+            if (showStatus) ProductDivider()
+            SettingsLinkRow(
+                title = if (method?.kind == "sbp") "Отключить СБП" else "Отвязать карту",
+                enabled = !working,
+                onClick = onRemove,
+            )
         }
-        if (!working && !updating && (card?.needsRefresh == true || !statusAvailable)) {
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth().heightIn(min = ProductTokens.Size.TouchTarget)) {
-                Text(if (method?.state == "removal_pending") "Проверить отвязку" else "Проверить статус")
-            }
+        if (refresh) {
+            if (showStatus || canRemove) ProductDivider()
+            SettingsLinkRow(
+                title = if (method?.state == "removal_pending") "Проверить отвязку" else "Проверить статус",
+                onClick = onRefresh,
+            )
         }
-        if (statusAvailable && method?.state == "none") {
+        if (showHint) {
+            if (showStatus || canRemove || refresh) ProductDivider()
             Text(
                 "При новом подключении подписки можно выбрать способ оплаты.",
+                modifier = Modifier.padding(ProductTokens.Spacing.Section),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -59,7 +71,7 @@ internal fun RemovePaymentMethodConfirmation(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ProductAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Отключить способ оплаты и списания?") },
         text = {

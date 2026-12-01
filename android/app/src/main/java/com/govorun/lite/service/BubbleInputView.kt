@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
+import com.govorun.lite.R
 import com.govorun.lite.overlay.BubbleView
 
 /**
@@ -49,12 +50,16 @@ internal class BubbleInputView(
     }
 
     private fun announceStatus(next: BubbleInputState) {
-        val status = bubbleAccessibilitySpecs(next.presentation)
-            .singleOrNull { it.node == BubbleAccessibilityNode.STATUS }
-            ?: return
+        val label = when (next.presentation) {
+            BubbleView.Presentation.LEGACY_RECORDING,
+            BubbleView.Presentation.HOLD_RECORDING,
+            BubbleView.Presentation.CONFIRM_RECORDING -> R.string.bubble_a11y_live_recording
+            else -> bubbleAccessibilitySpecs(next.presentation)
+                .singleOrNull { it.node == BubbleAccessibilityNode.STATUS }?.label ?: return
+        }
         post {
-            if (state == next && isShown) {
-                announceForAccessibility(context.getText(status.label))
+            if (state?.presentation == next.presentation && isShown) {
+                announceForAccessibility(context.getText(label))
             }
         }
     }

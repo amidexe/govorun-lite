@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/style_outline" android:drawable="@drawable/ic_keyboard_proofread"/>
+    <item android:id="@+id/style_indicator">
+        <selector>
+            <item android:state_selected="true" android:drawable="@drawable/ic_dictation_indicator"/>
+            <item android:drawable="@android:color/transparent"/>
+        </selector>
+    </item>
+</layer-list>

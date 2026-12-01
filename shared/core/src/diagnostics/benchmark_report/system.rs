@@ -74,21 +74,14 @@ impl SystemFacts {
         }
     }
     pub(super) fn render(&self) -> String {
-        let engine = "Движок: transcribe.cpp 0.2.1 · GigaAM v3 E2E RNNT · GGUF Q8_0";
         match self {
             Self::Macos {version,build_id,os_version,machine,cpu,cpu_threads,memory_mi_b,gpu}=>format!(
-                "Говорун {version} · {build_id}\nmacOS {os_version}\nMac: {machine}\nCPU: {cpu} · потоков: {cpu_threads}\nПамять: {memory_mi_b} MiB\nGPU: {gpu}\nДрайвер Metal: входит в установленную macOS\nДоступно в приложении: CPU, Metal при поддержке устройства, автоматический переход на CPU\n{engine}"),
+                "Говорун {version} · {build_id}\nmacOS {os_version}\nMac: {machine}\nCPU: {cpu} · потоков: {cpu_threads}\nПамять: {memory_mi_b} MiB\nGPU: {gpu}"),
             Self::Windows {version,build_id,os_version,architecture,cpu,cpu_threads,memory_mi_b,adapters}=> {
                 let ram=memory_mi_b.map(|ram|format!("{ram} MiB")).unwrap_or_else(||"не определена".into());
                 let adapters=if adapters.is_empty() {"сведения недоступны".into()} else {adapters.iter().map(|a|format!("{} · драйвер {}",a.name,a.driver)).collect::<Vec<_>>().join("; ")};
-                format!("Служба Говоруна {version} · {build_id}\nWindows: {os_version} · {architecture}\nCPU: {cpu} · потоков: {cpu_threads}\nПамять: {ram}\nВидеоадаптеры по сведениям Windows: {adapters}\nДоступно в приложении: CPU, Vulkan при поддержке устройства, автоматический переход на CPU\nАвтоматический режим диктовки берёт первую рабочую видеокарту: сначала отдельную, затем встроенную, иначе CPU.\nАктивный ускоритель определяется результатом теста; список Windows не подтверждает работу Vulkan.\n{engine}")
+                format!("Служба Говоруна {version} · {build_id}\nWindows: {os_version} · {architecture}\nCPU: {cpu} · потоков: {cpu_threads}\nПамять: {ram}\nВидеоадаптеры по сведениям Windows: {adapters}")
             }
-        }
-    }
-    pub(super) fn gpu_api(&self) -> &'static str {
-        match self {
-            Self::Macos { .. } => "Metal",
-            Self::Windows { .. } => "Vulkan",
         }
     }
 }

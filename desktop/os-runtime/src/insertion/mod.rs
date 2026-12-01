@@ -23,6 +23,8 @@ mod windows_clipboard;
 #[cfg(all(feature = "insertion", target_os = "windows"))]
 mod windows_keyboard;
 #[cfg(all(feature = "insertion", target_os = "windows"))]
+mod windows_text;
+#[cfg(all(feature = "insertion", target_os = "windows"))]
 pub use windows::{watch_foreground, Target, Windows};
 
 pub trait Port {
@@ -90,7 +92,10 @@ impl<P: Port> Inserter<P> {
         keep: bool,
         cancelled: &dyn Fn() -> bool,
     ) -> Outcome {
-        if text.trim().is_empty() {
+        // The dictionary can intentionally deliver only newlines or tabs.
+        if text.trim().is_empty()
+            && (text.is_empty() || !text.chars().all(|c| matches!(c, '\n' | '\t')))
+        {
             return Outcome::failed("insertion_empty");
         }
         let Ok(mut port) = self.0.lock() else {

@@ -1,4 +1,4 @@
-﻿param([switch]$PrepareExternalSigning)
+﻿param([switch]$PrepareExternalSigning, [switch]$GigaAmV4)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -28,14 +28,25 @@ try {
     if (!$env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $desktop 'target' }
     $gate = $env:GOVORUN_WINDOWS_SDK_GATE
     if (!$gate) { $gate = Join-Path $root 'windows' }
-    if (!(Test-Path "$gate\scripts\verify-transcribe-runtime.ps1")) { throw 'Set GOVORUN_WINDOWS_SDK_GATE to the prepared, verified SDK gate' }
+    if (!(Test-Path "$gate\scripts\setup.ps1")) { throw 'Set GOVORUN_WINDOWS_SDK_GATE to the prepared, verified SDK gate' }
     $env:CARGO_TARGET_DIR = [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR)
-    & "$gate\scripts\setup.ps1"
+    if ($GigaAmV4) { & "$gate\scripts\setup.ps1" -GigaAmV4 }
+    else { & "$gate\scripts\setup.ps1" }
     Invoke-Build 'npm.cmd' @('ci')
     Invoke-Build 'npm.cmd' @('run', 'check')
     Invoke-Build 'npm.cmd' @('run', 'build')
     New-Item -ItemType Directory -Path $output | Out-Null
-    New-GovorunSdkAssets -Directory "$output\native" -Gate $gate -VadDirectory "$gate\Native\vad"
+    $features = 'custom-protocol'
+    if ($GigaAmV4) {
+        . "$PSScriptRoot\windows-v4-assets.ps1"
+        Invoke-Build 'bash' @("$root/android/scripts/download-model.sh")
+        New-GovorunV4Assets -Directory "$output\native" -Gate $gate -AndroidAssets "$root\android\app\src\main\assets" `
+            -GraphDirectory "$desktop\resources\gigaam-v4" -Cache "$env:CARGO_TARGET_DIR\v4-native-packages"
+        $features += ',gigaam-v4'
+    } else {
+        $features += ',gigaam-v3'
+        New-GovorunSdkAssets -Directory "$output\native" -Gate $gate -VadDirectory "$gate\Native\vad"
+    }
     Copy-GovorunAppLocalCrt -Directory $output
     $resources = @{}
     $resources["$output\native"] = 'native/'
@@ -57,7 +68,7 @@ try {
     }
     $configPath = Join-Path $output 'local-tauri-bundle.json'
     $config | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $configPath
-    Invoke-Build 'npm.cmd' @('exec', '--', 'tauri', 'build', '--ci', '--features', 'custom-protocol', '--config', $configPath)
+    Invoke-Build 'npm.cmd' @('exec', '--', 'tauri', 'build', '--ci', '--features', $features, '--config', $configPath, '--', '--no-default-features')
     if($PrepareExternalSigning){
         Save-GovorunNsisRecipe 'full'
         # Same host and installer identity; omit only the separately retained model.
@@ -66,12 +77,17 @@ try {
         foreach($entry in Get-ChildItem "$output\native"){
             if($entry.Name -ne 'Models'){$leanResources[$entry.FullName]='native/'+$entry.Name+$(if($entry.PSIsContainer){'/'}else{''})}
         }
+        if ($GigaAmV4) {
+            foreach ($name in 'frontend.onnx', 'encoder-1200.onnx', 'encoder-3001.onnx') {
+                $leanResources["$output\native\Models\$name"] = "native/Models/$name"
+            }
+        }
         Write-GovorunNsisSigningHook "$external\update-hook.nsh" 'Capture' 'update' $version
         $config.bundle.resources=$leanResources
         $config.bundle.windows.nsis.installerHooks="$external\update-hook.nsh"
         $leanConfig=Join-Path $output 'local-tauri-update.json'
         $config|ConvertTo-Json -Depth 8|Set-Content -Encoding utf8 $leanConfig
-        Invoke-Build 'npm.cmd' @('exec','--','tauri','bundle','--ci','--features','custom-protocol','--config',$leanConfig,'--bundles','nsis')
+        Invoke-Build 'npm.cmd' @('exec','--','tauri','bundle','--ci','--features',$features,'--config',$leanConfig,'--bundles','nsis')
         Save-GovorunNsisRecipe 'update'
         Complete-GovorunExternalSigningPreparation $version
     }

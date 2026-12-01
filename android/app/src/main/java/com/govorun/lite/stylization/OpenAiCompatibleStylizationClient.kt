@@ -4,7 +4,7 @@ import com.govorun.lite.model.stylization.EmojiMode
 import com.govorun.lite.model.stylization.PunctuationMode
 import com.govorun.lite.model.stylization.StylizationInputMode
 import com.govorun.lite.model.stylization.StylizationResponse
-import com.govorun.lite.model.stylization.TextStyle
+import com.govorun.lite.model.stylization.StylizationRequestStyle
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -23,7 +23,7 @@ internal class OpenAiCompatibleStylizationClient(
 ) : StylizationClient {
     override suspend fun stylize(
         text: String,
-        style: TextStyle,
+        style: StylizationRequestStyle,
         inputMode: StylizationInputMode,
         instruction: String?,
         punctuationMode: PunctuationMode,
@@ -40,7 +40,7 @@ internal class OpenAiCompatibleStylizationClient(
         require(settings.model.isNotBlank())
         val request = Request.Builder().url(endpoint)
             .header("Accept", "application/json")
-            .post(buildRequest(settings.model, prompt, text).toString()
+            .post(buildRequest(settings.model, prompt, text, settings.reasoningEffort).toString()
                 .toRequestBody("application/json; charset=utf-8".toMediaType()))
             .apply {
                 if (settings.apiKey.isNotBlank()) header("Authorization", "Bearer ${settings.apiKey}")
@@ -76,11 +76,15 @@ internal class OpenAiCompatibleStylizationClient(
             .readTimeout(0, TimeUnit.MILLISECONDS).writeTimeout(0, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(false).followRedirects(false).build()
 
-        fun buildRequest(model: String, instruction: String, text: String): JSONObject =
+        fun buildRequest(
+            model: String, instruction: String, text: String,
+            reasoningEffort: SelfHostedReasoningEffort = SelfHostedReasoningEffort.DEFAULT,
+        ): JSONObject =
             JSONObject().put("model", model.trim()).put("messages", JSONArray()
                 .put(JSONObject().put("role", "system").put("content", instruction))
                 .put(JSONObject().put("role", "user").put("content", text)))
                 .put("stream", false)
+                .apply { reasoningEffort.apiValue?.let { put("reasoning_effort", it) } }
 
         fun parseResponse(raw: String): String {
             val content = JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)

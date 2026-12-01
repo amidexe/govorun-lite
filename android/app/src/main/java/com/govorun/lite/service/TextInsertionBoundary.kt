@@ -4,7 +4,7 @@ import java.util.concurrent.CancellationException
 
 /** A stale/disconnected Android editor must not crash the recording coroutine.
  * Never retry here: the editor may have written the text before throwing. */
-internal fun attemptTextInsertion(
+internal inline fun attemptTextInsertion(
     insert: () -> Boolean,
     reportFailure: (RuntimeException) -> Unit = {},
 ): Boolean = try {

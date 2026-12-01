@@ -28,6 +28,7 @@ pub struct Foreground {
     selection: tokio::sync::watch::Sender<bool>,
     /// Echo's notes go while the current terms stand ([super::reporting::Settings::notes_allowed]).
     consent: tokio::sync::watch::Sender<bool>,
+    explicit_edits: tokio::sync::watch::Sender<bool>,
     on_demand_issues: AtomicU64,
 }
 /// Private result for the caller that requested processing, never diagnostics.
@@ -69,6 +70,7 @@ impl Foreground {
             timing: OnceLock::new(),
             selection: tokio::sync::watch::channel(true).0,
             consent: tokio::sync::watch::channel(true).0,
+            explicit_edits: tokio::sync::watch::channel(true).0,
             on_demand_issues: AtomicU64::new(0),
         }
     }
@@ -81,9 +83,9 @@ impl Foreground {
     pub(crate) fn close_connection(&self, request_id: Option<&str>) {
         self.gateway.close_connection(request_id);
     }
-    pub(crate) fn configure_selection(&self, selected: bool, consented: bool) {
+    pub(crate) fn configure_selection(&self, selected: bool, consented: bool, explicit_edits: bool) {
         if !selected { self.close_connection(None); }
-        for (gate, value) in [(&self.selection, selected), (&self.consent, consented)] {
+        for (gate, value) in [(&self.selection, selected), (&self.consent, consented), (&self.explicit_edits, explicit_edits)] {
             gate.send_if_modified(|current| if *current == value { false } else { *current = value; true });
         }
     }
@@ -156,8 +158,14 @@ impl Foreground {
         self.allowed(epoch)?;
         // Each request goes only while its own gate stays open, and stops the moment it closes: dictation's choice for a
         // dictation, the terms for another product's request.
-        let product = crate::style_text::product(&payload)? != crate::style_text::DICTATION;
-        let gate = if product { &self.consent } else { &self.selection };
+        use super::reporting::RequestUse;
+        let use_ = RequestUse::from_payload(&payload)?;
+        let product = use_ == RequestUse::OtherProduct;
+        let gate = match use_ {
+            RequestUse::Dictation => &self.selection,
+            RequestUse::ExplicitEdit => &self.explicit_edits,
+            RequestUse::OtherProduct => &self.consent,
+        };
         if !*gate.borrow() { return Err(Error::ConsentUnconfirmed); }
         let text = payload["text"].as_str().ok_or(Error::InvalidRequest)?;
         // Another product's request (Говорун.Эхо's note and its итоги) runs in its own window and stays outside the
@@ -166,6 +174,8 @@ impl Foreground {
         let admission = crate::style_text::admit_class(text.encode_utf16().collect(),
             digest.then_some(crate::style_text::DIGEST))?;
         let mut payload = payload;
+        // Request intent belongs to the local adapter, never the gateway/billing payload.
+        if use_ == RequestUse::ExplicitEdit { payload.as_object_mut().ok_or(Error::InvalidRequest)?.remove("explicitEdit"); }
         let (ticket, cap) = if product {
             payload["requestClass"] = json!(if digest { crate::style_text::DIGEST } else { "note" });
             (None, crate::dictation_timing::NOTE_MILLIS)

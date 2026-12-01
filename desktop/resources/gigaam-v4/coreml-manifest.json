@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Encoder.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "eca1db3da9f29f880c0fec5b2a997c160d97e395019e647ac6881c2ef67f9dc4"
+  },
+  {
+    "name": "Encoder.mlmodelc/coremldata.bin",
+    "bytes": 408,
+    "sha256": "e24845a5b7c586e1b3bfbc4ea6388cbaea207ffb94b8a56269a515f5b8fa837f"
+  },
+  {
+    "name": "Encoder.mlmodelc/metadata.json",
+    "bytes": 2881,
+    "sha256": "58cb9686bd0a92037e76b0baf3272caec5de13d9491b58f3a0ae013d3b932384"
+  },
+  {
+    "name": "Encoder.mlmodelc/model.mil",
+    "bytes": 560321,
+    "sha256": "4050403109cef2762a85d3ad4622a6ef23b9c87d1101c3ce7360974b0f1b8286"
+  },
+  {
+    "name": "Encoder.mlmodelc/weights/weight.bin",
+    "bytes": 238548864,
+    "sha256": "d37b0c45edbb09e9d7ce50ae59e12a77fefc7d44fcdb2726ae93f57a4ba84a22"
+  },
+  {
+    "name": "frontend.onnx",
+    "bytes": 453950,
+    "sha256": "fb5417a0b30e2f0d459b25c7a7aa14929ac10a93b802d188155394f2b8650288"
+  }
+]

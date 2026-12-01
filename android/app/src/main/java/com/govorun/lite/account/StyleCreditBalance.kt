@@ -74,6 +74,12 @@ internal fun AccountState.productWindow(product: String, window: StyleWindowPres
     window.products.firstOrNull { it.product == product } ?: styleAccess.products.firstOrNull { it.product == product && it.dailyLimit > 0 }
         ?.let { ProductWindow(it.product, it.dailyLimit, it.remainingToday, it.totalLimit, it.remainingTotal) }
 
+internal fun AccountState.dailyStyleUsagePercent(): Int? {
+    if (!signedIn || styleAccess.dailyLimit <= 0) return null
+    val quota = styleWindowPresentation().quota ?: return null
+    return quota.todayPercent?.let { 100 - it }
+}
+
 internal fun activeStyleLimitPresentation(
     state: AccountState,
     zoneId: ZoneId = ZoneId.systemDefault(),

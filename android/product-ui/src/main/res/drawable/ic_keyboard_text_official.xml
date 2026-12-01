@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Letter adapted from Phosphor Icons text-aa (MIT). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group android:translateX="1.95" android:translateY="0.7125"
+        android:scaleX="0.103125" android:scaleY="0.103125">
+        <path android:fillColor="#FF000000" android:pathData="M87.24,52.59a8,8,0,0,0-14.48,0l-64,136a8,8,0,1,0,14.48,6.81L39.9,160h80.2l16.66,35.4a8,8,0,1,0,14.48-6.81ZM47.43,144,80,74.79,112.57,144Z" />
+    </group>
+    <group android:scaleX="0.88" android:scaleY="0.88" android:translateX="4.16" android:translateY="1.36">
+        <path android:strokeColor="#FF000000" android:strokeWidth="1" android:strokeLineJoin="round"
+        android:pathData="@string/improvement_sparkle_path" />
+    </group>
+</vector>

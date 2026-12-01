@@ -18,7 +18,6 @@ internal fun BubbleView.Presentation.isContextual(): Boolean =
 
 internal fun targetBubbleWidth(
     value: BubbleView.Presentation,
-    previous: BubbleView.Presentation,
     animatedWidth: Float,
     idleExtent: Int,
     densityScale: Float,
@@ -26,12 +25,9 @@ internal fun targetBubbleWidth(
     BubbleView.Presentation.IDLE,
     BubbleView.Presentation.LEGACY_RECORDING,
     -> idleExtent
-    BubbleView.Presentation.HOLD_RECORDING -> (124f * densityScale).toInt()
-    BubbleView.Presentation.CONFIRM_RECORDING -> (152f * densityScale).toInt()
-    BubbleView.Presentation.PROCESSING -> (
-        processingControlWidthDp(previous == BubbleView.Presentation.HOLD_RECORDING) *
-            densityScale
-        ).toInt()
+    BubbleView.Presentation.HOLD_RECORDING,
+    BubbleView.Presentation.CONFIRM_RECORDING,
+    BubbleView.Presentation.PROCESSING -> (152f * densityScale).toInt()
     BubbleView.Presentation.FALLBACK -> animatedWidth.toInt()
 }.coerceAtLeast(idleExtent)
 

@@ -1,2 +1,8 @@
-// Retain an unsaved editor when navigating between settings pages in this window.
-export const dictionaryDraft = $state({ text: '', dirty: false, loaded: false });
+import type { EditorSnapshot } from './model';
+
+// Carry the observed revision with unsaved text across settings pages.
+export const dictionaryDraft = $state({
+  text: '',
+  dirty: false,
+  rules: null as EditorSnapshot | null,
+});

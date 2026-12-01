@@ -76,11 +76,17 @@ internal class SharedStylizationExecutor(private val ports: SharedStylizationPor
                             "styled" -> {
                                 ports.didStyle(checkNotNull(account).starter)
                                 val styled = checkNotNull(response)
-                                StylizationResult(styled.text, outcomePass = styled.outcomePass, latencyBucket = styled.latencyBucket)
+                                StylizationResult(styled.text, outcomePass = styled.outcomePass,
+                                    latencyBucket = styled.latencyBucket, appliedStyle = selection?.styleName)
                             }
-                            "fallback" -> StylizationResult(text, usedFallback = true,
-                                fallbackReason = StylizationFallbackReason.valueOf(reason),
-                                outcomePass = response?.outcomePass, latencyBucket = response?.latencyBucket ?: "unknown")
+                            "fallback" -> {
+                                val fallback = StylizationFallbackReason.valueOf(reason)
+                                StylizationResult(text, usedFallback = true, fallbackReason = fallback,
+                                    outcomePass = response?.outcomePass, latencyBucket = response?.latencyBucket ?: "unknown",
+                                    appliedStyle = selection?.styleName.takeIf {
+                                        response != null && fallback == StylizationFallbackReason.NO_CHANGE
+                                    })
+                            }
                             else -> StylizationResult(text, skipReason = StylizationSkipReason.valueOf(reason))
                         }
                         ports.recordResult(result)

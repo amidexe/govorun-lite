@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager};
 /// Tauri owns package verification/extraction/replacement on both platforms.
 /// The host only drains its existing recording/account lifetime before install.
 pub async fn apply(app: &AppHandle, candidate: Candidate) -> (Option<Candidate>, Result<(), &'static str>) {
-    if candidate.model_free && !crate::update_install::retain_model(app).await {
+    if candidate.model_free && !crate::update_install::retain_model(app, candidate.preserve_coreml).await {
         return (Some(candidate), Err("updates_model_required"));
     }
     let services = app.state::<Services>().inner().clone();

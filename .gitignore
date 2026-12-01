@@ -1,6 +1,6 @@
 .DS_Store
 
-desktop/node_modules/
+desktop/node_modules
 desktop/dist/
 desktop/dist-electron/
 desktop/release/
@@ -62,3 +62,4 @@ macos/.build-desktop-test-service/
 
 # Cargo output from any package stays local.
 **/target/
+/android/embedded-keyboard/swipe/native/target/

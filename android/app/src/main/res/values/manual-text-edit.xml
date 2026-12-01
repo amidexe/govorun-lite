@@ -1,0 +1,28 @@
+<resources>
+    <string name="manual_edit_own_general_prompt">Общий промпт</string>
+    <string name="notice_recording_start_failed">Не удалось начать запись</string>
+    <string name="manual_edit_run_copy">Улучшить и скопировать</string>
+    <string name="manual_edit_title">Улучшение текста</string>
+    <string name="manual_edit_selected_action">Улучшить выделенный текст</string>
+    <string name="manual_edit_fix">Исправить ошибки</string>
+    <string name="manual_edit_spelling">Орфография и пунктуация</string>
+    <string name="manual_edit_dictation_style">Текущий стиль диктовки</string>
+    <string name="manual_edit_result">Результат</string>
+    <string name="manual_edit_processing">Обрабатываю…</string>
+    <string name="manual_edit_send_official">Для правки выбранный текст будет отправлен в сервис «Говоруна».</string>
+    <string name="manual_edit_send_own">Для правки выбранный текст будет отправлен на ваш сервер.</string>
+    <string name="manual_edit_copy_return">Скопировать</string>
+    <string name="manual_edit_copy">Скопировать результат</string>
+    <string name="manual_edit_replace">Заменить выделенное</string>
+    <string name="manual_edit_other_style">Другой стиль</string>
+    <string name="manual_edit_close">Закрыть</string>
+    <string name="manual_edit_undo">Отменить правку</string>
+    <string name="manual_edit_redo">Повторить правку</string>
+    <string name="manual_edit_unavailable">Подключите правку текста в настройках «Говоруна».</string>
+    <string name="manual_edit_settings">Стиль и оформление</string>
+    <string name="manual_edit_too_long">Для правки выберите фрагмент до %1$d символов.</string>
+    <string name="manual_edit_short_result">Текст уже подходит для выбранного стиля.</string>
+    <string name="manual_edit_failed">Не удалось обработать текст. Можно попробовать ещё раз.</string>
+    <string name="manual_edit_changed">Текст изменился. Результат можно скопировать.</string>
+    <string name="manual_edit_copy_failed">Не удалось скопировать текст.</string>
+</resources>

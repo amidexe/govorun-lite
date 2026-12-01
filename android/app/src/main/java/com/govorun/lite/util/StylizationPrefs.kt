@@ -13,6 +13,27 @@ internal object StylizationPrefs {
     private const val KEY_EMOJI_MODE = "stylization_emoji_mode"
     private const val KEY_CUSTOM_INSTRUCTION = "stylization_custom_instruction"
 
+    private const val FIRST_LOGIN_DEFAULT = "stylization_first_login_auto_default"
+
+    /** Called only after interactive login completes. An explicit off is a saved choice too. */
+    @Synchronized
+    fun beginFirstLogin(context: Context, official: Boolean): Boolean {
+        if (GovorunPreferences.unavailable(context)) return false
+        val prefs = prefs(context)
+        if (prefs.contains(FIRST_LOGIN_DEFAULT)) return false
+        val useDefault = official && automaticChoiceUnset(context)
+        prefs.edit().putBoolean(FIRST_LOGIN_DEFAULT, useDefault).apply()
+        return useDefault
+    }
+
+    fun hasPendingLoginDefault(context: Context): Boolean = prefs(context).let {
+        it.getBoolean(FIRST_LOGIN_DEFAULT, false) && !it.contains(KEY_ENABLED)
+    }
+
+    fun automaticChoiceUnset(context: Context): Boolean = prefs(context).let {
+        !it.contains(KEY_ENABLED) && !it.contains(KEY_CONSENT_VERSION)
+    }
+
     fun isEnabled(context: Context) = prefs(context).getBoolean(KEY_ENABLED, false)
 
     fun setEnabled(context: Context, enabled: Boolean) {

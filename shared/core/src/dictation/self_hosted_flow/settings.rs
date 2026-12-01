@@ -128,6 +128,7 @@ impl Settings {
                     StoredFormat::Windows => WINDOWS_PROMPT,
                 }
                 .into(),
+                reasoning_effort: Default::default(),
                 proxy_enabled: false,
                 proxy_url: String::new(),
             },

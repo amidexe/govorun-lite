@@ -21,7 +21,6 @@
     <!-- Onboarding: welcome -->
     <string name="onb_welcome_title">Привет! Я — Говорун</string>
     <string name="onb_welcome_body">Превращаю речь в текст прямо на устройстве.</string>
-    <string name="onb_welcome_note">Пара коротких шагов — и поехали.</string>
 
     <!-- Onboarding: accessibility service -->
     <string name="onb_accessibility_title">Разрешите Говоруну использовать специальные возможности</string>
@@ -34,7 +33,15 @@
          tap a button, say something, see the transcribed text. Proves the
          app is real before sending them into the more involved accessibility
          setup. Borrowed UX idea from Whisper Flow. -->
-    <string name="onb_try_title">Попробуйте</string>
+    <string name="onb_try_title">Попробуйте Говоруна</string>
+    <string name="onb_surface_title">Выберите способ ввода</string>
+    <string name="onb_surface_keyboard_recommendation">Рекомендуемый способ ввода</string>
+    <string name="onb_surface_keyboard_summary">Диктуйте, правьте и улучшайте текст прямо с клавиатуры.</string>
+    <string name="onb_surface_keyboard_hold_hint">Удерживайте птичку, пока говорите. Отпустите, чтобы вставить текст.</string>
+    <string name="onb_surface_keep_keyboard">Оставить свою клавиатуру</string>
+    <string name="onb_surface_bird_summary">Плавающая птичка для диктовки.\nМеньше возможностей для правки.</string>
+    <string name="onb_surface_bird_android12_note">На Android 12 в некоторых редакторах текст может вставиться дважды.</string>
+    <string name="onb_surface_change_later">Этот выбор можно изменить позже в разделе «Диктовка».</string>
     <string name="onb_try_tap_to_start">Нажмите на птичку и попробуйте набрать текст голосом</string>
     <string name="onb_try_tap_to_grant">Нажмите на птичку и попробуйте набрать текст голосом</string>
     <!-- Sub-hint shown only at the moment the system mic-permission dialog is
@@ -71,7 +78,7 @@
     <string name="main_just_finished">Всё готово!</string>
     <string name="main_just_finished_sub">Откройте любое поле для ввода текста — птичка появится рядом с клавиатурой. Нажмите на неё — и говорите.</string>
     <string name="main_hint">Откройте любое поле для ввода текста — птичка появится рядом с клавиатурой. Нажмите на неё — и говорите.</string>
-    <string name="main_engine_credit">Движок — GigaAM v3 от Сбера, лицензия MIT.</string>
+    <string name="main_engine_credit">Движок — GigaAM v4 от Сбера, лицензия MIT.</string>
     <string name="main_card_mic_title">Включите микрофон</string>
     <string name="main_card_mic_body">Без микрофона Говорун не услышит, что вы говорите. Выберите Разрешения → Микрофон → Разрешить во время использования приложения.</string>
     <string name="main_card_mic_button">Перейти в настройки</string>
@@ -102,12 +109,6 @@
     <string name="main_stats_words_label">слов распознано</string>
     <string name="main_stats_minutes_label">минут диктовки</string>
     <string name="main_stats_empty">Ещё ничего не наговорили — попробуйте открыть любое поле ввода и нажать на Говоруна.</string>
-    <!-- "Tell friends" card on main screen -->
-    <string name="main_share_card_title">Расскажите о приложении</string>
-    <string name="main_share_card_body">Порекомендуйте друзьям и коллегам</string>
-    <string name="main_share_chooser">Порекомендовать Говорун</string>
-    <string name="main_share_app_text">Говорун: голос в текст. Голосовой ввод на русском без интернета.\nhttps://apps.rustore.ru/app/com.govorun.lite</string>
-
     <!-- Benchmark card on main screen -->
     <string name="main_benchmark_card_title">Тест скорости</string>
     <string name="main_benchmark_card_body">Насколько быстро работает на вашем устройстве</string>
@@ -161,6 +162,8 @@
 
     <!-- Optional online stylization -->
     <string name="stylization_title">Улучшение текста</string>
+    <string name="stylization_dictation_app_filter_title">Фильтр приложений для диктовки</string>
+    <string name="stylization_dictation_app_filter_screen_title">Фильтр диктовки</string>
     <string name="stylization_beta_label">Бета-версия · сервис тестируется</string>
     <string name="stylization_beta_notice">Улучшение текста — бета-версия. Сервис тестируется, возможны ошибки. По итогам тестирования мы решим, продолжать ли его работу и на каких условиях.</string>
     <string name="stylization_intro">Подключите доступ, выберите стиль и включите стилизацию.</string>
@@ -168,7 +171,6 @@
     <string name="stylization_enable_body">Договорите мысль и снова нажмите птичку. Короткие фразы вставятся сразу; запись до 5 минут обработается целиком.</string>
     <string name="stylization_short_phrase_notice">Короткие фразы вставляются сразу. Со стилями запись длится до 5 минут и обрабатывается целиком.</string>
     <string name="stylization_recording_limit_warning">Осталась 1 минута. Запись завершится и обработается целиком.</string>
-    <string name="stylization_recording_limit_reached">Запись завершена по лимиту 5 минут</string>
     <string name="recording_mode_after_pause_disables_styles">Стили выключены: режим после паузы работает локально</string>
     <string name="stylization_unavailable">Стили текста пока недоступны в этой версии.</string>
     <string name="stylization_unavailable_title">Стили текста пока недоступны</string>
@@ -201,6 +203,7 @@
     <string name="stylization_custom_rule_cancel">Отмена</string>
     <string name="stylization_picker_close">Закрыть</string>
     <string name="bubble_a11y_idle">Говорун. Нажмите для записи или удерживайте для быстрого ввода</string>
+    <string name="bubble_a11y_live_recording">Идёт запись</string>
     <string name="bubble_a11y_recording">Говорун записывает. Нажмите ещё раз, чтобы завершить</string>
     <string name="bubble_a11y_hold_recording">Говорун записывает. Отпустите, чтобы вставить текст</string>
     <string name="bubble_a11y_confirm_recording">Говорун записывает. Нажмите птичку снова для отправки или выберите отмену</string>
@@ -209,6 +212,7 @@
     <string name="bubble_a11y_action_start_recording">Начать запись</string>
     <string name="bubble_a11y_action_stop_recording">Завершить запись</string>
     <string name="bubble_a11y_action_finish_and_insert">Завершить запись и вставить текст</string>
+    <string name="bubble_a11y_action_improve_recording">Улучшить и вставить текст</string>
     <string name="bubble_a11y_action_cancel_recording">Отменить запись</string>
     <string name="bubble_a11y_action_quick_input">Начать быстрый ввод</string>
     <string name="stylization_fallback_processing_unavailable">Улучшение текста пока недоступно — вставили обычный текст</string>
@@ -240,28 +244,20 @@
 
     <!-- About screen -->
     <string name="about_title">О программе</string>
+    <string name="about_version_title">Версия</string>
     <string name="about_app_name">Говорун</string>
     <string name="about_tagline">Голосовой ввод без интернета</string>
     <string name="about_version_fmt">Версия %1$s</string>
 
-    <!-- About: how it works (info rows) -->
-    <string name="about_row_engine_title">Движок GigaAM v3</string>
-    <string name="about_row_engine_body">Офлайн-модель от Сбера, лицензия MIT</string>
-    <string name="about_row_offline_title">Работает без интернета</string>
-    <string name="about_row_offline_body">Звук остаётся на телефоне; для стилей нужен интернет</string>
-    <string name="about_row_source_title">Исходный код</string>
-    <string name="about_row_source_body">Код версии 2.0 будет размещён позднее после проверки</string>
-    <string name="about_row_updates_title">Обновления</string>
-    <string name="about_row_updates_body">Новые версии выходят в RuStore и на GitHub. Если вы вошли в аккаунт, Говорун сам сообщит о новой версии</string>
-
     <!-- About: GitHub action row -->
-    <string name="about_action_github_title">Исходный код версии 1 на GitHub</string>
+    <string name="about_action_github_title">Исходный код на GitHub</string>
     <string name="about_action_github_sub">github.com/amidexe/govorun-lite</string>
+    <string name="desktop_versions_url" translatable="false">https://govorun.club/#downloads</string>
     <string name="about_github_url">https://github.com/amidexe/govorun-lite</string>
 
     <!-- About: licenses action row -->
     <string name="about_action_licenses_title">Лицензии</string>
-    <string name="about_action_licenses_sub">Тексты лицензий сторонних компонентов</string>
+    <string name="about_action_licenses_sub">Авторы и источники компонентов</string>
 
     <!-- About: privacy policy action row -->
     <string name="about_action_privacy_title">Данные и условия</string>
@@ -274,14 +270,14 @@
 
     <!-- About: author -->
     <string name="about_author_title">Автор</string>
-    <string name="about_author_body">Дмитрий Киселев. Если Говорун пригодился — оставьте отзыв в RuStore, это лучший способ сказать спасибо.</string>
+    <string name="about_author_body">Дмитрий Киселев.</string>
 
     <!-- About: thanks -->
     <string name="about_thanks_title">Благодарности</string>
-    <string name="about_thanks_body">Спасибо моему сыну Максиму — за идею и за помощь с тестированием.</string>
+    <string name="about_thanks_body">Спасибо моему сыну Максиму за идею и помощь в тестировании.</string>
 
     <!-- About: compatibility + recognition-limits notes shown as plain muted text -->
-    <string name="about_devices_body">Приложение проверено на устройствах Google Pixel (6 и новее) на чистом Android 13 и новее. Поддержка Android 12 экспериментальная: в отдельных WebView и нестандартных редакторах вставка текста может не работать. На смартфонах Xiaomi, Huawei и других производителей с агрессивной экономией батареи может потребоваться вручную добавить Говорун в «Автозапуск» и снять ограничения для Говоруна в специальных возможностях.</string>
+    <string name="about_devices_body">Приложение проверено на устройствах Google Pixel (6 и новее) на чистом Android 13 и новее. На Android 12 в отдельных WebView и нестандартных редакторах вставка текста может не работать. На смартфонах Xiaomi, Huawei и других производителей с агрессивной экономией батареи может потребоваться вручную добавить Говорун в «Автозапуск» и снять ограничения для Говоруна в специальных возможностях.</string>
     <string name="about_disclaimer_body">Распознавание речи выполняется нейросетевой моделью и может содержать ошибки и неточности. Автор и приложение не несут ответственности за неверную интерпретацию распознанного текста и его последующее использование. Перед отправкой важных сообщений всегда перечитывайте результат.</string>
 
     <!-- About: footer -->
@@ -291,10 +287,10 @@
     <string name="main_pro_review_url">https://apps.rustore.ru/app/com.govorun.lite</string>
 
     <!-- Dictionary screen -->
-    <string name="dict_title">Словарь и автозамены</string>
+    <string name="dict_title">Словарь диктовки</string>
     <string name="dict_help_action">Справка</string>
     <string name="dict_help_dialog_title">Как заполнять</string>
-    <string name="dict_help_dialog_body">Каждое правило с новой строки в формате «ключ=значение». Регистр не важен.\n\nСтрока без знака «=» — слово будет вырезано из распознанного текста.\nСтрока, начинающаяся с «#» — комментарий, не учитывается.\n\nПеренос строки: «новая строка=\\n». Пустая строка: «новый абзац=\\n\\n». Табуляция: «отступ=\\t». Справа от «=» пишите обратную косую черту и букву n или t, без кавычек. Для этих замен значение целиком состоит из обозначений \\n и \\t; внутри обычного текста они не преобразуются.\n\nПравила применяются по порядку — длинные и более конкретные пишите выше. Если буква «ё» вам не нужна, правило «ё=е» заменит её во всех словах.\n\nГоворун может слышать одно и то же слово по-разному (например, «джимэйл», «джимейл», «гмайл») — добавляйте все варианты звучания.\n\nСовет: можно попросить ChatGPT, Gemini, Claude или YandexGPT составить словарь под вашу профессию или хобби в формате «ключ=значение». Скопируйте результат и вставьте сюда долгим тапом по полю редактора.</string>
+    <string name="dict_help_dialog_body">В поле «Название или исходное = замена» введите нужное написание или правило и нажмите «Добавить». Запись сразу сохранится.\n\nВ редакторе «Все правила» пишите по одному правилу на строку. Слово без знака «=» в этом редакторе удаляется из диктовки.\nСтрока, начинающаяся с «#» — комментарий, не учитывается.\n\nПеренос строки: «новая строка=\\n». Пустая строка: «новый абзац=\\n\\n». Табуляция: «отступ=\\t». Справа от «=» пишите обратную косую черту и букву n или t, без кавычек. Для этих замен значение целиком состоит из обозначений \\n и \\t; внутри обычного текста они не преобразуются.\n\nПравила применяются по порядку — длинные и более конкретные пишите выше. Если буква «ё» вам не нужна, правило «ё=е» заменит её во всех словах.\n\nПри добавлении одного названия создаётся правило с одинаковым написанием по обе стороны знака «=». При явной замене регистр исходного текста не важен. Правая часть задаёт нужное написание. Если включить «Узнавать названия на латинице по звучанию», Говорун попробует восстановить это написание в русской диктовке.\n\nСовет: можно попросить ChatGPT, Gemini, Claude или YandexGPT составить словарь под вашу профессию или хобби в формате «ключ=значение». Скопируйте результат и вставьте сюда долгим тапом по полю редактора.</string>
     <string name="dict_help_dialog_close">Понятно</string>
     <string name="dict_editor_hint">ключ=значение</string>
     <!-- Pre-filled when the dictionary is empty. Self-documents the format
@@ -306,31 +302,12 @@
     <string name="dict_inline_hint">Формат: ключ=значение. Слово без «=» — удаляется из речи. Подробнее — иконка справа.</string>
     <string name="dict_toggle_title">Применять словарь</string>
     <string name="dict_toggle_subtitle">К распознанному тексту автоматически</string>
-    <string name="dict_add_voice">Добавить голосом</string>
-    <string name="dict_add_voice_summary">Назовите правильное слово и варианты произношения</string>
-    <string name="dict_voice_title">Добавить голосом</string>
-    <string name="dict_voice_instruction">Произносите варианты с короткими паузами.</string>
-    <string name="dict_voice_correct">Правильное написание</string>
-    <string name="dict_voice_enter_correct">Сначала укажите правильное написание</string>
-    <string name="dict_voice_start">Начать</string>
-    <string name="dict_voice_resume">Продолжить</string>
-    <string name="dict_voice_stop">Остановить</string>
-    <string name="dict_voice_processing">Распознаём…</string>
-    <string name="dict_voice_variants">Варианты: %1$d</string>
-    <string name="dict_voice_remove">Удалить вариант</string>
-    <string name="dict_voice_add">Добавить</string>
-    <string name="dict_voice_cancel">Отмена</string>
-    <string name="dict_voice_permission_denied">Для добавления голосом нужен доступ к микрофону</string>
-    <string name="dict_voice_model_unavailable">Локальная модель распознавания ещё не готова</string>
-    <string name="dict_voice_microphone_busy">Не удалось включить микрофон. Возможно, он занят другим приложением.</string>
-    <string name="dict_voice_not_recognized">Не удалось распознать вариант. Попробуйте произнести его ещё раз.</string>
     <string name="dict_save">Сохранить</string>
     <string name="dict_invalid">Не удалось сохранить словарь. Проверьте правила и попробуйте снова.</string>
     <string name="dict_saved">Словарь сохранён</string>
 
     <!-- Settings: entry-point card to the dictionary screen -->
-    <string name="settings_dict_card_title">Словарь и автозамены</string>
-    <string name="settings_dict_card_body">Замены слов в распознанной речи. Например: имена, термины, аббревиатуры.</string>
+    <string name="settings_dict_card_body">Имена, термины и другие замены после распознавания</string>
 
     <string name="settings_keep_screen_title">Не блокировать экран</string>
     <string name="settings_keep_screen_body_off">Экран блокируется как обычно</string>
@@ -359,7 +336,7 @@
     <string name="tile_label">Всегда на экране</string>
     <string name="tile_subtitle_always">Постоянный показ</string>
     <string name="tile_subtitle_default">Обычный режим</string>
-    <string name="tile_subtitle_service_off">Включите в специальных возможностях</string>
+    <string name="tile_subtitle_service_off">Разрешите птичку в Android</string>
 
     <!-- App filter screen -->
     <string name="title_app_filter">Где показывать птичку</string>
@@ -401,7 +378,7 @@
     <string name="benchmark_share">Поделиться</string>
     <string name="benchmark_save_image">Сохранить изображение</string>
     <string name="benchmark_repeat">Повторить тест</string>
-    <string name="benchmark_share_card_brand">Говорун</string>
+    <string name="benchmark_share_card_brand">Говорун %1$s</string>
     <string name="benchmark_share_card_subtitle">Тест скорости распознавания</string>
     <string name="benchmark_result_default">Результат теста</string>
     <string name="benchmark_long_metric_title">71 сек аудио</string>
@@ -429,4 +406,6 @@
     <string name="echo_product_description">Умные голосовые заметки.\nРасшифровка и краткое содержание.</string>
     <string name="echo_product_url" translatable="false">https://govorun.club/echo</string>
     <string name="echo_product_link_error">Не удалось открыть страницу. Проверьте, установлен ли браузер.</string>
+    <string name="onb_finish_try_improvement">Попробовать</string>
+    <string name="onb_improvement_optional_note">Для улучшения текста в сервисе Говоруна нужны интернет и аккаунт. Диктовать можно и без них.</string>
 </resources>

@@ -4,7 +4,7 @@ import android.os.SystemClock
 import com.govorun.lite.stylization.DiagnosticAttempt
 import com.govorun.lite.stats.StatsStore
 
-/** Adjacent monotonic boundaries, ending when the editor confirms insertion. */
+/** Adjacent monotonic boundaries, ending when the editor returns the insertion result. */
 internal class DictationTiming(private val now: () -> Long = SystemClock::elapsedRealtimeNanos) {
     private var released = 0L
     private var recognitionStarted = 0L
@@ -44,7 +44,7 @@ internal class DictationTiming(private val now: () -> Long = SystemClock::elapse
     }
     @Synchronized fun result(characters: Int = 0) { outputCharacters = characters; result = now() }
 
-    @Synchronized fun inserted() {
+    @Synchronized fun insertionFinished() {
         if (released == 0L || processing == 0L || result == 0L || fields != null) return
         val end = now()
         val boundaries = listOf(released, recognitionStarted, recognized, processing, result, end)
@@ -54,8 +54,15 @@ internal class DictationTiming(private val now: () -> Long = SystemClock::elapse
         fields = "full_ms=${boundaries.last()} " + names.zip(boundaries.zipWithNext { a, b -> b - a })
             .joinToString(" ") { (name, ms) -> "$name=$ms" } +
             " audio_ms=$audioMillis offline_chars=$offlineCharacters" + (offlineWords?.let { " offline_words=$it" } ?: "") +
-            " output_chars=$outputCharacters" +
-            " model_load_ms=$modelMillis model_cached=${if (modelCached) 1 else 0}"
+            " output_chars=$outputCharacters" + modelFields()
         DiagnosticAttempt.current?.recordDeliveryTiming(checkNotNull(fields))
     }
+
+    @Synchronized fun recordStreaming(recognitionMillis: Long, insertionMillis: Long) {
+        DiagnosticAttempt.current?.recordDeliveryTiming(
+            "streaming=1 recognition_ms=$recognitionMillis insertion_ms=$insertionMillis audio_ms=$audioMillis" + modelFields(),
+        )
+    }
+
+    private fun modelFields() = " model_load_ms=$modelMillis model_cached=${if (modelCached) 1 else 0}"
 }

@@ -28,8 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.govorun.lite.diagnostics.AppLifecycleDiagnostics
 import com.govorun.lite.R
 import com.govorun.lite.ui.design.GovorunTheme
+import com.govorun.lite.ui.settings.VolumeKeyRecoveryRow
+import com.govorun.lite.util.AccessibilityHelper
 import com.product.ui.ProductDivider
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
@@ -40,14 +44,19 @@ import com.product.ui.productScreenPadding
 
 class AuthorizedAppsActivity : ComponentActivity() {
     private var apps by mutableStateOf<List<ApprovedApp>>(emptyList())
+    private var serviceEnabled by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             GovorunTheme {
+                val serviceConnected by AppLifecycleDiagnostics.serviceConnected.collectAsStateWithLifecycle()
                 AuthorizedAppsScreen(
                     apps = apps,
+                    serviceEnabled = serviceEnabled,
+                    serviceConnected = serviceConnected,
+                    onOpenAccessibility = { AccessibilityHelper.openAccessibilitySettings(this) },
                     onBack = ::finish,
                     onRevoke = ::revoke,
                     onVolumeKey = ::setVolumeKey,
@@ -63,6 +72,7 @@ class AuthorizedAppsActivity : ComponentActivity() {
     }
 
     private fun refresh() {
+        serviceEnabled = AccessibilityHelper.isLiteServiceEnabled(this)
         val resolver = CallerIdentityResolver(this)
         val store = RecognitionAuthorizationStore(this)
         apps = store.approvedPackages().map { packageName ->
@@ -112,6 +122,9 @@ private data class ApprovedApp(
 @Composable
 private fun AuthorizedAppsScreen(
     apps: List<ApprovedApp>,
+    serviceEnabled: Boolean,
+    serviceConnected: Boolean,
+    onOpenAccessibility: () -> Unit,
     onBack: () -> Unit,
     onRevoke: (String) -> Unit,
     onVolumeKey: (String, Boolean) -> Unit,
@@ -151,12 +164,15 @@ private fun AuthorizedAppsScreen(
                             if (index > 0) ProductDivider()
                             ApprovedAppRow(app) { onRevoke(app.packageName) }
                             if (app.echo) {
+                                val keyUnavailable = app.volumeKey && !(serviceEnabled && serviceConnected)
                                 SettingsSwitchRow(
                                     title = "Запись кнопкой «−» на заблокированном экране",
-                                    summary = "Держите «−», пока экран заблокирован, — Эхо записывает заметку; отпустили — сохранило",
+                                    summary = if (keyUnavailable) "Удержание сейчас недоступно"
+                                        else "Удерживайте «−», чтобы записать заметку в Эхо. Отпустите, чтобы сохранить.",
                                     checked = app.volumeKey,
                                     onCheckedChange = { onVolumeKey(app.packageName, it) },
                                 )
+                                if (keyUnavailable) VolumeKeyRecoveryRow(serviceEnabled, onOpenAccessibility)
                                 SettingsSwitchRow(
                                     title = "Умные функции сами",
                                     summary = "Итоги новых заметок через аккаунт Говоруна. Включается после первого нажатия «Итоги» или «Улучшить» в Эхе",

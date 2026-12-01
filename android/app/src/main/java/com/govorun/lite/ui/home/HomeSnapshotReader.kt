@@ -7,10 +7,10 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.govorun.lite.R
 import com.govorun.lite.account.GovorunAccountRepository
+import com.govorun.lite.account.dailyStyleUsagePercent
 import com.govorun.lite.account.officialStyleSelected
 import com.govorun.lite.account.stylePauseMessage
 import com.govorun.lite.account.connectionMessage
-import com.govorun.lite.model.stylization.PunctuationMode
 import com.govorun.lite.model.stylization.TextStyle
 import com.govorun.lite.stats.StatsStore
 import com.govorun.lite.stylization.CustomStylePresets
@@ -22,9 +22,15 @@ import com.govorun.lite.stylization.StylizationTerms
 import com.govorun.lite.stylization.StyleProcessingFeedback
 import com.govorun.lite.stylization.styleProcessingPresentation
 import com.govorun.lite.diagnostics.AppLifecycleDiagnostics
+import com.govorun.lite.ui.ProductNotice
+import com.govorun.lite.ui.onboarding.onboardingTrialAvailable
 import com.govorun.lite.util.AccessibilityHelper
+import com.govorun.lite.util.DictationSurface
+import com.govorun.lite.util.DictationSurfaceSettings
+import com.govorun.lite.util.DictationSurfaceSettings.KeyboardSelection
 import com.govorun.lite.util.HomePreferences
 import com.govorun.lite.util.Prefs
+import com.govorun.lite.util.VolumeKeyPrefs
 import com.govorun.lite.util.XiaomiShell
 import java.time.LocalDate
 
@@ -50,20 +56,31 @@ class HomeSnapshotReader(context: Context) {
         val shortcutEnabled = AccessibilityHelper.isLiteShortcutEnabled(appContext)
         val batteryReady = (appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager)
             ?.isIgnoringBatteryOptimizations(appContext.packageName) == true
-        val ready = microphoneReady && accessibilityReady && !shortcutEnabled
+        val keyboard = DictationSurfaceSettings.keyboardSelection(appContext)
+        val surface = DictationSurfaceSettings.current(appContext, keyboard)
+        val needsChoice = DictationSurfaceSettings.needsChoice(appContext, surface, accessibilityEnabled)
+        val keyboardMode = surface == DictationSurface.KEYBOARD
+        val keyboardReady = keyboard == KeyboardSelection.GOVORUN
+        val birdKeyboardReady = keyboard == KeyboardSelection.OTHER
+        val birdReady = !keyboardMode && !needsChoice && birdKeyboardReady && accessibilityReady && !shortcutEnabled
+        val ready = microphoneReady && (keyboardReady || birdReady)
 
         val issues = buildList {
             if (!microphoneReady) add(SetupIssue.MICROPHONE)
-            if (!accessibilityEnabled) {
-                add(SetupIssue.ACCESSIBILITY)
-            } else if (!accessibilityReady) {
-                add(SetupIssue.ACCESSIBILITY_RESTART)
-                if (XiaomiShell.detected) add(SetupIssue.AUTOSTART)
+            if (needsChoice) add(SetupIssue.CHOOSE_SURFACE)
+            if (keyboardMode && !keyboardReady) {
+                add(if (DictationSurfaceSettings.keyboardEnabled(appContext)) SetupIssue.KEYBOARD else SetupIssue.ENABLE_KEYBOARD)
             }
-            if (accessibilityReady && shortcutEnabled) {
-                add(SetupIssue.ACCESSIBILITY_SHORTCUT)
+            if (!keyboardMode && !needsChoice) {
+                if (!birdKeyboardReady) add(SetupIssue.OTHER_KEYBOARD)
+                if (!accessibilityEnabled) add(SetupIssue.ACCESSIBILITY)
+                if (accessibilityEnabled && !accessibilityReady) {
+                    add(SetupIssue.ACCESSIBILITY_RESTART)
+                    if (XiaomiShell.detected) add(SetupIssue.AUTOSTART)
+                }
+                if (accessibilityReady && shortcutEnabled) add(SetupIssue.ACCESSIBILITY_SHORTCUT)
+                if (!batteryReady) add(SetupIssue.BATTERY)
             }
-            if (!batteryReady) add(SetupIssue.BATTERY)
         }
         val headline = when {
             justFinished && ready -> "Всё готово"
@@ -71,6 +88,7 @@ class HomeSnapshotReader(context: Context) {
             else -> "Завершите настройку"
         }
         val supporting = when {
+            justFinished && keyboardReady && ready -> "Птичка уже на клавиатуре"
             justFinished && ready -> "Говорун уже ждёт рядом с клавиатурой"
             ready -> "Текст появляется там, где стоит курсор"
             else -> "Исправьте пункты ниже — займёт меньше минуты"
@@ -83,15 +101,32 @@ class HomeSnapshotReader(context: Context) {
         )
         val selfHosted = StylizationServerPreferences.mode(appContext) ==
             StylizationServerMode.SELF_HOSTED
-        val selfHostedSettings = StylizationServerPreferences.settings(appContext)
-        val selfHostedEnabled = selfHosted && selfHostedSettings.isComplete &&
-            StylizationServerPreferences.stylizationEnabled(appContext)
-        val styleSelected = if (selfHosted) selfHostedEnabled else officialStyleSelected(
+        val networkRefusal = accountState.networkRefusal.takeUnless { accountState.networkAvailable }
+        val feedback = StyleProcessingFeedback.snapshot(accountState.sessionGeneration, selfHosted)
+        val feedbackMessage = if (feedback.phase == StyleProcessingFeedback.Phase.PROCESSING)
+            "Улучшаем текст…" else feedback.failureMessage
+        val ownServer = if (selfHosted) {
+            val settings = StylizationServerPreferences.settings(appContext)
+            val canEnable = settings.isComplete && settings.hasConsent &&
+                StylizationServerPreferences.resolvedPrompt(appContext) != null
+            val enabled = canEnable && StylizationServerPreferences.stylizationEnabled(appContext)
+            StylizationOfferState(
+                selfHosted = true, enabled = enabled, canEnableDirectly = canEnable,
+                hasOwnGeneralPrompt = settings.generalPrompt.isNotBlank(),
+                networkRefusal = networkRefusal, processingMessage = feedbackMessage.takeIf { enabled },
+                processingFailed = feedback.phase == StyleProcessingFeedback.Phase.FAILED,
+                processingRevision = feedback.revision,
+                customStyles = SelfHostedStylePresets.list(appContext),
+                activeCustomStyleId = StylizationServerPreferences.selectedStyle(appContext)
+                    .takeIf { it.startsWith("custom:") }?.removePrefix("custom:"),
+            )
+        } else null
+        val styleSelected = officialStyleSelected(
             Prefs.isStylizationEnabled(appContext), accountState,
         )
         val selectedStyleOptions = StylizationStylePreferences.optionsForSelected(appContext)
         val access = homeAccessPresentation(accountState)
-        val connectionProblem = accountState.connectionMessage.takeIf { accountState.signedIn && !selfHosted }
+        val connectionProblem = accountState.connectionMessage.takeIf { accountState.signedIn }
         val accessVisible = selfHosted || accountState.available || access.active || styleSelected
         val termsRequired = requiresOnlineTermsAction(
             selfHosted = selfHosted,
@@ -102,111 +137,86 @@ class HomeSnapshotReader(context: Context) {
         val pauseMessage = if (!selfHosted && styleSelected && !termsRequired)
             accountState.stylePauseMessage else null
         val processing = accountState.styleProcessingPresentation()
-        val feedback = StyleProcessingFeedback.snapshot(accountState.sessionGeneration, selfHosted)
-        val feedbackMessage = if (feedback.phase == StyleProcessingFeedback.Phase.PROCESSING)
-            "Улучшаем текст…" else feedback.failureMessage
-        val offerStatus = when {
-            !selfHosted && accountState.secureStorageProblem != null ->
-                "Не удалось прочитать сохранённый вход"
-            selfHosted && StylizationServerPreferences.isVerified(appContext) -> "Сервер работает"
-            selfHosted && !selfHostedSettings.isComplete -> "Настройте свой сервер"
-            selfHostedEnabled -> "Свой сервер · стилизация включена"
-            selfHosted -> "Свой сервер настроен · стилизация отключена"
-            connectionProblem != null -> connectionProblem
-            termsRequired -> "Примите обновлённые условия"
-            pauseMessage != null -> pauseMessage
-            styleSelected -> processing.message ?: "Стили включены"
-            access.active -> "Улучшение текста подключено"
-            Prefs.getStylizationConsentVersion(appContext) in
-                1 until StylizationTerms.CURRENT_VERSION ->
-                "Примите обновлённые условия"
-            accountState.available && !accountState.signedIn -> "Войдите, чтобы улучшать текст"
-            accountState.hasOfficialAccess -> "Улучшение текста подключено"
-            accountState.hasEntitlement -> "Примите условия интернет-обработки"
-            accountState.signedIn -> "Для стилей нужен активный доступ"
-            else -> "Проверяем доступность…"
-        }
+        val lastDictation = com.govorun.lite.service.LastDictation.peek(appContext)
+        val statistics = statisticsState(accountState.signedIn)
+        val improvementPending = !selfHosted && HomePreferences.improvementIntroductionPending(appContext)
         return HomeUiState(
-            newProducts = com.govorun.lite.ui.ProductNotice.unseen(appContext),
+            newProducts = ProductNotice.unseen(appContext),
             ready = ready,
+            keyboardReady = keyboardReady,
+            volumeKeyUnavailable = keyboardMode && VolumeKeyPrefs.isEnabled(appContext) &&
+                !(accessibilityEnabled && AppLifecycleDiagnostics.serviceConnected.value),
+            showKeyboardIntro = HomePreferences.keyboardIntroVisible(appContext),
+            improvementIntroductionPending = improvementPending,
+            improvementTrialAvailable = improvementPending && onboardingTrialAvailable(appContext, accountState, upgrading = true),
+            dictationSurface = surface,
             headline = headline,
             supportingText = supporting,
             issues = issues,
-            statistics = statisticsState(accountState.signedIn),
-            lastDictation = com.govorun.lite.service.LastDictation.peek(appContext),
-            lastDictationOriginal = com.govorun.lite.service.LastDictation.peekOriginal(appContext),
+            statistics = statistics,
+            echoNoticeAvailable = ready && !improvementPending && ProductNotice.echoAvailable(appContext, statistics.input),
+            desktopNoticeAvailable = ProductNotice.desktopAvailable(appContext, statistics.input),
+            lastDictation = lastDictation?.text,
+            lastDictationOriginal = lastDictation?.original,
             dictionary = DictionarySummaryState(
                 enabled = Prefs.isDictionaryEnabled(appContext),
                 visible = HomePreferences.showDictionaryOnHome(appContext),
             ),
+            ownServer = ownServer,
             stylization = StylizationOfferState(
-                networkRefusal = accountState.networkRefusal.takeUnless { accountState.networkAvailable },
+                networkRefusal = networkRefusal,
                 signedIn = accountState.signedIn,
                 visible = shouldShowOnlineAccessOnHome(ready, accessVisible),
                 starterAvailable = accountState.starterGrant.eligible,
-                status = offerStatus,
                 pauseMessage = pauseMessage,
-                accessLabel = when {
-                    selfHosted -> offerStatus
-                    termsRequired -> "Чтобы улучшение текста снова работало"
-                    else -> access.label
-                },
-                actionEnabled = if (selfHosted) selfHostedSettings.isComplete
-                    else connectionProblem != null || termsRequired || accountState.available || styleSelected,
+                accessLabel = if (termsRequired) "Чтобы улучшение текста снова работало" else access.label,
+                actionEnabled = (selfHosted && !accountState.signedIn) || connectionProblem != null ||
+                    termsRequired || accountState.available || styleSelected,
                 retryConnection = connectionProblem != null,
-                accessActive = selfHosted || access.active,
+                accessActive = access.active || (selfHosted && accountState.hasEntitlement),
                 // A day's limit pauses the improvement, not the person's choice: the chosen style stays chosen.
                 enabled = styleSelected && !termsRequired,
-                processingReady = selfHostedEnabled || processing.ready && connectionProblem == null,
-                processingMessage = if (styleSelected && !termsRequired && pauseMessage == null)
-                    feedbackMessage ?: processing.message.takeIf { !selfHosted } else null,
-                processingFailed = feedback.phase == StyleProcessingFeedback.Phase.FAILED,
+                processingReady = !selfHosted && processing.ready && connectionProblem == null,
+                processingMessage = if (!selfHosted && styleSelected && !termsRequired && pauseMessage == null)
+                    feedbackMessage ?: processing.message else null,
+                processingFailed = !selfHosted && feedback.phase == StyleProcessingFeedback.Phase.FAILED,
                 processingRevision = feedback.revision,
                 termsRequired = termsRequired,
-                canEnableDirectly = if (selfHosted) selfHostedSettings.isComplete && selfHostedSettings.hasConsent
-                    else connectionProblem == null && accountState.hasOfficialAccess && hasStylizationConsent && pauseMessage == null &&
-                        com.govorun.lite.util.RecordingModePrefs.read(appContext) ==
-                            com.govorun.lite.util.RecordingModePrefs.REPEAT_TAP,
-                selfHosted = selfHosted,
-                selfHostedStyleTitle = selfHostedStyleTitle(appContext),
+                canEnableDirectly = !selfHosted && connectionProblem == null && accountState.hasOfficialAccess &&
+                    hasStylizationConsent && pauseMessage == null &&
+                    com.govorun.lite.util.RecordingModePrefs.read(appContext) ==
+                        com.govorun.lite.util.RecordingModePrefs.REPEAT_TAP,
                 customStyles = CustomStylePresets.list(appContext),
                 canCreateCustomStyle = CustomStylePresets.canCreate(appContext),
                 activeCustomStyleId = CustomStylePresets.activeId(appContext),
                 selectedStyle = TextStyle.fromApiId(Prefs.getStylizationStyle(appContext)),
                 actionTitle = if (termsRequired) "Принять" else access.actionTitle,
-                actionHint = if (termsRequired) "Одно действие" else access.actionHint,
                 emojiEnabled = selectedStyleOptions.resolvedEmojiMode.enabled,
-                reducedPunctuationEnabled =
-                    selectedStyleOptions.punctuation == PunctuationMode.LESS,
             ),
             account = AccountSummaryState(
                 available = accountState.available,
                 signedIn = accountState.signedIn,
                 displayName = accountState.displayName,
                 hasOfficialAccess = accountState.hasEntitlement,
+                dailyStyleUsagePercent = accountState.dailyStyleUsagePercent(),
                 syncing = accountState.syncing,
                 syncDecisionPending = accountState.signedIn && accountState.dataSyncMode ==
                     com.govorun.lite.account.AccountDataSyncMode.PENDING,
             ),
-            showStarterGuidance = false,
         )
     }
 
-    private fun selfHostedActiveId(context: Context): String? =
-        StylizationServerPreferences.selectedStyle(context)
-            .takeIf { it.startsWith("custom:") }
-            ?.removePrefix("custom:")
-
-    private fun selfHostedStyleTitle(context: Context): String {
-        val id = selfHostedActiveId(context) ?: return "Общий"
-        return SelfHostedStylePresets.list(context).firstOrNull { it.id == id }?.name ?: "Общий"
-    }
-
     private fun statisticsState(signedIn: Boolean): StatisticsState {
+        val input = try {
+            com.govorun.lite.stats.InputStatisticsStore.get(appContext).history()
+        } catch (_: android.database.SQLException) {
+            com.govorun.lite.stats.InputHistory()
+        }
         val cloud = if (signedIn) GovorunAccountRepository.cloudDays() else emptyList()
 		val cloudTotal = if (signedIn) GovorunAccountRepository.cloudTotal() else null
         if (cloud.isEmpty() && cloudTotal == null) {
             return StatisticsState(
+                input = input,
                 wordsToday = StatsStore.getWordsToday(appContext),
                 wordsTotal = StatsStore.getWords(appContext),
                 voiceSeconds = StatsStore.getSeconds(appContext),
@@ -218,6 +228,9 @@ class HomeSnapshotReader(context: Context) {
         val today = LocalDate.now()
         val dates = (13 downTo 0).map { today.minusDays(it.toLong()).toString() }
         return StatisticsState(
+            input = input,
+            hasAccountVoice = true,
+            deviceWordHistory = StatsStore.getWordHistory(appContext, days = 7),
             wordsToday = byDate[today.toString()]?.words ?: 0,
 			wordsTotal = cloudTotal?.words ?: StatsStore.getWords(appContext),
 			voiceSeconds = cloudTotal?.speechSeconds ?: StatsStore.getSeconds(appContext),

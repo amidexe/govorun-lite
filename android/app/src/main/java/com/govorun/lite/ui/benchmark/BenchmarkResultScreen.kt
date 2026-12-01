@@ -3,22 +3,12 @@ package com.govorun.lite.ui.benchmark
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,13 +25,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowClockwise
 import com.adamglin.phosphoricons.regular.DownloadSimple
 import com.adamglin.phosphoricons.regular.ShareNetwork
 import com.govorun.lite.R
+import com.product.ui.ProductDivider
+import com.product.ui.SettingsLinkRow
+import com.product.ui.SettingsSection
+import com.product.ui.productSettingsPadding
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
 import kotlinx.coroutines.CancellationException
@@ -86,9 +79,9 @@ internal fun BenchmarkResultScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(ProductTokens.Spacing.Section),
+                .padding(productSettingsPadding()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Xxl),
+            verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap),
         ) {
             BenchmarkResultCard(
                 state = state,
@@ -125,32 +118,15 @@ private fun ResultActions(
     onSave: () -> Unit,
     onRun: () -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(horizontalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg)) {
-            Button(
-                onClick = onShare,
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = ProductTokens.Size.TouchTarget),
-            ) {
-                Icon(PhosphorIcons.Regular.ShareNetwork, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(ProductTokens.Spacing.Lg))
-                Text(stringResource(R.string.benchmark_share))
-            }
-            OutlinedButton(
-                onClick = onSave,
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = ProductTokens.Size.TouchTarget),
-            ) {
-                Icon(PhosphorIcons.Regular.DownloadSimple, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(ProductTokens.Spacing.Lg))
-                Text(stringResource(R.string.benchmark_save_short))
-            }
-        }
-        TextButton(onClick = onRun, enabled = enabled) {
-            Icon(PhosphorIcons.Regular.ArrowClockwise, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(ProductTokens.Spacing.Lg))
-            Text(stringResource(R.string.benchmark_repeat))
-        }
+    SettingsSection {
+        SettingsLinkRow(PhosphorIcons.Regular.ShareNetwork, stringResource(R.string.benchmark_share),
+            enabled = enabled, onClick = onShare)
+        ProductDivider()
+        SettingsLinkRow(PhosphorIcons.Regular.DownloadSimple, stringResource(R.string.benchmark_save_short),
+            enabled = enabled, onClick = onSave)
+        ProductDivider()
+        SettingsLinkRow(PhosphorIcons.Regular.ArrowClockwise, stringResource(R.string.benchmark_repeat),
+            enabled = enabled, onClick = onRun)
     }
 }
 

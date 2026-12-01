@@ -9,12 +9,12 @@ import com.govorun.lite.model.stylization.PunctuationMode
 import com.govorun.lite.model.stylization.StylizationClientOutcome
 import com.govorun.lite.model.stylization.StylizationInputMode
 import com.govorun.lite.model.stylization.StylizationResponse
-import com.govorun.lite.model.stylization.TextStyle
+import com.govorun.lite.model.stylization.StylizationRequestStyle
 
 internal interface StylizationClient {
     suspend fun stylize(
         text: String,
-        style: TextStyle,
+        style: StylizationRequestStyle,
         inputMode: StylizationInputMode,
         instruction: String? = null,
         punctuationMode: PunctuationMode = PunctuationMode.NORMAL,
@@ -35,10 +35,10 @@ internal interface StylizationClient {
  * fallback: all online text uses anonymous one-use passes and the official
  * provider disclosure. */
 internal class ConfiguredStylizationClient(
-    @Suppress("UNUSED_PARAMETER") appContext: Context,
+    @Suppress("UNUSED_PARAMETER") appContext: Context, private val explicitEdit: Boolean = false,
 ) : StylizationClient {
     override suspend fun stylize(
-        text: String, style: TextStyle, inputMode: StylizationInputMode, instruction: String?,
+        text: String, style: StylizationRequestStyle, inputMode: StylizationInputMode, instruction: String?,
         punctuationMode: PunctuationMode, emojiEnabled: Boolean, profanityFilterEnabled: Boolean,
         emojiMode: EmojiMode, preparationMillis: Long,
     ): StylizationResponse {
@@ -47,6 +47,7 @@ internal class ConfiguredStylizationClient(
             .put("reducedPunctuation", punctuationMode == PunctuationMode.LESS)
             .put("emojiEnabled", emojiEnabled).put("emojiMode", emojiMode.apiId)
             .put("profanityFilterEnabled", profanityFilterEnabled)
+        if (explicitEdit) payload.put("explicitEdit", true)
         if (instruction != null) payload.put("instruction", instruction)
         kotlinx.coroutines.currentCoroutineContext()[ProductLabel]?.let { payload.put("product", it.value) }
         kotlinx.coroutines.currentCoroutineContext()[TextOperation]?.let {

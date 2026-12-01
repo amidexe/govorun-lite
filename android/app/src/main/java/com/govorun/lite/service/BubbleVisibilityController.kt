@@ -3,6 +3,7 @@ package com.govorun.lite.service
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -11,6 +12,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import com.govorun.lite.util.AppLog
+import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.Prefs
 
 internal class BubbleVisibilityController(
@@ -20,6 +22,7 @@ internal class BubbleVisibilityController(
     private val recordingMode: () -> BubbleOverlayController.RecordingUiMode,
     private val stopRecording: () -> Unit,
     private val editorInfo: () -> EditorInfo?,
+    private val updateBirdModel: (Boolean) -> Unit,
 ) {
     var isImeVisible: Boolean = false
         private set
@@ -33,7 +36,12 @@ internal class BubbleVisibilityController(
     private var foregroundPackage: String? = null
     private val keyguard = service.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     private val showHandler = Handler(Looper.getMainLooper())
-    private val pendingShow = Runnable { overlay()?.setVisibility(View.VISIBLE) }
+    private val keyboardObserver = object : ContentObserver(showHandler) {
+        override fun onChange(selfChange: Boolean) = update()
+    }
+    private val pendingShow = Runnable {
+        if (canShowBird()) overlay()?.setVisibility(View.VISIBLE)
+    }
 
     fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -49,6 +57,15 @@ internal class BubbleVisibilityController(
     }
 
     fun update() {
+        val birdEnabled = canShowBird()
+        updateBirdModel(birdEnabled)
+        if (!birdEnabled) {
+            if (isImeVisible && isRecording()) stopRecording()
+            isImeVisible = false
+            alwaysShow = false
+            applyWithDebounce(View.GONE)
+            return
+        }
         val imeVisible = runCatching {
             service.windows?.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == true
         }.getOrDefault(false)
@@ -64,6 +81,10 @@ internal class BubbleVisibilityController(
         val portableRecording = isRecording() &&
             recordingMode() != BubbleOverlayController.RecordingUiMode.LEGACY
         val shouldShow = normalShouldShow || (portableRecording && !locked && !passwordField)
+        overlay()?.idleStyle = if ((normalShouldShow || alwaysShow) && !locked && !passwordField &&
+            !BirdRecordingStyle.sensitive(service.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT))) {
+            BirdRecordingStyle.start(service, currentEditor)
+        } else null
         val visibilityChanged = shouldShow != isImeVisible
         if (!visibilityChanged && !alwaysShow) return
         if (visibilityChanged && !shouldShow) stopRecording()
@@ -82,14 +103,28 @@ internal class BubbleVisibilityController(
         )
     }
 
-    fun isAlwaysShowEnabled() = alwaysShow
+    fun isAlwaysShowEnabled() = alwaysShow && canShowBird()
+
+    fun canUseVolumeKey(): Boolean {
+        update()
+        return canShowBird() && !keyguard.isKeyguardLocked &&
+            !InputFieldFilter.isPasswordField(editorInfo()) && (isImeVisible || alwaysShow)
+    }
+
+    private fun canShowBird() = DictationSurfaceSettings.canShowFloatingBird(service)
 
     fun toggleAlwaysShow() {
+        if (!canShowBird()) return
         alwaysShow = !alwaysShow
         applyNow()
     }
 
+    fun observeKeyboardSelection() {
+        service.contentResolver.registerContentObserver(DictationSurfaceSettings.keyboardSelectionUri, false, keyboardObserver)
+    }
+
     fun destroy() {
+        service.contentResolver.unregisterContentObserver(keyboardObserver)
         showHandler.removeCallbacks(pendingShow)
     }
 
@@ -127,7 +162,7 @@ internal class BubbleVisibilityController(
         val locked = keyguard.isKeyguardLocked
         val passwordField = InputFieldFilter.isPasswordField(editorInfo())
         val visibility = when {
-            locked || passwordField -> View.GONE
+            !canShowBird() || locked || passwordField -> View.GONE
             alwaysShow -> View.VISIBLE
             isImeVisible -> View.VISIBLE
             else -> View.GONE

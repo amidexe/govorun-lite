@@ -8,8 +8,19 @@ import com.govorun.lite.account.GovorunAccountRepository
  */
 internal class AndroidStatsRecorder private constructor(context: Context) {
     private val app = context.applicationContext
+    private var speechRemainderMs = 0L
     fun addWords(count: Int) = record { StatsStore.addWords(app, count) }
     fun addSeconds(seconds: Long) = record { StatsStore.addSeconds(app, seconds) }
+    @Synchronized
+    fun addSpeechMillis(millis: Long) {
+        speechRemainderMs += millis
+        val seconds = speechRemainderMs / 1000L
+        if (seconds > 0) {
+            addSeconds(seconds)
+            speechRemainderMs %= 1000L
+        }
+    }
+
     fun recordRecognitionPerformance(speechMillis: Long, processingMillis: Long, success: Boolean) =
         record { StatsStore.recordRecognitionPerformance(app, speechMillis, processingMillis, success) }
     private fun record(write: () -> String) {

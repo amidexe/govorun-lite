@@ -5,6 +5,11 @@ use crate::attention_state::Reason;
 use tauri::{AppHandle, image::Image, menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 
+#[cfg(target_os = "macos")]
+mod macos_dock;
+#[cfg(target_os = "macos")]
+pub use macos_dock::prepare as prepare_dock;
+
 const ID: &str = "govorun";
 struct State(Mutex<Option<Option<Reason>>>);
 
@@ -24,7 +29,10 @@ fn menu(app: &AppHandle, reason: Option<Reason>) -> tauri::Result<Menu<tauri::Wr
     if crate::last_dictation::enabled() {
         menu.append(&MenuItem::with_id(app, "copyLastDictation", "Скопировать последнюю диктовку", true, None::<&str>)?)?;
     }
-    menu.append_items(&[&settings, &separator, &quit])?;
+    menu.append(&settings)?;
+    #[cfg(target_os = "macos")]
+    menu.append(&app.state::<macos_dock::Dock>().item)?;
+    menu.append_items(&[&separator, &quit])?;
     Ok(menu)
 }
 
@@ -46,6 +54,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             match event.id.as_ref() {
                 "home" => { let _ = crate::windows::navigate(app, "home"); }
                 "settings" => { let _ = crate::windows::show(app, "settings", ""); }
+                #[cfg(target_os = "macos")]
+                macos_dock::MENU_ID => app.state::<macos_dock::Dock>().toggle(),
                 "copyLastDictation" => { let _ = crate::last_dictation::copy(false); }
                 "attention" => { if let Some(reason) = crate::attention::reason(app) {
                     let _ = crate::windows::navigate(app, reason.route());

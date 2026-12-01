@@ -62,7 +62,7 @@ pub fn request(config: &Configuration, key: Option<&str>, text: &str) -> Result<
             ("Authorization", format!("Bearer {key}"))
         }
     });
-    let body = match protocol {
+    let mut body = match protocol {
         Protocol::Chat => {
             json!({"model":config.model,"stream":false,"messages":[{"role":"system","content":config.prompt},{"role":"user","content":text}]})
         }
@@ -74,6 +74,13 @@ pub fn request(config: &Configuration, key: Option<&str>, text: &str) -> Result<
             "generationConfig":{"thinkingConfig":{"thinkingBudget":0}}})
         }
     };
+    if let Some(effort) = config.api_reasoning_effort() {
+        match protocol {
+            Protocol::Chat => body["reasoning_effort"] = json!(effort),
+            Protocol::Responses => body["reasoning"] = json!({"effort": effort}),
+            Protocol::Gemini => {}
+        }
+    }
     Ok(Request {
         endpoint,
         protocol,

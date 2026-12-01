@@ -1,6 +1,7 @@
 ﻿param(
     [switch]$Force,
-    [switch]$InstallVcRuntime
+    [switch]$InstallVcRuntime,
+    [switch]$GigaAmV4
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,7 +10,6 @@ $root = Split-Path $PSScriptRoot -Parent
 $modelDirectory = Join-Path $root "Models"
 $runtimeDirectory = Join-Path $root "Native\transcribe"
 New-Item -ItemType Directory -Force -Path $modelDirectory | Out-Null
-New-Item -ItemType Directory -Force -Path $runtimeDirectory | Out-Null
 
 $files = [ordered]@{
     "benchmark.wav" = "https://raw.githubusercontent.com/amidexe/govorun-lite/91444be6316a17a05054cd3f815ae15a02e2dda8/app/src/main/assets/benchmark.wav"
@@ -24,6 +24,11 @@ $sha256 = @{
 
     "gigaam-v3-e2e-rnnt-Q8_0.gguf" = "78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a"
     "silero_vad.onnx" = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+}
+
+if ($GigaAmV4) {
+    $files.Remove('gigaam-v3-e2e-rnnt-Q8_0.gguf')
+    $files.Remove('silero_vad.onnx')
 }
 
 $benchmarkDirectory = Join-Path $root "Assets\Benchmark"
@@ -62,6 +67,11 @@ foreach ($entry in $files.GetEnumerator()) {
     }
 }
 
+if ($GigaAmV4) {
+    & "$PSScriptRoot\setup-vad-runtime.ps1" -Force:$Force
+    return
+}
+
 $legacyModels = @(
     "gigaam_v3_e2e_rnnt_encoder_int8.onnx",
     "gigaam_v3_e2e_rnnt_decoder.onnx",
@@ -73,6 +83,7 @@ foreach ($name in $legacyModels) {
     if (Test-Path $legacyPath -PathType Leaf) { Remove-Item $legacyPath -Force }
 }
 
+New-Item -ItemType Directory -Force -Path $runtimeDirectory | Out-Null
 $runtimeReady = -not $Force
 if ($runtimeReady) {
     try { & "$PSScriptRoot\verify-transcribe-runtime.ps1" -Directory $runtimeDirectory }

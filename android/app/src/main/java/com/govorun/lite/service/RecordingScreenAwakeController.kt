@@ -2,15 +2,15 @@ package com.govorun.lite.service
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import com.govorun.lite.util.Prefs
 
 /**
  * Keeps the display awake while dictation needs it.
  *
- * FLAG_KEEP_SCREEN_ON remains on the accessibility overlay, but recent Android
- * versions do not consistently honour that flag for overlay-only windows. The
- * original Govorun therefore also held a screen WakeLock. This small fallback
- * restores that behaviour and is released on every recording/service exit.
+ * The screen WakeLock backs up FLAG_KEEP_SCREEN_ON for the overlay and the IME window.
  */
 internal class RecordingScreenAwakeController(context: Context) {
     private val powerManager =
@@ -39,5 +39,28 @@ internal class RecordingScreenAwakeController(context: Context) {
             if (lock.isHeld) lock.release()
         }
         wakeLock = null
+    }
+}
+
+internal fun shouldKeepDictationScreenOn(
+    context: Context,
+    recording: Boolean,
+    processing: Boolean,
+    speechActive: Boolean,
+): Boolean = processing || (recording && (speechActive || Prefs.isKeepScreenOnEnabled(context)))
+
+/** Carries the VAD screen override across short breaks between phrases. Main thread only. */
+internal class RecordingSpeechGrace(private val onChange: (Boolean) -> Unit) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val expire = Runnable { onChange(false) }
+
+    fun onSpeechActive(active: Boolean) {
+        handler.removeCallbacks(expire)
+        if (active) onChange(true) else handler.postDelayed(expire, 5_000L)
+    }
+
+    fun reset() {
+        handler.removeCallbacks(expire)
+        onChange(false)
     }
 }

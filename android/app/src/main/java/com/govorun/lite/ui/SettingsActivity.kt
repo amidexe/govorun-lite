@@ -1,33 +1,41 @@
 package com.govorun.lite.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.database.ContentObserver
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.govorun.lite.LiteApp
 import com.govorun.lite.settings.SettingsController
 import com.govorun.lite.settings.AndroidSettingsModule
 import com.govorun.lite.R
 import com.govorun.lite.api.AuthorizedAppsActivity
 import com.govorun.lite.account.GovorunAccountRepository
-import com.govorun.lite.service.LiteAccessibilityService
-import com.govorun.lite.stats.StatsStore
+import com.govorun.lite.model.settings.SettingsChange
 import com.govorun.lite.ui.design.GovorunTheme
-import com.govorun.lite.ui.home.HomeSnapshotReader
 import com.govorun.lite.ui.settings.SettingsEvent
 import com.govorun.lite.ui.settings.SettingsScreen
 import com.govorun.lite.ui.settings.SettingsSnapshotReader
 import com.govorun.lite.ui.settings.SettingsUiState
 import com.govorun.lite.util.AccessibilityHelper
+import com.govorun.lite.util.DictationSurfaceSettings
+import com.govorun.lite.util.KeyboardInputPrefs
 import kotlinx.coroutines.launch
 import com.govorun.lite.stylization.diagnosticOrElse
+import com.govorun.lite.network.NetworkPolicy
 
 /**
  * Compose shell: renders snapshots and handles Android navigation.
@@ -38,6 +46,16 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var settings: SettingsController
     private lateinit var snapshotReader: SettingsSnapshotReader
     private var uiState by mutableStateOf(SettingsUiState.loading())
+    private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = refresh()
+    }
+    private val volumeKeyAccess = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        settings.apply(SettingsChange.SetVolumeKey(AccessibilityHelper.isLiteServiceEnabled(this)))
+        refresh()
+    }
+    private val keyboardAdvanced by lazy {
+        intent.getBooleanExtra(EXTRA_KEYBOARD_ADVANCED, false)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -46,9 +64,19 @@ class SettingsActivity : ComponentActivity() {
         settings = AndroidSettingsModule.create(this)
         setContent {
             GovorunTheme {
-                SettingsScreen(uiState, openNetwork = intent.getBooleanExtra(EXTRA_NETWORK, false), onEvent = ::handleEvent)
+                SettingsScreen(
+                    uiState,
+                    initialPage = com.govorun.lite.ui.settings.SettingsPage.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_PAGE) },
+                    openNetwork = intent.getBooleanExtra(EXTRA_NETWORK, false),
+                    openKeyboardAdvanced = keyboardAdvanced,
+                    openAbout = intent.getBooleanExtra(EXTRA_ABOUT, false),
+                    openBird = intent.getBooleanExtra(EXTRA_BIRD, false),
+                    openControls = intent.getBooleanExtra(EXTRA_DICTATION_CONTROLS, false),
+                    onEvent = ::handleEvent,
+                )
             }
         }
+        if (keyboardAdvanced) return
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { GovorunAccountRepository.state.collect { refresh() } }
@@ -60,8 +88,18 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        GovorunAccountRepository.refreshAccount()
+        if (!keyboardAdvanced) GovorunAccountRepository.refreshAccount()
         refresh()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        contentResolver.registerContentObserver(DictationSurfaceSettings.keyboardSelectionUri, false, keyboardObserver)
+    }
+
+    override fun onStop() {
+        contentResolver.unregisterContentObserver(keyboardObserver)
+        super.onStop()
     }
 
     private fun refresh() {
@@ -79,24 +117,56 @@ class SettingsActivity : ComponentActivity() {
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
+                when (event.value) {
+                    is SettingsChange.SetRecordingMode, is SettingsChange.SetButtonHoldPlain,
+                    is SettingsChange.SetVolumeHoldPlain, is SettingsChange.SetNoNetworkInRoaming ->
+                        (application as LiteApp).keyboardSettingsChanged()
+                    else -> Unit
+                }
             }
-            SettingsEvent.OpenStylization -> openOnlineFeature(StylizationActivity::class.java)
-            SettingsEvent.OpenSelfHostedServer -> open(SelfHostedServerActivity::class.java)
+            is SettingsEvent.SetCompactOnVolumeHold -> {
+                KeyboardInputPrefs.setCompactOnVolumeHold(this, event.enabled)
+                (application as LiteApp).keyboardSettingsChanged()
+            }
+            is SettingsEvent.SetFullKeyboardInSearch -> {
+                KeyboardInputPrefs.setFullKeyboardInSearch(this, event.enabled)
+                (application as LiteApp).keyboardSettingsChanged()
+            }
+            is SettingsEvent.SetOffline -> {
+                NetworkPolicy.setOffline(this, event.enabled)
+                (application as LiteApp).keyboardSettingsChanged()
+            }
+            SettingsEvent.OpenStylization -> open(StylizationActivity::class.java)
+            SettingsEvent.OpenAccount -> open(AccountActivity::class.java)
             SettingsEvent.OpenSubscription -> open(SubscriptionActivity::class.java)
             SettingsEvent.OpenDictionary -> open(DictionaryActivity::class.java)
             SettingsEvent.OpenAppFilter -> open(AppFilterActivity::class.java)
             SettingsEvent.OpenBenchmark -> open(BenchmarkActivity::class.java)
+            SettingsEvent.OpenProducts -> ProductNotice.openEcho(this)
+            SettingsEvent.OpenReview -> openRuStoreReview()
             SettingsEvent.OpenAuthorizedApps -> open(AuthorizedAppsActivity::class.java)
-            SettingsEvent.OpenAbout -> open(AboutActivity::class.java)
+            SettingsEvent.OpenPrivacy -> openExternal(R.string.about_privacy_url)
+            SettingsEvent.OpenLicenses -> open(LicensesActivity::class.java)
+            SettingsEvent.OpenDesktopVersions -> ProductNotice.openDesktop(this)
+            SettingsEvent.OpenSource -> openExternal(R.string.about_github_url)
+            SettingsEvent.ReplayOnboarding -> startActivity(OnboardingActivity.replayIntent(this))
+            SettingsEvent.RequestVolumeKeyAccess -> {
+                val intent = AccessibilityHelper.buildOpenAccessibilityIntent(this)
+                intent.flags = intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+                try {
+                    volumeKeyAccess.launch(intent)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(this, "Не удалось открыть спецвозможности Android", Toast.LENGTH_SHORT).show()
+                }
+            }
+            SettingsEvent.OpenDictationSurface -> startActivity(OnboardingActivity.dictationSurfaceIntent(this))
+            SettingsEvent.OpenKeyboardSettings -> startActivity(
+                com.govorun.lite.util.DictationSurfaceSettings.keyboardSettingsIntent(this)
+                    ?: OnboardingActivity.dictationSurfaceIntent(this),
+            )
             SettingsEvent.OpenAccessibility ->
                 AccessibilityHelper.openAccessibilitySettings(this)
             SettingsEvent.OpenJournal -> Unit // Nested navigation is owned by SettingsScreen.
-            SettingsEvent.ConfirmDisableService -> {
-                // A dead service cannot disable itself; send the user to the switch.
-                LiteAccessibilityService.instance?.disableSelf()
-                    ?: AccessibilityHelper.openAccessibilitySettings(this)
-                window.decorView.postDelayed(::refresh, 350)
-            }
             SettingsEvent.ClearDiagnostics ->
                 com.govorun.lite.stylization.StylizationDiagnosticsStore.clearLocalHistory(this)
             SettingsEvent.CopyDiagnostics -> {
@@ -115,10 +185,6 @@ class SettingsActivity : ComponentActivity() {
                         Toast.LENGTH_SHORT).show()
                 }
             }
-            SettingsEvent.ResetStatistics -> {
-                GovorunAccountRepository.requestSynchronizedStatsReset(this)
-            }
-            SettingsEvent.Reset -> settings.reset()
             SettingsEvent.ResetAppearance -> settings.resetAppearance()
         }
         if (event.updatesSnapshot) refresh()
@@ -128,13 +194,21 @@ class SettingsActivity : ComponentActivity() {
         startActivity(Intent(this, destination))
     }
 
-    private fun openOnlineFeature(destination: Class<*>) {
-        open(
-            if (HomeSnapshotReader(this).read(justFinished = false).ready) destination
-            else SubscriptionActivity::class.java,
-        )
+    private fun openExternal(url: Int) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(url))))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
+        }
     }
 
-    companion object { const val EXTRA_NETWORK = "open_network" }
+    companion object {
+        internal const val EXTRA_PAGE = "settings_page"
+        const val EXTRA_NETWORK = "open_network"
+        internal const val EXTRA_ABOUT = "open_about"
+        internal const val EXTRA_BIRD = "open_bird"
+        internal const val EXTRA_DICTATION_CONTROLS = "open_dictation_controls"
+        internal const val EXTRA_KEYBOARD_ADVANCED = "open_keyboard_advanced"
+    }
 
 }

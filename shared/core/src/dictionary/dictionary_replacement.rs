@@ -1,9 +1,10 @@
 use crate::{dictionary_document, Error, Result};
+use govorun_terms::{Matcher, VariantMatching};
 use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use std::sync::{Arc, Mutex, OnceLock};
 
 struct Rule {
-    source: String,
+    from: String,
     compiled: OnceLock<Regex>,
     to: String,
     yo: bool,
@@ -11,9 +12,14 @@ struct Rule {
 }
 
 impl Rule {
+    fn source(&self) -> String {
+        let suffix = if self.layout { "[.,!?;:…]*" } else { "" };
+        format!("{}{suffix}", regex::escape(&self.from))
+    }
+
     fn pattern(&self) -> Result<&Regex> {
         if self.compiled.get().is_none() {
-            let pattern = RegexBuilder::new(&self.source)
+            let pattern = RegexBuilder::new(&self.source())
                 .case_insensitive(true)
                 .build()
                 .map_err(|_| Error::InvalidRequest)?;
@@ -27,6 +33,7 @@ struct Compiled {
     raw: String,
     candidates: RegexSet,
     rules: Vec<Rule>,
+    phonetic: OnceLock<Option<Arc<Matcher>>>,
 }
 
 // One bounded dictionary cache. Never emitted, persisted or sent to an account.
@@ -50,7 +57,7 @@ fn compile(raw: &str) -> Result<Arc<Compiled>> {
         {
             let layout = layout_value(&entry.to);
             rules.push(Rule {
-                source: format!("{}{}", regex::escape(from), if layout.is_some() { "[.,!?;:…]*" } else { "" }),
+                from: from.to_owned(),
                 compiled: OnceLock::new(),
                 to: layout.clone().unwrap_or_else(|| entry.to.clone()),
                 yo: from.to_lowercase() == "ё" && entry.to.to_lowercase() == "е",
@@ -58,7 +65,7 @@ fn compile(raw: &str) -> Result<Arc<Compiled>> {
             });
         }
     }
-    let candidates = RegexSetBuilder::new(rules.iter().map(|rule| &rule.source))
+    let candidates = RegexSetBuilder::new(rules.iter().map(Rule::source))
         .case_insensitive(true)
         .size_limit(16 * 1024 * 1024)
         .build()
@@ -67,73 +74,148 @@ fn compile(raw: &str) -> Result<Arc<Compiled>> {
         raw: raw.to_owned(),
         candidates,
         rules,
+        phonetic: OnceLock::new(),
     });
     *cache = Some(compiled.clone());
     Ok(compiled)
 }
 
+/// Index the same validated rules used for exact replacement. Layout commands,
+/// deletions and prose expansions are not pronunciations of a term.
+pub(crate) fn phonetic_matcher(raw: &str) -> Result<Option<Arc<Matcher>>> {
+    let compiled = compile(raw)?;
+    Ok(compiled.phonetic.get_or_init(|| {
+        let mut names = Vec::new();
+        let mut variants = Vec::new();
+        for rule in &compiled.rules {
+            let target = rule.to.as_str();
+            if !target.bytes().any(|b| b.is_ascii_alphabetic())
+                || !target.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '‑' | '+' | '#'))
+                || target.split_whitespace().count() > 4
+            {
+                continue;
+            }
+            names.push(target);
+            variants.push((rule.from.as_str(), target));
+        }
+        (!names.is_empty()).then(|| {
+            Arc::new(Matcher::with_variants(&names, &variants, VariantMatching::Phonetic))
+        })
+    }).clone())
+}
+
 pub(crate) fn apply(raw: &str, text: &str, enabled: bool) -> Result<String> {
+    apply_with(raw, text, enabled, None).map(|(text, _)| text)
+}
+
+/// Keep the exact-replacement result for comparison. A term can only cover a continuous
+/// slice left untouched by every explicit rule, including a zero-length deletion.
+pub(crate) fn apply_with(
+    raw: &str, text: &str, enabled: bool, terms: Option<&mut dyn FnMut(&str) -> String>,
+) -> Result<(String, Option<String>)> {
     if !enabled || raw.trim().is_empty() || text.trim().is_empty() {
-        return Ok(text.to_owned());
+        let updated = terms.map(|apply| apply(text)).filter(|s| s != text);
+        return Ok((text.to_owned(), updated));
     }
     let compiled = compile(raw)?;
     let mut result = text.to_owned();
-    let mut layout_applied = false;
+    let mut layout = false;
+    let mut open = terms.as_ref().map(|_| vec![0..text.len()]);
     let mut candidates = compiled.candidates.matches(&result);
     for (index, rule) in compiled.rules.iter().enumerate() {
-        if !candidates.matched(index) {
-            continue;
-        }
-        let next = if rule.yo {
-            result.replace('ё', "е").replace('Ё', "Е")
-        } else {
-            replace(rule, &result)?
+        if !candidates.matched(index) { continue; }
+        let mut out = String::new();
+        let mut cursor = 0;
+        let mut next_open = Vec::new();
+        let copy = |start: usize, end: usize, out: &mut String, next: &mut Vec<std::ops::Range<usize>>| {
+            if let Some(open) = &open {
+                let offset = out.len();
+                for range in &open[open.partition_point(|r| r.end <= start)..] {
+                    if range.start >= end { break; }
+                    let left = start.max(range.start);
+                    let right = end.min(range.end);
+                    if left < right { next.push(offset + (left-start)..offset + (right-start)); }
+                }
+            }
+            out.push_str(&result[start..end]);
         };
-        if next != result {
-            layout_applied |= rule.layout;
-            // Earlier substitutions can introduce a later rule's source.
-            candidates = compiled.candidates.matches(&next);
-            result = next;
+        let mut push = |start: usize, end: usize, value: &str| -> Result<()> {
+            if out.len() + start - cursor + value.len() > MAX_RESULT_BYTES {
+                return Err(Error::ResponseTooLarge);
+            }
+            copy(cursor, start, &mut out, &mut next_open);
+            out.push_str(value);
+            cursor = end;
+            Ok(())
+        };
+        if rule.yo {
+            for (start,ch) in result.match_indices(['ё', 'Ё']) {
+                push(start, start + ch.len(), if ch == "ё" { "е" } else { "Е" })?;
+            }
+        } else {
+            let mut after_last = 0;
+            for found in rule.pattern()?.find_iter(&result) {
+                let (mut start, mut end) = (found.start(), found.end());
+                if result[..start].chars().next_back().is_some_and(char::is_alphanumeric)
+                    || result[end..].chars().next().is_some_and(char::is_alphanumeric) { continue; }
+                if rule.layout {
+                    start = after_last + result[after_last..start].trim_end_matches(horizontal_space).len();
+                    end = result.len() - result[end..].trim_start_matches(horizontal_space).len();
+                }
+                push(start, end, &rule.to)?;
+                after_last = end;
+            }
+        }
+        if cursor == 0 { continue; }
+        if out.len() + result.len() - cursor > MAX_RESULT_BYTES { return Err(Error::ResponseTooLarge); }
+        copy(cursor, result.len(), &mut out, &mut next_open);
+        if open.is_some() { open = Some(next_open); }
+        if out != result {
+            layout |= rule.layout;
+            result = out;
+            candidates = compiled.candidates.matches(&result);
         }
     }
-    let mut previous_space = false;
-    Ok(result
-        .trim_matches(|c: char| c.is_whitespace() && !(layout_applied && matches!(c, '\n' | '\t')))
-        .chars()
-        .filter(|c| {
-            let keep = *c != ' ' || !previous_space;
-            previous_space = *c == ' ';
-            keep
-        })
-        .collect())
+    let mut corrected = None;
+    if let (Some(apply), Some(ranges)) = (terms, open) {
+        let mut output = String::new();
+        let mut last = 0;
+        for mut range in ranges {
+            // A character-level explicit rule can split a token. Only complete words may match.
+            if result[..range.start].ends_with(char::is_alphanumeric) {
+                let fragment = &result[range.clone()];
+                range.start += fragment.len() - fragment.trim_start_matches(char::is_alphanumeric).len();
+            }
+            if result[range.end..].starts_with(char::is_alphanumeric) {
+                range.end = range.start + result[range.clone()].trim_end_matches(char::is_alphanumeric).len();
+            }
+            if range.is_empty() { continue; }
+            let raw = &result[range.clone()];
+            let term = apply(raw);
+            if raw != term {
+                output.push_str(&result[last..range.start]);
+                output.push_str(&term);
+                last = range.end;
+            }
+        }
+        if last > 0 {
+            output.push_str(&result[last..]);
+            corrected = Some(tidy(&output, layout));
+        }
+    }
+    let plain = tidy(&result, layout);
+    let changed = corrected.filter(|v| v != &plain);
+    Ok((plain, changed))
 }
 
-fn replace(rule: &Rule, text: &str) -> Result<String> {
-    let mut result = String::new();
-    let mut offset = 0;
-    for found in rule.pattern()?.find_iter(text) {
-        let before = text[..found.start()].chars().next_back();
-        let after = text[found.end()..].chars().next();
-        if before.is_some_and(char::is_alphanumeric) || after.is_some_and(char::is_alphanumeric) {
-            continue;
-        }
-        let (mut start, mut end) = (found.start(), found.end());
-        if rule.layout {
-            start = offset + text[offset..start].trim_end_matches(horizontal_space).len();
-            end = text.len() - text[end..].trim_start_matches(horizontal_space).len();
-        }
-        if result.len() + start - offset + rule.to.len() > MAX_RESULT_BYTES {
-            return Err(Error::ResponseTooLarge);
-        }
-        result.push_str(&text[offset..start]);
-        result.push_str(&rule.to);
-        offset = end;
-    }
-    if result.len() + text.len() - offset > MAX_RESULT_BYTES {
-        return Err(Error::ResponseTooLarge);
-    }
-    result.push_str(&text[offset..]);
-    Ok(result)
+fn tidy(text: &str, layout: bool) -> String {
+    let mut space = false;
+    text.trim_matches(|c: char| c.is_whitespace() && !(layout && matches!(c, '\n' | '\t')))
+        .chars().filter(|c| {
+            let keep = *c != ' ' || !space;
+            space = *c == ' ';
+            keep
+        }).collect()
 }
 
 fn horizontal_space(c: char) -> bool { c.is_whitespace() && !matches!(c, '\r' | '\n') }

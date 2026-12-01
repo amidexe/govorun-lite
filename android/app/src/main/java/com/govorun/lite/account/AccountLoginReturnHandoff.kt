@@ -8,19 +8,21 @@ internal object AccountLoginReturnHandoff {
     private const val KEY_CREATED_AT = "subscription_created_at"
     private const val KEY_STYLIZATION_AT = "stylization_created_at"
 
+    private const val KEY_UPGRADE_SETUP = "return_to_upgrade_setup"
+
     fun beginSubscription(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         GovorunPreferences.of(context.applicationContext, PREFS)
-            .edit().remove(KEY_STYLIZATION_AT).putLong(KEY_CREATED_AT, nowMillis).apply()
+            .edit().remove(KEY_UPGRADE_SETUP).remove(KEY_STYLIZATION_AT).putLong(KEY_CREATED_AT, nowMillis).apply()
     }
 
-    fun beginStylization(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+    fun beginStylization(context: Context, nowMillis: Long = System.currentTimeMillis(), inUpgradeSetup: Boolean = false) {
         GovorunPreferences.of(context.applicationContext, PREFS)
-            .edit().remove(KEY_CREATED_AT).putLong(KEY_STYLIZATION_AT, nowMillis).apply()
+            .edit().putBoolean(KEY_UPGRADE_SETUP, inUpgradeSetup).remove(KEY_CREATED_AT).putLong(KEY_STYLIZATION_AT, nowMillis).apply()
     }
 
     fun clear(context: Context) {
         GovorunPreferences.of(context.applicationContext, PREFS)
-            .edit().remove(KEY_CREATED_AT).remove(KEY_STYLIZATION_AT).apply()
+            .edit().remove(KEY_UPGRADE_SETUP).remove(KEY_CREATED_AT).remove(KEY_STYLIZATION_AT).apply()
     }
 
     fun consume(
@@ -30,12 +32,15 @@ internal object AccountLoginReturnHandoff {
         val prefs = GovorunPreferences.of(context.applicationContext, PREFS)
         val createdAt = prefs.getLong(KEY_CREATED_AT, 0L)
         val stylizationAt = prefs.getLong(KEY_STYLIZATION_AT, 0L)
+        val inUpgradeSetup = prefs.getBoolean(KEY_UPGRADE_SETUP, false)
         clear(context)
-        return accountLoginDestination(createdAt, stylizationAt, nowMillis)
+        val destination = accountLoginDestination(createdAt, stylizationAt, nowMillis)
+        return if (inUpgradeSetup && destination == AccountLoginDestination.STYLIZATION)
+            AccountLoginDestination.UPGRADE_SETUP else destination
     }
 }
 
-internal enum class AccountLoginDestination { HOME, SUBSCRIPTION, STYLIZATION }
+internal enum class AccountLoginDestination { HOME, SUBSCRIPTION, STYLIZATION, UPGRADE_SETUP }
 
 internal fun accountLoginDestination(subscriptionAt: Long, stylizationAt: Long, nowMillis: Long): AccountLoginDestination =
     AccountLoginDestination.valueOf(com.govorun.lite.shared.SharedBusiness.evaluate(org.json.JSONObject()

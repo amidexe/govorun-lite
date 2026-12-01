@@ -1,12 +1,11 @@
 package com.govorun.lite.ui.settings
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import com.govorun.lite.overlay.BirdColors
@@ -14,7 +13,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalContext
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.AppWindow
 import com.adamglin.phosphoricons.regular.Check
+import com.adamglin.phosphoricons.regular.HandTap
+import com.adamglin.phosphoricons.regular.MagnifyingGlass
+import com.adamglin.phosphoricons.regular.SquaresFour
+import com.adamglin.phosphoricons.regular.Timer
+import com.adamglin.phosphoricons.regular.Vibrate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
@@ -31,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import com.govorun.lite.model.settings.SettingsChange
 import androidx.compose.runtime.Composable
@@ -41,74 +45,111 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.govorun.lite.ui.design.GovorunSpacing
 import com.govorun.lite.util.Prefs
+import com.govorun.lite.util.DictationSurface
 import com.govorun.lite.util.RecordingModePrefs
+import com.product.ui.ProductModalSheet
+import com.product.ui.SettingsSliderRow
 import com.product.ui.ProductTokens
+import com.product.ui.SettingsCells
 import kotlin.math.roundToInt
 
+internal enum class BirdSettingsPage(val title: String) {
+    APPEARANCE("Птичка"),
+    CONTROLS("Управление диктовкой"),
+    VISIBILITY("Где показывать птичку"),
+}
+
 @Composable
-internal fun AppearanceSettings(
+internal fun BirdSettingsDetails(
+    page: BirdSettingsPage,
     state: SettingsUiState,
     onEvent: (SettingsEvent) -> Unit,
+    onOpen: (BirdSettingsPage) -> Unit,
 ) {
-    SettingsSection("Внешний вид") {
-        BubblePreview(state)
-        SettingsDivider()
-        BubbleSideSetting(state.bubbleSide) {
-            onEvent(SettingsEvent.Change(SettingsChange.SetBubbleSide(it)))
+    when (page) {
+        BirdSettingsPage.APPEARANCE -> {
+            FloatingBirdSettings(state, onEvent)
+            SettingsSection("Управление и показ") {
+                SettingsLinkRow(
+                    PhosphorIcons.Regular.HandTap, "Управление диктовкой", "Завершение диктовки, удержание",
+                    onClick = { onOpen(BirdSettingsPage.CONTROLS) },
+                )
+                SettingsDivider()
+                SettingsLinkRow(
+                    PhosphorIcons.Regular.AppWindow, "Где показывать", state.appFilterSummary,
+                    onClick = { onOpen(BirdSettingsPage.VISIBILITY) },
+                )
+                if (!state.serviceEnabled) {
+                    SettingsDivider()
+                    SettingsLinkRow(
+                        icon = PhosphorIcons.Regular.AppWindow,
+                        title = "Разрешить птичку",
+                        summary = "Для показа поверх приложений откройте спецвозможности Android",
+                        onClick = { onEvent(SettingsEvent.OpenAccessibility) },
+                    )
+                }
+            }
         }
+        BirdSettingsPage.CONTROLS -> BirdControlSettings(state, onEvent)
+        BirdSettingsPage.VISIBILITY -> BirdVisibilitySettings(state, onEvent)
+    }
+}
+
+@Composable
+private fun FloatingBirdSettings(state: SettingsUiState, onEvent: (SettingsEvent) -> Unit) {
+    SettingsSection("Положение") {
+        BubbleSideSetting(state.bubbleSide) { onEvent(SettingsEvent.Change(SettingsChange.SetBubbleSide(it))) }
         SettingsDivider()
-        BirdColorSetting(state.birdColor) {
-            onEvent(SettingsEvent.Change(SettingsChange.SetBirdColor(it)))
-        }
+        SettingsSliderRow(
+            title = "Отступ от края",
+            valueText = if (state.edgeMarginCustomized) "${state.edgeMargin} dp" else "Стандартный",
+            value = state.edgeMargin.coerceAtMost(state.edgeMarginMax).toFloat(),
+            range = Prefs.BUBBLE_EDGE_MARGIN_MIN.toFloat()..state.edgeMarginMax.toFloat(),
+            steps = (state.edgeMarginMax - Prefs.BUBBLE_EDGE_MARGIN_MIN) / Prefs.BUBBLE_EDGE_MARGIN_STEP - 1,
+            onValueChange = { onEvent(SettingsEvent.Change(SettingsChange.SetEdgeMargin(it.roundToInt()))) },
+        )
         SettingsDivider()
-        SliderSetting(
+        SettingsSwitchRow(
+            title = "Зафиксировать позицию",
+            checked = state.positionLocked,
+            onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetPositionLocked(it))) },
+        )
+    }
+    SettingsSection("Оформление") {
+        SettingsSliderRow(
             title = "Размер",
-            valueText = "${(state.bubbleSize * 100).roundToInt()}%",
+            valueText = percent(state.bubbleSize),
             value = state.bubbleSize,
             range = Prefs.BUBBLE_SIZE_MIN..Prefs.BUBBLE_SIZE_MAX,
             steps = 13,
             onValueChange = { onEvent(SettingsEvent.Change(SettingsChange.SetBubbleSize(it))) },
         )
         SettingsDivider()
-        SliderSetting(
+        SettingsSliderRow(
             title = "Прозрачность в покое",
-            valueText = "${(state.bubbleAlpha * 100).roundToInt()}%",
+            valueText = percent(state.bubbleAlpha),
             value = state.bubbleAlpha,
             range = Prefs.BUBBLE_ALPHA_MIN..Prefs.BUBBLE_ALPHA_MAX,
             steps = 13,
             onValueChange = { onEvent(SettingsEvent.Change(SettingsChange.SetBubbleAlpha(it))) },
         )
-        SliderSetting(
+        SettingsDivider()
+        SettingsSliderRow(
             title = "Прозрачность при записи",
-            valueText = "${(state.recordingAlpha * 100).roundToInt()}%",
+            valueText = percent(state.recordingAlpha),
             value = state.recordingAlpha,
             range = Prefs.BUBBLE_ALPHA_MIN..Prefs.BUBBLE_ALPHA_MAX,
             steps = 13,
-            onValueChange = {
-                onEvent(SettingsEvent.Change(SettingsChange.SetBubbleRecordingAlpha(it)))
-            },
+            onValueChange = { onEvent(SettingsEvent.Change(SettingsChange.SetBubbleRecordingAlpha(it))) },
         )
         SettingsDivider()
-        SliderSetting(
-            title = "Отступ от края",
-            valueText = if (state.edgeMarginCustomized) "${state.edgeMargin} dp" else "Стандартный",
-            value = state.edgeMargin.coerceAtMost(state.edgeMarginMax).toFloat(),
-            range = Prefs.BUBBLE_EDGE_MARGIN_MIN.toFloat()..
-                state.edgeMarginMax.toFloat(),
-            steps = (state.edgeMarginMax - Prefs.BUBBLE_EDGE_MARGIN_MIN) /
-                Prefs.BUBBLE_EDGE_MARGIN_STEP - 1,
-            onValueChange = {
-                onEvent(SettingsEvent.Change(SettingsChange.SetEdgeMargin(it.roundToInt())))
-            },
-        )
+        BirdColorSetting(state.birdColor) { onEvent(SettingsEvent.Change(SettingsChange.SetBirdColor(it))) }
         SettingsDivider()
         SettingsLinkRow(
             title = "Сбросить внешний вид",
@@ -116,50 +157,66 @@ internal fun AppearanceSettings(
             onClick = { onEvent(SettingsEvent.ResetAppearance) },
         )
     }
-    SettingsSection("Управление") {
+}
+
+private fun percent(value: Float) = (value * 100).roundToInt().toString() + "%"
+
+@Composable
+private fun BirdControlSettings(state: SettingsUiState, onEvent: (SettingsEvent) -> Unit) {
+    SettingsSection("Кнопка диктовки") {
         RecordingModeSetting(state.recordingMode) {
             onEvent(SettingsEvent.Change(SettingsChange.SetRecordingMode(it)))
         }
-        SettingsDivider()
-        SettingsSwitchRow(
-            title = "Удержание — без улучшения текста",
-            summary = "Диктовка удержанием птички или кнопки «−» вставляет текст как есть, без стиля — чтобы быстро отправить сообщение",
-            checked = state.holdPlain,
-            onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetHoldPlain(it))) },
-        )
-        SettingsDivider()
-        SettingsSwitchRow(
-            title = "Вибрация при нажатии",
-            summary = "Отклик при записи и двойной сигнал при ошибке",
-            checked = state.haptics,
-            onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetHaptics(it))) },
-        )
-        SettingsDivider()
+        if (state.dictationSurface != DictationSurface.KEYBOARD) {
+            SettingsDivider()
+            SettingsSwitchRow(
+                title = "Вибрация птички",
+                summary = "Отклик при записи и двойной сигнал при ошибке",
+                checked = state.haptics,
+                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetHaptics(it))) },
+                icon = PhosphorIcons.Regular.Vibrate,
+            )
+        }
+    }
+    SettingsSection("Дополнительно") {
         VolumeKeySetting(
             checked = state.volumeKey,
+            accessibilityEnabled = state.serviceEnabled,
+            unavailable = state.volumeKeyUnavailable,
             onChange = { onEvent(SettingsEvent.Change(SettingsChange.SetVolumeKey(it))) },
+            onAccessibility = { onEvent(SettingsEvent.RequestVolumeKeyAccess) },
+            onRecover = { onEvent(SettingsEvent.OpenAccessibility) },
         )
-        SettingsDivider()
-        SettingsSwitchRow(
-            title = "Зафиксировать позицию",
-            summary = "Защищает птичку от случайного перемещения",
-            checked = state.positionLocked,
-            onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetPositionLocked(it))) },
-        )
+
     }
-    SettingsSection("Где показывать птичку") {
-        SettingsSwitchRow(
-            title = "Скрывать в строках поиска",
-            summary = "Не мешать, когда вы ищете что-либо в приложении",
-            checked = state.hideInSearch,
-            onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetHideInSearch(it))) },
-        )
-        SettingsDivider()
-        SettingsLinkRow(
-            title = "Выбрать приложения",
-            summary = state.appFilterSummary,
-            onClick = { onEvent(SettingsEvent.OpenAppFilter) },
-        )
+}
+
+@Composable
+private fun BirdVisibilitySettings(state: SettingsUiState, onEvent: (SettingsEvent) -> Unit) {
+    SettingsCells(2, title = "Показ в приложениях") { row ->
+        if (row == 0) {
+            SettingsSwitchRow(
+                title = "Скрывать в строках поиска",
+                checked = state.hideInSearch,
+                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetHideInSearch(it))) },
+                icon = PhosphorIcons.Regular.MagnifyingGlass,
+            )
+        } else {
+            SettingsLinkRow(
+                PhosphorIcons.Regular.AppWindow, "Выбрать приложения", state.appFilterSummary,
+                onClick = { onEvent(SettingsEvent.OpenAppFilter) },
+            )
+        }
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        SettingsSection("Выделение текста") {
+            SettingsSwitchRow(
+                title = "Кнопка «А» при выделении",
+                summary = "Кнопка появляется, когда приложение передаёт выделенный текст.",
+                checked = state.birdSelectionEdit,
+                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetBirdSelectionEdit(it))) },
+            )
+        }
     }
 }
 
@@ -174,14 +231,10 @@ private fun RecordingModeSetting(
         RecordingModePrefs.REPEAT_TAP to "Повторным нажатием",
     )
     val current = options.firstOrNull { it.first == selected } ?: options.first()
-    val summary = if (current.first == RecordingModePrefs.AFTER_PAUSE) {
-        "Классический режим: после паузы, без стилизации"
-    } else {
-        "Нажмите птичку, договорите и снова нажмите её для отправки"
-    }
     SettingsLinkRow(
+        icon = PhosphorIcons.Regular.Timer,
         title = "Завершение диктовки",
-        summary = summary,
+        summary = if (current.first == RecordingModePrefs.AFTER_PAUSE) "В этом режиме текст вставляется без улучшения" else null,
         value = current.second,
         onClick = { sheetOpen = true },
     )
@@ -199,8 +252,9 @@ private fun RecordingModeSetting(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun BubbleSideSetting(
+internal fun BubbleSideSetting(
     selected: String,
+    title: String = "Сторона экрана",
     onSelected: (String) -> Unit,
 ) {
     val options = listOf(
@@ -213,7 +267,7 @@ private fun BubbleSideSetting(
             .padding(horizontal = GovorunSpacing.xLarge, vertical = GovorunSpacing.medium),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Сторона экрана", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         SingleChoiceSegmentedButtonRow {
             options.forEachIndexed { index, (value, label) ->
                 SegmentedButton(
@@ -261,7 +315,7 @@ private fun BirdSwatch(id: String, selected: Boolean, size: Dp) {
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun BirdColorSetting(
+internal fun BirdColorSetting(
     selected: String,
     onSelected: (String) -> Unit,
 ) {
@@ -284,117 +338,44 @@ private fun BirdColorSetting(
         BirdSwatch(selected, selected = false, size = 28.dp)
     }
     if (sheetOpen) {
-        ModalBottomSheet(
-            onDismissRequest = { sheetOpen = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = ProductTokens.Spacing.Screen).padding(bottom = ProductTokens.Spacing.Screen)) {
+        ProductModalSheet(onDismissRequest = { sheetOpen = false }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = ProductTokens.Spacing.Section).padding(bottom = ProductTokens.Spacing.Screen)) {
                 Text("Цвет птички", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(GovorunSpacing.large))
-                BirdColors.ids.chunked(3).forEach { row ->
-                    Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                        row.forEach { id ->
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .selectable(
-                                        selected = id == selected,
-                                        role = Role.RadioButton,
-                                        onClick = {
-                                            onSelected(id)
-                                            sheetOpen = false
-                                        },
+                Column(Modifier.selectableGroup()) {
+                    BirdColors.ids.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            row.forEach { id ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .selectable(
+                                            selected = id == selected,
+                                            role = Role.RadioButton,
+                                            onClick = {
+                                                onSelected(id)
+                                                sheetOpen = false
+                                            },
+                                        )
+                                        .padding(vertical = GovorunSpacing.medium),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    BirdSwatch(id, selected = id == selected, size = 48.dp)
+                                    Text(
+                                        BirdColors.label(id),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = GovorunSpacing.small),
                                     )
-                                    .padding(vertical = GovorunSpacing.medium),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                BirdSwatch(id, selected = id == selected, size = 48.dp)
-                                Text(
-                                    BirdColors.label(id),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(top = GovorunSpacing.small),
-                                )
+                                }
                             }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-internal fun SliderSetting(
-    title: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    steps: Int,
-    onValueChange: (Float) -> Unit,
-) {
-    Column(
-        modifier = Modifier.padding(
-            start = GovorunSpacing.xLarge,
-            end = GovorunSpacing.xLarge,
-            top = GovorunSpacing.large,
-            bottom = GovorunSpacing.small,
-        ),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.width(GovorunSpacing.medium))
-            Text(
-                valueText,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = range,
-            steps = steps,
-            thumb = {
-                Box(
-                    Modifier
-                        .size(18.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                )
-            },
-            track = {
-                val span = range.endInclusive - range.start
-                val progress = if (span == 0f) 0f else {
-                    ((value - range.start) / span).coerceIn(0f, 1f)
-                }
-                val activeColor = MaterialTheme.colorScheme.primary
-                val inactiveColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                Canvas(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(20.dp),
-                ) {
-                    val centerY = size.height / 2f
-                    val stroke = 4.dp.toPx()
-                    drawLine(
-                        color = inactiveColor,
-                        start = Offset(0f, centerY),
-                        end = Offset(size.width, centerY),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = activeColor,
-                        start = Offset(0f, centerY),
-                        end = Offset(size.width * progress, centerY),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            },
-        )
     }
 }

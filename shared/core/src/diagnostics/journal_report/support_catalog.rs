@@ -52,6 +52,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("server_timeout", "таймаут задания на сервере"),
     ("http_timeout", "HTTP-таймаут"),
     ("http_error", "ошибка HTTP"),
+    ("auth_failed", "проверьте ключ и доступ к модели"),
     ("transport_timeout", "сетевой таймаут"),
     ("transport_error", "ошибка соединения"),
     ("cancelled", "отменено"),

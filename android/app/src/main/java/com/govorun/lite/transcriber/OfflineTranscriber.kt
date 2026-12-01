@@ -3,122 +3,129 @@ package com.govorun.lite.transcriber
 import android.content.Context
 import android.util.Log
 import com.govorun.lite.model.GigaAmModel
-import com.k2fsa.sherpa.onnx.FeatureConfig
-import com.k2fsa.sherpa.onnx.OfflineModelConfig
-import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.govorun.lite.util.ModelUnloadPrefs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Offline ASR using sherpa-onnx with GigaAM v3 E2E RNNT (NeMo transducer).
- * Singleton — keeps the CPU recognizer in memory across recordings.
+ * Offline ASR using GigaAM v4 E2E RNN-T on ONNX Runtime.
+ * Shares a single CPU recognizer across all dictation entry points in this process.
  */
 class OfflineTranscriber private constructor(
-    private val recognizer: OfflineRecognizer,
-    /** Which ONNX execution provider actually loaded the model: "nnapi" or "cpu". */
-    val activeProvider: String
+    private val context: Context,
+    private val diagnosticRecognizer: GigaAmRecognizer? = null,
 ) : Transcriber {
-
-    // Guards every call into the native sherpa-onnx session — both the hot
-    // path (createStream/decode/getResult) and release(). Without this, a
-    // release() on the IME-hidden path could race with an in-flight
-    // transcription tail and SEGV inside libsherpa-onnx-jni.so when
-    // createStream() is called against a freed ONNX session. Locking is
-    // cheap here — transcription holds the monitor for ~200–500 ms, and
-    // release blocks the caller (Main thread on idle UI) only briefly.
-    private val nativeLock = Any()
-
-    // Set to true once release() has destroyed the underlying ONNX session.
-    // Anyone who already holds (or later acquires) a stale reference to this
-    // OfflineTranscriber instance must check this flag inside the nativeLock
-    // before touching `recognizer` — otherwise we get a use-after-free SEGV.
-    @Volatile private var isReleased = false
+    val activeProvider get() = provider
+    private var diagnosticClosed = false
 
     companion object {
         private const val TAG = "OfflineTranscriber"
+        private val provider = "cpu"
+        private val retentionLock = Any()
+        private val modelLock = Any()
+        private val idleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private var idleRelease: Job? = null
+        @Volatile private var recognizer: GigaAmRecognizer? = null
+        private var unloadMinutes = 0
+        private var activeSessions = 0
 
-        @Volatile private var instance: OfflineTranscriber? = null
-
-        suspend fun getInstance(context: Context, onReady: (Long, Boolean) -> Unit = { _, _ -> }): OfflineTranscriber = withContext(Dispatchers.IO) {
-            instance?.let { onReady(0, true); return@withContext it }
-            synchronized(this@Companion) {
-                instance?.let { onReady(0, true); return@synchronized it }
-                val started = android.os.SystemClock.elapsedRealtime()
-                val (recognizer, provider) = buildRecognizer(context)
-                OfflineTranscriber(recognizer, provider).also {
-                    instance = it
-                    onReady(android.os.SystemClock.elapsedRealtime() - started, false)
-                }
-            }
+        suspend fun getInstance(
+            context: Context,
+            onReady: (Long, Boolean) -> Unit = { _, _ -> },
+        ): OfflineTranscriber = withContext(Dispatchers.IO) {
+            val app = context.applicationContext
+            useRecognizer(app, onReady) {}
+            OfflineTranscriber(app)
         }
 
         // Called on the benchmark worker. Do not transfer a newly allocated native
         // resource across a cancellable dispatcher boundary before the caller owns it.
-        internal fun createDiagnostic(context: Context): OfflineTranscriber {
-            val (recognizer, provider) = buildRecognizer(context)
-            return OfflineTranscriber(recognizer, provider)
-        }
+        internal fun createDiagnostic(context: Context): OfflineTranscriber =
+            OfflineTranscriber(context.applicationContext, buildRecognizer(context))
 
-        fun release() {
-            synchronized(this) {
-                val toRelease = instance ?: return
-                instance = null
-                // Take the per-instance native lock so any in-flight
-                // transcription finishes before we destroy the ONNX session.
-                // Mark as released *inside* the lock so any caller who got
-                // here later (via a cached reference) sees the flag and bails
-                // instead of touching the freed recognizer.
-                synchronized(toRelease.nativeLock) {
-                    toRelease.isReleased = true
-                    toRelease.recognizer.release()
+        // Session owners enter on an IO worker. Retention alone never loads a model.
+        internal inline fun <T> withModelSession(block: () -> T): T {
+            synchronized(retentionLock) {
+                activeSessions++
+                idleRelease?.cancel()
+                idleRelease = null
+            }
+            try {
+                return block()
+            } finally {
+                synchronized(retentionLock) {
+                    activeSessions--
+                    scheduleIdleRelease()
                 }
             }
         }
 
-        private fun buildRecognizer(context: Context): Pair<OfflineRecognizer, String> {
-            val dir = GigaAmModel.modelDir(context)
-            val missing = GigaAmModel.FILES.map { File(dir, it.name) }.filter { !it.exists() }
-            if (missing.isNotEmpty()) {
-                throw IllegalStateException("Model files missing: ${missing.map { it.name }}")
-            }
-
-            // Pixel evaluation found no repeatable NNAPI gain and did find
-            // intermittent empty transcripts. Keep the reviewed production
-            // contract deterministic until a future backend passes the same
-            // corpus and rapid-toggle gates.
-            val provider = "cpu"
-            val recognizer = OfflineRecognizer(null, buildConfig(dir, provider))
-            Log.i(TAG, "GigaAM v3 provider=$provider — OK")
-            return Pair(recognizer, provider)
+        internal fun setModelUnloadMinutes(context: Context, minutes: Int) = synchronized(retentionLock) {
+            ModelUnloadPrefs.write(context, minutes)
+            unloadMinutes = minutes
+            scheduleIdleRelease()
         }
 
-        private fun buildConfig(dir: File, provider: String): OfflineRecognizerConfig {
-            val modelConfig = OfflineModelConfig(
-                transducer = OfflineTransducerModelConfig(
-                    encoder = File(dir, GigaAmModel.ENCODER).absolutePath,
-                    decoder = File(dir, GigaAmModel.DECODER).absolutePath,
-                    joiner = File(dir, GigaAmModel.JOINER).absolutePath
-                ),
-                tokens = File(dir, GigaAmModel.TOKENS).absolutePath,
-                numThreads = 4,
-                provider = provider,
-                modelType = "nemo_transducer"
-            )
-            return OfflineRecognizerConfig(
-                featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
-                modelConfig = modelConfig
-            )
+        private fun <T> useRecognizer(
+            context: Context,
+            onReady: (Long, Boolean) -> Unit = { _, _ -> },
+            use: (GigaAmRecognizer) -> T,
+        ): T = synchronized(modelLock) {
+            val loaded = recognizer
+            val start = android.os.SystemClock.elapsedRealtime()
+            val model = loaded ?: buildRecognizer(context).also {
+                synchronized(retentionLock) {
+                    unloadMinutes = ModelUnloadPrefs.read(context)
+                    recognizer = it
+                }
+            }
+            try {
+                onReady(if (loaded == null) android.os.SystemClock.elapsedRealtime() - start else 0, loaded != null)
+                use(model)
+            } finally {
+                synchronized(retentionLock) { scheduleIdleRelease() }
+            }
+        }
+
+        // Called under retentionLock. Only the IO worker takes both locks, always modelLock first.
+        private fun scheduleIdleRelease() {
+            idleRelease?.cancel()
+            idleRelease = null
+            if (activeSessions != 0 || recognizer == null || unloadMinutes == 0) return
+            val idleMillis = unloadMinutes * 60_000L
+            idleRelease = idleScope.launch {
+                delay(idleMillis)
+                synchronized(modelLock) {
+                    val expired = synchronized(retentionLock) {
+                        ensureActive()
+                        idleRelease = null
+                        recognizer.also { recognizer = null }
+                    }
+                    expired?.close()
+                    Log.i(TAG, "GigaAM session released after idle")
+                }
+            }
+        }
+
+        private fun buildRecognizer(context: Context): GigaAmRecognizer {
+            return GigaAmRecognizer.open(GigaAmModel.modelDir(context))
         }
     }
 
     internal fun closeDiagnostic() {
-        synchronized(nativeLock) {
-            if (!isReleased) { isReleased = true; recognizer.release() }
+        synchronized(this) {
+            if (!diagnosticClosed) {
+                diagnosticClosed = true
+                diagnosticRecognizer?.close()
+            }
         }
     }
 
@@ -145,29 +152,12 @@ class OfflineTranscriber private constructor(
         val buf = ByteBuffer.wrap(pcmData).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val samples = FloatArray(buf.remaining()) { buf.get().toFloat() / 32768f }
 
-        // Hold the native lock for the entire critical section. release()
-        // can run at any time (IME hidden, onTrimMemory) and would crash
-        // the JNI layer if it freed the ONNX session mid-call. Inside the
-        // lock we also check isReleased — VadRecorder may have captured
-        // this instance before release() ran, in which case we must NOT
-        // dereference the freed recognizer.
-        val transcript = synchronized(nativeLock) {
-            if (isReleased) {
-                Log.w(TAG, "transcribe called on released instance — dropping ${pcmData.size}B")
-                return@synchronized TimedTranscript("", emptyList())
-            }
-            val stream = recognizer.createStream()
-            stream.acceptWaveform(samples, sampleRate = 16000)
-            recognizer.decode(stream)
-            val result = recognizer.getResult(stream)
-            stream.release()
-            val words =
-                if (withWords) {
-                    WordTimestamps.fromTokens(result.tokens, result.timestamps, samples.size * 1000L / 16000)
-                } else {
-                    emptyList()
-                }
-            TimedTranscript(result.text.trim(), words)
+        val diagnostic = diagnosticRecognizer
+        val transcript = if (diagnostic == null) {
+            useRecognizer(context) { it.decode(samples, withWords) }
+        } else synchronized(this@OfflineTranscriber) {
+            check(!diagnosticClosed)
+            diagnostic.decode(samples, withWords)
         }
         val text = transcript.text
 
@@ -179,5 +169,4 @@ class OfflineTranscriber private constructor(
         Log.i(TAG, "Offline transcript: ${text.length} chars")
         transcript
     }
-
 }

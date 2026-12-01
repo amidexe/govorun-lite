@@ -1,0 +1,33 @@
+{
+  "repository": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/",
+  "commit": "127336e9f29d69607eab55982324b210279ae8c5",
+  "components": [
+    {
+      "upstreamFile": "RichInputConnection.java",
+      "upstreamSha256": "3a1436cd7768e96ac8341fd1505fc4f74638c9fd1ce7515af529dfa0f4b809c5",
+      "referenceMethods": [
+        "isBelatedExpectedUpdate",
+        "getWordRangeAtCursor",
+        "setComposingRegion",
+        "setComposingText",
+        "beginBatchEdit",
+        "endBatchEdit"
+      ],
+      "adaptedFiles": [
+        "AospCursorState.kt",
+        "AospWordRange.kt",
+        "WordComposition.kt"
+      ]
+    },
+    {
+      "upstreamFile": "InputLogic.java",
+      "upstreamSha256": "3f9dcd5d2040dd3aef0f56f13ac1f1573cb9ee93cddda165bc137269265f603d",
+      "referenceMethods": [
+        "restartSuggestionsOnWordTouchedByCursor"
+      ],
+      "adaptedFiles": [
+        "WordComposition.kt"
+      ]
+    }
+  ]
+}

@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
-# Downloads GigaAM v3 ONNX model files into app/src/main/assets/models/gigaam-v3/.
-# Total ~327 MB, gitignored — too large for regular git but served via GitHub Release.
+# Downloads GigaAM v4 ONNX model files into app/src/main/assets/models/gigaam-v4/.
+# Total ~248 MB, gitignored — too large for regular git but served via GitHub Release.
 # Files are verified by SHA-256 so a truncated or tampered download fails loud.
 set -euo pipefail
 
-RELEASE_TAG="model-gigaam-v3"
-BASE_URL="https://github.com/amidexe/govorun-lite/releases/download/${RELEASE_TAG}"
-DEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/app/src/main/assets/models/gigaam-v3"
+RELEASE_TAG="model-gigaam-v4-rnnt-int8-pc-r3"
+BASE_URL="${GOVORUN_MODEL_BASE_URL:-https://github.com/amidexe/govorun-lite/releases/download/${RELEASE_TAG}}"
+DEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/app/src/main/assets/models/gigaam-v4"
 
 mkdir -p "${DEST_DIR}"
 
 # Pinned SHA-256 hashes — must match the files published under the release tag above.
 FILES=(
-  "gigaam_v3_e2e_rnnt_decoder.onnx|781971998e6a355d6a714f6932a30eab295e7ba0d14fd7e0f78c83b87e811860"
-  "gigaam_v3_e2e_rnnt_encoder_int8.onnx|2cac62d0c270bd128f898f2be1a2d34780d524a6e9483888ebac7b00f97410f1"
-  "gigaam_v3_e2e_rnnt_joint.onnx|602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c"
-  "gigaam_v3_e2e_rnnt_tokens.txt|7ddf22514c42c531358182c81446a8159771e9921019f09ae743ea622d40221d"
+  "encoder.int8.onnx|1af20471da2556a18af2438b0729c62a020475f72b2f4fce5e01b6fc8f4357c3"
+  "decoder.onnx|db691eda65d762e8aeab25b58ccbc6d23d535ff584823b25b8de59d4441df26c"
+  "tokens.txt|612c6364586d5f263bff74576767e4282729f1bc7ff89d112ac2300cead6f0d9"
 )
 
 check_hash() {
@@ -46,8 +45,13 @@ for entry in "${FILES[@]}"; do
   echo "Fetch  ${filename}"
   temporary="$(mktemp "${DEST_DIR}/.${filename}.download.XXXXXX")"
   trap '[[ -z "${temporary:-}" ]] || rm -f -- "${temporary}"' EXIT
-  curl --fail --location --proto '=https' --tlsv1.2 --progress-bar \
-    --output "${temporary}" "${BASE_URL}/${filename}"
+  if [[ -n "${GOVORUN_MODEL_BASE_URL:-}" ]]; then
+    curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$temporary" "$BASE_URL/$filename"
+  elif command -v gh >/dev/null && gh release download "$RELEASE_TAG" --pattern "$filename" --output - > "$temporary" 2>/dev/null; then
+    :
+  else
+    curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$temporary" "$BASE_URL/$filename"
+  fi
 
   if ! check_hash "${temporary}" "${expected}"; then
     actual="$(sha256_file "${temporary}")"

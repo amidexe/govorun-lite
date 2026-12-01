@@ -7,6 +7,8 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     ptr,
 };
+#[cfg(target_os = "android")]
+mod dictation_terms;
 mod documents;
 mod session_host;
 mod session_ports;

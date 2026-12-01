@@ -57,9 +57,9 @@ impl Host {
                 .ok_or("recognition_model_unavailable")?
                 .join("Frameworks");
             Files {
-                model: models.join("gigaam-v3-e2e-rnnt-Q8_0.gguf"),
+                model: crate::model_store::recognizer_model(models),
                 vad: models.join("silero_vad.onnx"),
-                runtime: frameworks.join("CTranscribe.framework/CTranscribe"),
+                runtime: crate::model_store::recognizer_runtime(&frameworks),
                 vad_runtime: frameworks,
             }
         };
@@ -68,9 +68,9 @@ impl Host {
             let native = resources.join("native");
             let vad = native.join("runtimes/win-x64/native");
             Files {
-                model: models.join("gigaam-v3-e2e-rnnt-Q8_0.gguf"),
+                model: crate::model_store::recognizer_model(models),
                 vad: models.join("silero_vad.onnx"),
-                runtime: native.join("transcribe.dll"),
+                runtime: crate::model_store::recognizer_runtime(&native),
                 vad_runtime: if vad.join("sherpa-onnx-c-api.dll").is_file() {
                     vad
                 } else {

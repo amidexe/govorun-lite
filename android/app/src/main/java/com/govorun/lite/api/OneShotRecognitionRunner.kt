@@ -29,14 +29,16 @@ internal class OneShotRecognitionRunner(
 
     private suspend fun recognizeInMemory(withWords: Boolean): TimedTranscript {
         val pcm = PcmAudioReader.read(descriptor)
-        val transcriber = OfflineTranscriber.getInstance(context)
         // A clip of one phrase is usually push-to-talk: the person waits for it right now.
         return RecognitionSessionCoordinator.phrases.decode(PhraseQueue.Kind.LIVE) {
-            withTimeout(RecognitionApi.MAX_INFERENCE_MILLIS) {
-                if (withWords) {
-                    transcriber.transcribeTimed(pcm, RecognitionApi.SAMPLE_RATE_HZ, 2, 1)
-                } else {
-                    TimedTranscript(transcriber.transcribe(pcm, RecognitionApi.SAMPLE_RATE_HZ, 2, 1), emptyList())
+            OfflineTranscriber.withModelSession {
+                val transcriber = OfflineTranscriber.getInstance(context)
+                withTimeout(RecognitionApi.MAX_INFERENCE_MILLIS) {
+                    if (withWords) {
+                        transcriber.transcribeTimed(pcm, RecognitionApi.SAMPLE_RATE_HZ, 2, 1)
+                    } else {
+                        TimedTranscript(transcriber.transcribe(pcm, RecognitionApi.SAMPLE_RATE_HZ, 2, 1), emptyList())
+                    }
                 }
             }
         }.let { TimedTranscript(it.text.trim(), it.words) }

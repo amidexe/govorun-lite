@@ -1,0 +1,80 @@
+{
+  "source": "https://github.com/phosphor-icons/core",
+  "revision": "2b75f3ad12b420c9504ef05df8d2564a28f8500e",
+  "licence": "MIT; full notice in assets/third_party_licenses.txt",
+  "changes": "Convert SVGs to Android VectorDrawable with theme tint. Adapt Return and Caps Lock as described per asset.",
+  "assets": {
+    "ic_shift.xml": {
+      "source": "assets/regular/arrow-fat-up.svg",
+      "gitBlobSha": "331dd405df068318b63d820b40684f2f24cf31f6",
+      "svgSha256": "3cad9100936e2c8c4f6216420c4850f04281801c694c77939e8f79090a2f0333"
+    },
+    "ic_shift_active.xml": {
+      "source": "assets/fill/arrow-fat-up-fill.svg",
+      "gitBlobSha": "d94655d6cbd7e5fdbfa905ece6986e102c1dbc0b",
+      "svgSha256": "4f486616c136ed5819df3123843c21affe08a9e438f8a296fdcc3e81da8b4eaa"
+    },
+    "ic_caps_lock.xml": {
+      "source": "assets/fill/arrow-fat-up-fill.svg",
+      "gitBlobSha": "d94655d6cbd7e5fdbfa905ece6986e102c1dbc0b",
+      "svgSha256": "4f486616c136ed5819df3123843c21affe08a9e438f8a296fdcc3e81da8b4eaa",
+      "adaptation": "Shorten the arrow vertically and add a separate rounded bar beneath it."
+    },
+    "ic_backspace.xml": {
+      "source": "assets/regular/backspace.svg",
+      "gitBlobSha": "262a9f95513107899e07bbbb7cee63e83b16cd95",
+      "svgSha256": "4d0d07f12e8a2e735c9aa0dc843837a5e61bba3792be1196071e2aff6cd46723"
+    },
+    "ic_enter.xml": {
+      "source": "assets/regular/arrow-elbow-down-left.svg",
+      "gitBlobSha": "4f235b1390238128505a0a685384fd516cc5f1a9",
+      "svgSha256": "667d82b68aee2d7823efee351164ece1f22194506b645a65ecd9b9ba947c9985",
+      "adaptation": "Move right rail x184/200 to216/232, shorten its start y32 to136, translate(-12,-48). Preserve16-unit stroke and rounded terminals."
+    },
+    "ic_search.xml": {
+      "source": "assets/regular/magnifying-glass.svg",
+      "gitBlobSha": "2bdda58966a780a706bc622d719172899e822307",
+      "svgSha256": "f9fa2561978a9a3291e8ae0ebfcb651104f5069fade8f84871627bca68889cde"
+    },
+    "ic_done.xml": {
+      "source": "assets/regular/check.svg",
+      "gitBlobSha": "04b2e24229662362e380d5b08ed7e5e0498f105c",
+      "svgSha256": "cbb89a8c42f283d4f846eb935e05d88c1be04462f16480e068c0f82b9ce40b12"
+    },
+    "ic_arrow_forward.xml": {
+      "source": "assets/regular/arrow-right.svg",
+      "gitBlobSha": "7ef927ee191294774c75c796cb85311c4a0c01a1",
+      "svgSha256": "e45bc4a12592b8723110db42c6deffdf177e4fe7704cf50324963fa0a59b2d74"
+    },
+    "ic_send.xml": {
+      "source": "assets/regular/paper-plane-right.svg",
+      "gitBlobSha": "2710de6a425b5b11d5eb61dd66352b4a9453e788",
+      "svgSha256": "60c83f74dd5e1e2860dd2bb780afa6bec9f8b7d523a87c3e996c34b2d4c12d4c"
+    },
+    "ic_language.xml": {
+      "source": "assets/regular/globe.svg",
+      "gitBlobSha": "83b5ba0ffd2ec882034f4aa357ab80ca76063f4d",
+      "svgSha256": "3b53d207c09fc72de699c8b2149892e065b570b3ae144412ae53244b0a0f7977"
+    },
+    "ic_close.xml": {
+      "source": "assets/regular/x.svg",
+      "gitBlobSha": "2ee41d11cce14289f3b444174694acee017a4f9a",
+      "svgSha256": "7397b15e1fa66eaf6ff9b59fe91d483cb5c3bcf75b2fe052097ab6f0593b513a"
+    },
+    "ic_keyboard.xml": {
+      "source": "assets/regular/keyboard.svg",
+      "gitBlobSha": "89e1e61302a8da97147f75cbb58262c19a2840ae",
+      "svgSha256": "96646775c552eb7944a88071ec3d7b93f28fd0e19ae995cfb52957403e38422e"
+    },
+    "ic_emoji_pin.xml": {
+      "source": "assets/regular/push-pin.svg",
+      "gitBlobSha": "26dd7b80c9d4b6265ac9d14aa1a36a7092fe28be",
+      "svgSha256": "64c2dc8e17ac0dc1107990c1843654804f7960c35c49acdb5df5c45286910de1"
+    },
+    "ic_emoji_letters.xml": {
+      "source": "assets/regular/text-aa.svg",
+      "gitBlobSha": "ec412dc7dc832fbe4e239c541aae601f6398db77",
+      "svgSha256": "e964560ce335191f6bfc660ee8be894d6459561516152f9fceaddb0b8d00b0d2"
+    }
+  }
+}

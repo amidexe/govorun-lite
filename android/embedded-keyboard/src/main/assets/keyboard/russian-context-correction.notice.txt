@@ -1,0 +1,16 @@
+Russian short-word correction model (SCR1)
+Model SHA-256: d20676152e667e27e478e805481f91a4f88c69bdbae195c8da32dd348a9c6a5f
+
+The trained weights and aggregated edit counts use the following upstream datasets.
+No example sentences or individual error examples are stored in the model.
+
+UD Russian Taiga r2.17, CC BY-SA 4.0
+Authors and contributors: https://github.com/UniversalDependencies/UD_Russian-Taiga/tree/r2.17
+Training split: ru_taiga-ud-train-a.conllu
+Calibration split: ru_taiga-ud-dev.conllu
+License: https://creativecommons.org/licenses/by-sa/4.0/
+
+AI Forever spellcheck_benchmark, Apache 2.0
+https://huggingface.co/datasets/ai-forever/spellcheck_benchmark/tree/79c132b3c22913892088d62c948971a857d64ad1
+Training sources: RUSpellRU/train.json and MultidomainGold/train.json
+License: https://www.apache.org/licenses/LICENSE-2.0

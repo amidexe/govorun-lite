@@ -32,7 +32,7 @@ internal object RecognitionDiagnosticReport {
             appendLine("Говорун — диагностический отчёт v1")
             appendLine(system)
             appendLine("Набор: gigaam-samples-v1 · 11290 / 71250 мс")
-            appendLine("Движок: sherpa-onnx · GigaAM v3 E2E RNNT · ONNX")
+            appendLine("Движок: ONNX Runtime · GigaAM v4 E2E RNNT · ONNX")
             appendLine("Доступно в приложении: CPU (4 потока). GPU/NNAPI не используются этой сборкой.")
             appendLine()
             checks.forEach(::appendLine)

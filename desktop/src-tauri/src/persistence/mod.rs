@@ -362,6 +362,20 @@ impl AgentTransport for Transport {
                 .await
                 .map_err(|_| "storage_unavailable");
             }
+            if method.starts_with("storage.") && params["key"] == "dictionary.phonetics.v1" {
+                let store = self.documents.clone();
+                let method = method.to_owned();
+                return tokio::task::spawn_blocking(move || {
+                    let update = match method.as_str() {
+                        "storage.read" => None,
+                        "storage.write" if params["value"].is_object() =>
+                            Some((params["expectedRevision"].as_str(), &params["value"])),
+                        _ => return Err("invalid_parameters"),
+                    };
+                    store.db.local_document("dictionary.phonetics.v1", update)
+                        .map_err(|_| "storage_unavailable")
+                }).await.map_err(|_| "storage_unavailable")?;
+            }
             if method.starts_with("storage.") && params["key"].as_str().is_some_and(Self::handles) {
                 let method = method.to_string();
                 let store = self.documents.clone();

@@ -120,15 +120,21 @@ internal class RecordingMicrophone(context: Context, headset: Boolean) : AutoClo
                 input = audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { matches(it, sink) }
                 audio.communicationDevice?.id == sink.id && input != null
             })
-            val record = if (connected) input?.let { MicrophoneCapture.openDevice(bufferBytes, it) } else null
-            if (record != null && waiting(1_500) { routedTo(record, input!!) }) {
-                // Discard startup audio from any transient system route before delivering a frame.
-                val discard = ByteArray(bufferBytes)
-                var remaining = bufferBytes * 8
-                while (remaining > 0) {
-                    val read = record.read(discard, 0, discard.size, AudioRecord.READ_NON_BLOCKING)
-                    if (read <= 0) break
-                    remaining -= read
+            val opened = if (connected) input?.let { MicrophoneCapture.openDevice(bufferBytes, it) } else null
+            val record = opened?.record
+            var preserveStartup = opened?.alreadyOnPhone == true
+            if (record != null && waiting(1_500) {
+                    routedTo(record, input!!).also { if (!it) preserveStartup = false }
+                }) {
+                if (!preserveStartup) {
+                    // A route change can leave samples from the previous input in the buffer.
+                    val discard = ByteArray(bufferBytes)
+                    var remaining = bufferBytes * 8
+                    while (remaining > 0) {
+                        val read = record.read(discard, 0, minOf(discard.size, remaining), AudioRecord.READ_NON_BLOCKING)
+                        if (read <= 0) break
+                        remaining -= read
+                    }
                 }
                 synchronized(this) { active = candidate.copy(input = input); activeRevision = version }
                 return record
@@ -162,7 +168,7 @@ internal class RecordingMicrophone(context: Context, headset: Boolean) : AutoClo
         private val BLUETOOTH = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
         private fun matches(input: AudioDeviceInfo, output: AudioDeviceInfo): Boolean =
             input.type == output.type && (input.address == output.address || input.address.isEmpty() || output.address.isEmpty())
-        private fun routedTo(record: AudioRecord, input: AudioDeviceInfo): Boolean =
+        internal fun routedTo(record: AudioRecord, input: AudioDeviceInfo): Boolean =
             runCatching { record.routedDevice?.let { it.id == input.id || (input.type == AudioDeviceInfo.TYPE_BUILTIN_MIC && it.type == input.type) } == true }.getOrDefault(false)
     }
 }

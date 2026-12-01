@@ -1,10 +1,11 @@
 package com.govorun.lite.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,10 +40,13 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.regular.CheckCircle
 import com.adamglin.phosphoricons.regular.Clock
+import com.adamglin.phosphoricons.regular.Keyboard
 import com.adamglin.phosphoricons.regular.List
 import com.adamglin.phosphoricons.regular.Microphone
 import com.adamglin.phosphoricons.regular.Warning
-import com.product.ui.FeedSectionHeader as ProductFeedSectionHeader
+import com.product.ui.productCardColors
+import com.product.ui.FeedSectionHeader
+import com.product.ui.FeedCard
 import com.product.ui.ProductDivider
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
@@ -51,6 +55,7 @@ import com.product.ui.productFeedCard
 import com.product.ui.productScreenPadding
 import com.govorun.lite.network.NetworkPolicy
 import com.govorun.lite.ui.SubscriptionPaymentAlert
+import com.govorun.lite.ui.stylization.CustomStyleEditorScreen
 
 @Composable
 internal fun HomeScreen(
@@ -59,92 +64,132 @@ internal fun HomeScreen(
     notificationInvitation: (@Composable () -> Unit)? = null,
     announcement: com.govorun.lite.account.Announcement? = null,
     onCloseAnnouncement: (String) -> Unit = {},
+    updateCard: (@Composable () -> Unit)? = null,
     styleJustEnabled: Boolean = false,
     onlineServicePaused: Boolean = false,
     network: NetworkPolicy.Choice = NetworkPolicy.Choice(),
     openNetworkRequest: Int = 0,
+    onReturnToEditor: (() -> Unit)? = null,
     onEvent: (HomeEvent) -> Unit,
 ) {
-    val consentVisible = hasInlineStylizationConsent()
-    val productsNotice = if (state.newProducts) "Есть новый продукт" else null
-    HomeDrawerLayout(state.account, network, onEvent, openNetworkRequest, productsNotice) { openDrawer ->
-        ProductScaffold(
-            title = "Говорун",
-            navigationBadge = productsNotice,
-            navigationAction = ProductTopAction(
-                PhosphorIcons.Regular.List,
-                "Меню",
-                openDrawer,
-            ),
-        ) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(innerPadding),
-                contentPadding = productScreenPadding(),
-                verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
-            ) {
-                // The server's message for signed-in people goes first: a new version, news.
-                announcement?.let { item -> item(key = "announcement-" + item.id) {
-                    HomeAnnouncementCard(item, onOpen = { onEvent(HomeEvent.OpenLink(it)) }, onClose = { onCloseAnnouncement(item.id) })
-                } }
-                item { ReadinessCard(state, onEvent) }
-                state.lastDictation?.let { text -> item { LastDictationCard(text, state.lastDictationOriginal) } }
-                paymentAlert?.let { alert ->
-                    item { PaymentAlertCard(alert, onEvent) }
+    if (state.dictationSurface != null) {
+        SettingsHome(state, paymentAlert, notificationInvitation, announcement, onCloseAnnouncement,
+            updateCard, openNetworkRequest, onlineServicePaused, onReturnToEditor, onEvent)
+        return
+    }
+    if (state == HomeUiState.loading()) return
+    var editedStyleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorVisible by rememberSaveable { mutableStateOf(false) }
+    val homeState = rememberSaveableStateHolder()
+    if (editorVisible && state.ownServer == null) {
+        val preset = state.stylization.customStyles.firstOrNull { it.id == editedStyleId }
+        CustomStyleEditorScreen(
+            preset = preset,
+            onBack = { editorVisible = false },
+            onSave = { id, name, instruction, _ ->
+                onEvent(HomeEvent.SaveCustomStyle(id, name, instruction))
+                editorVisible = false
+            },
+            onDelete = preset?.let { style ->
+                { onEvent(HomeEvent.DeleteCustomStyle(style.id)); editorVisible = false }
+            },
+            showOptions = false,
+        )
+        return
+    }
+    homeState.SaveableStateProvider("home") {
+        val consentVisible = hasInlineStylizationConsent()
+        val productsNotice = if (state.newProducts) "Есть новый продукт" else null
+        HomeDrawerLayout(state.account, network, onEvent, openNetworkRequest, productsNotice) { openDrawer ->
+            ProductScaffold(
+                title = "Говорун",
+                navigationBadge = productsNotice,
+                navigationAction = ProductTopAction(
+                    PhosphorIcons.Regular.List,
+                    "Меню",
+                    openDrawer,
+                ),
+            ) { innerPadding ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(innerPadding),
+                    contentPadding = productScreenPadding(),
+                    verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
+                ) {
+                    // The server's message for signed-in people goes first: a new version, news.
+                    announcement?.let { item -> item(key = "announcement-" + item.id) {
+                        HomeAnnouncementCard(item, onOpen = { onEvent(HomeEvent.OpenLink(it)) }, onClose = { onCloseAnnouncement(item.id) })
+                    } }
+                    updateCard?.let { card -> item(key = "keyboard-test-update") { card() } }
+                    if (state.dictationSurface == null || state.issues.isNotEmpty()) {
+                        item(key = "readiness") { ReadinessCard(state, onEvent) }
+                    }
+                    state.lastDictation?.let { text ->
+                        item { Box(Modifier.feedCard()) { RecentDictation(text, state.lastDictationOriginal, settingsLayout = false) } }
+                    }
+                    paymentAlert?.let { alert ->
+                        item { PaymentAlertCard(alert, onEvent) }
+                    }
+                    state.ownServer?.let { offer ->
+                        item(key = "own-server") { StylePickerCard(offer, onEvent) }
+                    }
+                    if (consentVisible) item { InlineStylizationConsentCard() }
+                    else when (state.stylization.homeCard) {
+                        HomeStylizationCard.ACCESS_SETUP ->
+                            item { SubscriptionCard(state.stylization, onEvent) }
+                        HomeStylizationCard.STYLE_PICKER ->
+                            item(key = "govorun-styles") {
+                                StylePickerCard(
+                                    state.stylization,
+                                    onEvent,
+                                    justEnabled = styleJustEnabled && state.ownServer == null,
+                                    onlineServicePaused = onlineServicePaused,
+                                    pausedByOwnServer = state.ownServer != null,
+                                    onCustomEditor = { id ->
+                                        editedStyleId = id
+                                        editorVisible = true
+                                    },
+                                )
+                            }
+                        HomeStylizationCard.HIDDEN -> Unit
+                    }
+                    item(key = "statistics") {
+                        StatisticsCard(state.statistics, state.account.syncDecisionPending, onEvent)
+                    }
+                    if (shouldShowDictionaryCard(state.dictionary)) {
+                        item { Box(Modifier.feedCard()) { DictionaryCard(state.dictionary, onEvent) } }
+                    }
+                    if (!consentVisible) notificationInvitation?.let { invitation -> item { invitation() } }
                 }
-                if (consentVisible) item { InlineStylizationConsentCard() }
-                else when (state.stylization.homeCard) {
-                    HomeStylizationCard.ACCESS_SETUP ->
-                        item { SubscriptionCard(state.stylization, onEvent) }
-                    HomeStylizationCard.STYLE_PICKER ->
-                        item { StylePickerCard(state.stylization, onEvent, styleJustEnabled, onlineServicePaused) }
-                    HomeStylizationCard.HIDDEN -> Unit
-                }
-                item { StatisticsCard(state.statistics, state.account.syncDecisionPending, onEvent) }
-                if (shouldShowDictionaryCard(state.dictionary)) {
-                    item { DictionaryCard(state.dictionary, onEvent) }
-                }
-                if (!consentVisible) notificationInvitation?.let { invitation -> item { invitation() } }
             }
         }
     }
 }
 
 @Composable
-private fun PaymentAlertCard(
+internal fun PaymentAlertCard(
     alert: SubscriptionPaymentAlert,
     onEvent: (HomeEvent) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.feedCard(),
-        shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(ProductTokens.Spacing.Section),
-            verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    PhosphorIcons.Regular.Warning,
-                    contentDescription = null,
-                    modifier = Modifier.size(ProductTokens.Size.ActiveIcon),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-                Text(alert.title, style = MaterialTheme.typography.titleSmall)
+    com.product.ui.SettingsMessageCard(PhosphorIcons.Regular.Warning, alert.title) {
+        Text(alert.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { onEvent(HomeEvent.OpenSubscription) }) { Text("Открыть подписку") }
+    }
+}
+
+@Composable
+internal fun HomeRepairStep(issue: SetupIssue, onEvent: (HomeEvent) -> Unit) {
+    if (issue == SetupIssue.CHOOSE_SURFACE) {
+        SetupCard(listOf(issue), selectedSurface = true) { onEvent(HomeEvent.OpenDictationSurface) }
+    } else {
+        val content = issueContent(issue)
+        com.product.ui.SettingsMessageCard(content.icon, content.title) {
+            Text(content.body, style = MaterialTheme.typography.bodyMedium)
+            val action = when (issue) {
+                SetupIssue.ACCESSIBILITY, SetupIssue.ACCESSIBILITY_RESTART, SetupIssue.ACCESSIBILITY_SHORTCUT,
+                SetupIssue.OTHER_KEYBOARD -> "Выбрать способ ввода"
+                else -> "Восстановить диктовку"
             }
-            Text(
-                alert.body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = { onEvent(HomeEvent.OpenSubscription) }) {
-                Text("Открыть подписку")
-            }
+            androidx.compose.material3.Button(onClick = { onEvent(HomeEvent.RepairDictation) }) { Text(action) }
         }
     }
 }
@@ -155,14 +200,16 @@ private fun ReadinessCard(
     onEvent: (HomeEvent) -> Unit,
 ) {
     when {
-        state.issues.isNotEmpty() -> SetupCard(state.issues, onEvent)
-        state.ready -> ReadyStatusCard()
+        state.issues.isNotEmpty() -> SetupCard(state.issues, selectedSurface = state.dictationSurface != null, onIssue = { issue ->
+            onEvent(issueContent(issue).event)
+        })
+        state.ready -> ReadyStatusCard(state.keyboardReady, state.dictationSurface != null)
         else -> CheckingStatusCard()
     }
 }
 
 @Composable
-private fun ReadyStatusCard() {
+private fun ReadyStatusCard(keyboard: Boolean, hasSelectedSurface: Boolean) {
     val successColor = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
         ProductTokens.Color.Success
     } else {
@@ -171,9 +218,7 @@ private fun ReadyStatusCard() {
     Card(
         modifier = Modifier.feedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors = productCardColors(),
     ) {
         Row(
             modifier = Modifier
@@ -193,7 +238,7 @@ private fun ReadyStatusCard() {
             )
             Spacer(Modifier.width(ProductTokens.Spacing.Xl))
             Text(
-                "Всё готово",
+                if (keyboard) "Клавиатура готова" else if (hasSelectedSurface) "Птичка готова" else "Всё готово",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -211,9 +256,7 @@ private fun CheckingStatusCard() {
     Card(
         modifier = Modifier.feedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors = productCardColors(),
     ) {
         Row(
             modifier = Modifier
@@ -244,22 +287,47 @@ private fun CheckingStatusCard() {
 @Composable
 private fun SetupCard(
     issues: List<SetupIssue>,
-    onEvent: (HomeEvent) -> Unit,
+    selectedSurface: Boolean,
+    onIssue: (SetupIssue) -> Unit,
 ) {
+    if (selectedSurface) {
+        var expanded by rememberSaveable(issues) { mutableStateOf(true) }
+        com.product.ui.SettingsSection {
+            if (issues.size > 1) {
+                com.product.ui.SettingsLinkRow(PhosphorIcons.Regular.Warning, "Нужно настроить",
+                    value = if (expanded) "Свернуть" else "Показать", onClick = { expanded = !expanded })
+            }
+            if (issues.size == 1 || expanded) {
+                issues.forEach { issue ->
+                    if (issues.size > 1) CompactDivider()
+                    val info = issueContent(issue)
+                    if (issues.size == 1 && issue == SetupIssue.ACCESSIBILITY) {
+                        com.product.ui.SettingsLinkRow(PhosphorIcons.Regular.Warning, "Птичка отключена",
+                            value = "Настроить", onClick = { onIssue(issue) })
+                    } else {
+                        com.product.ui.SettingsLinkRow(info.icon, info.title, summary = info.body, onClick = { onIssue(issue) })
+                    }
+                }
+            }
+        }
+        return
+    }
+    val single = issues.singleOrNull()
+    if (single == SetupIssue.KEYBOARD || single == SetupIssue.OTHER_KEYBOARD) {
+        FeedCard { SetupIssueRow(single, onIssue) }
+        return
+    }
     var expanded by rememberSaveable(issues.map(SetupIssue::name)) {
         mutableStateOf(true)
     }
     Card(
         modifier = Modifier.feedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors = productCardColors(),
     ) {
         Column {
             FeedSectionHeader(
                 title = "Нужно настроить",
-                icon = PhosphorIcons.Regular.Warning,
                 count = issues.size,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
@@ -269,18 +337,18 @@ private fun SetupCard(
                     CompactDivider()
                     issues.forEachIndexed { index, issue ->
                         if (index > 0) CompactDivider()
-                        val content = issueContent(issue)
-                        ActionRow(
-                            icon = content.icon,
-                            title = content.title,
-                            body = content.body,
-                            onClick = { onEvent(content.event) },
-                        )
+                        SetupIssueRow(issue, onIssue)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SetupIssueRow(issue: SetupIssue, onIssue: (SetupIssue) -> Unit) {
+    val content = issueContent(issue)
+    ActionRow(content.icon, content.title, content.body) { onIssue(issue) }
 }
 
 private data class IssueContent(
@@ -293,20 +361,36 @@ private data class IssueContent(
 private fun issueContent(issue: SetupIssue): IssueContent = when (issue) {
     SetupIssue.MICROPHONE -> IssueContent(
         PhosphorIcons.Regular.Microphone,
-        "Разрешите микрофон",
-        "Аудио остаётся на телефоне",
-        HomeEvent.OpenAppDetails,
+        "Разрешите доступ к микрофону",
+        "Микрофон нужен для записи речи.",
+        HomeEvent.RequestMicrophone,
+    )
+    SetupIssue.CHOOSE_SURFACE -> IssueContent(PhosphorIcons.Regular.Microphone, "Как будете диктовать?",
+        "Выбрать клавиатуру Говоруна или птичку", HomeEvent.OpenDictationSurface)
+    SetupIssue.ENABLE_KEYBOARD -> IssueContent(PhosphorIcons.Regular.Keyboard, "Включить клавиатуру Говоруна",
+        "Открыть список клавиатур Android", HomeEvent.EnableKeyboard)
+    SetupIssue.KEYBOARD -> IssueContent(
+        PhosphorIcons.Regular.Keyboard,
+        "Выбрать клавиатуру Говоруна",
+        "Сейчас выбрана другая клавиатура",
+        HomeEvent.PickKeyboard,
+    )
+    SetupIssue.OTHER_KEYBOARD -> IssueContent(
+        PhosphorIcons.Regular.Keyboard,
+        "Выбрать клавиатуру для птички",
+        "Птичка работает с другой клавиатурой",
+        HomeEvent.OpenDictationSurface,
     )
     SetupIssue.ACCESSIBILITY -> IssueContent(
         PhosphorIcons.Regular.CheckCircle,
-        "Включите Говоруна",
-        "Чтобы вставлять текст в активное поле",
+        "Плавающая кнопка отключена",
+        "Чтобы снова диктовать с другой клавиатурой, включите «Говорун — голосовой ввод» в спецвозможностях Android.",
         HomeEvent.OpenAccessibility,
     )
     SetupIssue.ACCESSIBILITY_RESTART -> IssueContent(
         PhosphorIcons.Regular.Warning,
-        "Перезапустите Говоруна",
-        "Выключите и снова включите службу",
+        "Переподключите птичку",
+        "В Android выключите и снова включите «Говорун — голосовой ввод»",
         HomeEvent.OpenAccessibility,
     )
     SetupIssue.AUTOSTART -> IssueContent(
@@ -334,6 +418,8 @@ internal fun ActionRow(
     icon: ImageVector,
     title: String,
     body: String,
+    iconColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    bodyMaxLines: Int = 1,
     onClick: () -> Unit,
 ) {
     Surface(onClick = onClick, color = Color.Transparent) {
@@ -351,7 +437,7 @@ internal fun ActionRow(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(ProductTokens.Size.ActiveIcon),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = iconColor,
             )
             Spacer(Modifier.width(ProductTokens.Spacing.Xl))
             Column(modifier = Modifier.weight(1f)) {
@@ -360,7 +446,7 @@ internal fun ActionRow(
                     body,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = bodyMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -375,29 +461,6 @@ internal fun ActionRow(
 }
 
 internal fun Modifier.feedCard(): Modifier = this.productFeedCard()
-
-@Composable
-internal fun FeedSectionHeader(
-    title: String,
-    icon: ImageVector? = null,
-    trailingText: String? = null,
-    count: Int? = null,
-    expanded: Boolean? = null,
-    onToggle: (() -> Unit)? = null,
-    trailingTextColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    ProductFeedSectionHeader(
-        title = title,
-        icon = icon,
-        trailingText = trailingText,
-        count = count,
-        expanded = expanded,
-        onToggle = onToggle,
-        trailingTextColor = trailingTextColor,
-        actions = actions,
-    )
-}
 
 @Composable
 internal fun CompactDivider() {

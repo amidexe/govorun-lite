@@ -7,5 +7,6 @@ data class SelfHostConfiguration(
     val `prompt`: String,
     val `provider`: SelfHostProvider,
     val `proxyEnabled`: Boolean,
-    val `proxyURL`: String
+    val `proxyURL`: String,
+    val `reasoningEffort`: SelfHostReasoningEffort
 )

@@ -1,10 +1,12 @@
 package com.govorun.lite.ui.home
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.AlertDialog
+import com.product.ui.pageBackdrop
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,13 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Badge
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -59,6 +61,7 @@ internal fun HomeDrawerLayout(
     onEvent: (HomeEvent) -> Unit,
     openNetworkRequest: Int,
     productsNotice: String? = null,
+    showAccount: Boolean = true,
     content: @Composable (openDrawer: () -> Unit) -> Unit,
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -69,38 +72,44 @@ internal fun HomeDrawerLayout(
     val toggleOffline = {
         if (network.offline) onEvent(HomeEvent.SetOffline(false)) else confirmOffline = true
     }
-    val navigate: (HomeEvent) -> Unit = { event ->
+    val closeThen: (() -> Unit) -> Unit = { action ->
         scope.launch {
             drawerState.close()
-            onEvent(event)
+            action()
         }
     }
+
+    val navigate: (HomeEvent) -> Unit = { event -> closeThen { onEvent(event) } }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
             // Offline stays directly above Settings, as in Echo, outside the scrolling navigation.
             ModalDrawerSheet(
-                drawerContainerColor = MaterialTheme.colorScheme.background,
+                drawerContainerColor = MaterialTheme.colorScheme.pageBackdrop,
                 modifier = Modifier.width(300.dp).fillMaxHeight(),
             ) {
                 Column(Modifier.fillMaxHeight()) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         DrawerHeader()
-                        DrawerItem(
-                            PhosphorIcons.Regular.UserCircle,
-                            if (account.signedIn) account.displayName else "Войти",
-                        ) { navigate(HomeEvent.OpenAccount) }
-                        DrawerDivider()
+                        if (showAccount) {
+                            DrawerItem(
+                                PhosphorIcons.Regular.UserCircle,
+                                if (account.signedIn) account.displayName else "Войти",
+                            ) { navigate(HomeEvent.OpenAccount) }
+                        }
                         DrawerItem(PhosphorIcons.Regular.Star, "Оставить отзыв") { navigate(HomeEvent.OpenReview) }
-                        DrawerItem(PhosphorIcons.Regular.SquaresFour, "Наши продукты", notice = productsNotice,
+                        DrawerItem(
+                            PhosphorIcons.Regular.SquaresFour, "Наши продукты", notice = productsNotice,
                             trailing = { if (productsNotice != null) Badge(containerColor = MaterialTheme.colorScheme.primary) },
                         ) { navigate(HomeEvent.OpenProducts) }
                     }
-                    DrawerDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+                    )
                     DrawerItem(
                         PhosphorIcons.Regular.CloudSlash, "Офлайн", checked = network.offline,
-                        trailing = { Switch(checked = network.offline, onCheckedChange = null) },
                     ) { toggleOffline() }
                     DrawerItem(PhosphorIcons.Regular.Gear, "Настройки") { navigate(HomeEvent.OpenSettings) }
                     Spacer(Modifier.height(16.dp))
@@ -110,7 +119,7 @@ internal fun HomeDrawerLayout(
     ) {
         content { scope.launch { drawerState.open() } }
     }
-    if (confirmOffline) AlertDialog(
+    if (confirmOffline) ProductAlertDialog(
         onDismissRequest = { confirmOffline = false },
         title = { Text("Включить «Офлайн»?") },
         text = { Text("Умные функции будут недоступны.") },
@@ -129,15 +138,6 @@ private fun DrawerHeader() {
 }
 
 @Composable
-private fun DrawerDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-    )
-}
-
-/** One row of the menu, as Echo's: a quiet outline icon, an ordinary label and, for a switch, the switch at the end. */
-@Composable
 private fun DrawerItem(
     icon: ImageVector,
     title: String,
@@ -146,13 +146,16 @@ private fun DrawerItem(
     notice: String? = null,
     onClick: () -> Unit,
 ) {
+    val interaction = if (checked == null) null else remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
-            .semantics { if (notice != null) stateDescription = notice }
             .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(50))
-            .then(if (checked == null) Modifier.clickable(onClick = onClick) else Modifier.toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = { onClick() }))
+            .clip(CircleShape)
+            .semantics { if (notice != null) stateDescription = notice }
+            .then(if (checked == null) Modifier.clickable(onClick = onClick)
+                else Modifier.toggleable(checked, interactionSource = interaction, indication = null,
+                    role = androidx.compose.ui.semantics.Role.Switch, onValueChange = { onClick() }))
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -160,6 +163,7 @@ private fun DrawerItem(
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        trailing?.invoke()
+        if (checked == null) trailing?.invoke()
+        else Switch(checked = checked, onCheckedChange = null, interactionSource = interaction)
     }
 }

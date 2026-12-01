@@ -9,6 +9,7 @@ schema = ["dep:schemars"]
 private-fixtures = []
 
 [dependencies]
+govorun-terms = { path = "../govorun-terms" }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio.workspace = true

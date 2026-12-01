@@ -222,6 +222,7 @@ class RecognitionService : Service() {
                 identity.uid, identity.packageName, safeSessionId, pcmStream, minimumSilenceSeconds, safeCallback,
                 ContinuousRecognitionProfile.wordTimestampsRequested(profile),
                 ContinuousRecognitionProfile.dictationSignalRequested(profile), ContinuousRecognitionProfile.isFile(profile),
+                ContinuousRecognitionProfile.fileSpeechFilterRequested(profile),
             )
         if (!registerExternal(session)) {
             pcmStream.closeQuietly()
@@ -374,6 +375,7 @@ class RecognitionService : Service() {
         private val callback: IContinuousRecognitionCallback,
         private val wordTimestamps: Boolean = false,
         dictationSignal: Boolean = false, private val prepared: Boolean = false,
+        private val fileSpeechFilter: Boolean = false,
     ) : RecognitionProviderSession {
         override var recognitionLease: RecognitionSessionArbiter.Lease? = null
         private val terminal = AtomicBoolean(false)
@@ -405,15 +407,12 @@ class RecognitionService : Service() {
                             descriptor = descriptor,
                             minimumSilenceSeconds = minimumSilenceSeconds,
                             onReady = { runCatching { callback.onReady(sessionId) } },
-                            onSpeechState = { active ->
-                                runCatching { callback.onSpeechStateChanged(sessionId, active) }
-                            },
-                            onResult = { sequence, text ->
-                                runCatching { callback.onFinalResult(sessionId, sequence, text) }
-                            },
+                            onSpeechState = { active -> runCatching { callback.onSpeechStateChanged(sessionId, active) } },
+                            onResult = { sequence, text -> runCatching { callback.onFinalResult(sessionId, sequence, text) } },
                             onTimedResult = if (wordTimestamps) ::deliverTimed else null,
                             hold = hold,
                             yieldToDictation = recordingWait, prepared = prepared,
+                            fileSpeechFilter = fileSpeechFilter,
                         ).also { pipeline = it }.run()
                         finishStopped()
                     } catch (_: CancellationException) {

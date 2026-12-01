@@ -26,21 +26,50 @@ internal object StylizationStylePreferences {
         root.put(value, CustomStyleBinding.options(options).put("emojiEnabled", options.emojiEnabled))
         preferences(context).edit().putString(KEY_OPTIONS, root.toString()).apply()
     }
-    fun appProfiles(context: Context): Map<String, ApplicationStyleProfile> = runCatching {
+    fun autoImprovementExclusions(context: Context): Set<String> =
+        DictationAppRules.chats(context) + DictationAppRules.individualOff(context)
+
+    /** An explicitly empty v2 map means the user removed the old rules. */
+    fun migrateLegacyAppRules(context: Context) {
+        val prefs = preferences(context)
+        if (prefs.contains(KEY_APP_PROFILES)) return
+        val legacy = prefs.getString("stylization_app_style_rules_v1", null) ?: return
+        val old = runCatching { JSONObject(legacy) }.getOrNull() ?: return
+        val profiles = JSONObject()
+        for (pkg in old.keys()) {
+            val style = old.opt(pkg) as? String ?: continue
+            profiles.put(pkg, JSONObject().put("styleValue", style))
+        }
+        val result = profileDecision(JSONObject().put("kind", "profiles").put("profiles", profiles))
+        prefs.edit().putString(KEY_APP_PROFILES, result.getJSONObject("profiles").toString()).apply()
+    }
+
+    fun appProfiles(context: Context): Map<String, ApplicationStyleProfile> = if (!preferences(context).contains(KEY_APP_PROFILES)) emptyMap() else runCatching {
         val values = profileDecision(JSONObject().put("kind", "profiles").put("profiles", profileObject(context))).getJSONObject("profiles")
         values.keys().asSequence().associateWith { key -> ApplicationStyleProfile.read(values.getJSONObject(key)) }
     }.getOrDefault(emptyMap())
-    fun setAppProfile(context: Context, packageName: String, profile: ApplicationStyleProfile?) {
-        val result = profileDecision(JSONObject().put("kind", "update").put("profiles", profileObject(context))
-            .put("package", packageName).put("profile", profile?.wire() ?: JSONObject.NULL))
-        preferences(context).edit().putString(KEY_APP_PROFILES, result.getJSONObject("profiles").toString()).apply()
+    fun setAppProfile(context: Context, packageName: String, profile: ApplicationStyleProfile?) =
+        setAppProfiles(context, setOf(packageName), profile)
+
+    @Synchronized
+    fun setAppProfiles(context: Context, packages: Set<String>, profile: ApplicationStyleProfile?) {
+        if (packages.isEmpty()) return
+        val command = JSONObject().put("kind", "update").put("profile", profile?.wire() ?: JSONObject.NULL)
+        var profiles = profileObject(context)
+        for (name in packages) {
+            profiles = profileDecision(command.put("profiles", profiles).put("package", name)).getJSONObject("profiles")
+        }
+        preferences(context).edit().putString(KEY_APP_PROFILES, profiles.toString()).apply()
+        (context.applicationContext as? com.govorun.lite.LiteApp)?.keyboardSettingsChanged()
     }
-    /** The style for [packageName] by its rule, or by [styleValue] chosen for one text, with that style's own options. */
-    fun resolve(context: Context, packageName: String?, styleValue: String? = null): ResolvedStylizationStyle {
-        val profiles = profileObject(context)
-        if (packageName != null && styleValue != null) profiles.put(packageName, ApplicationStyleProfile(styleValue).wire())
-        val result = call(context, JSONObject().put("kind", "resolve").put("package", packageName)
-            .put("profiles", profiles))
+    /** Application exclusions apply when starting automatic dictation. Explicit edits use the selected style. */
+    fun resolve(context: Context, packageName: String?, styleValue: String? = null,
+                explicitDictationStyle: Boolean = false, forAutomaticDictation: Boolean = false): ResolvedStylizationStyle {
+        val command = JSONObject().put("kind", "resolve").put("explicitDictationStyle", explicitDictationStyle)
+        if (styleValue != null) command.put("styleValue", styleValue)
+        else if (!forAutomaticDictation || packageName == null) command.put("profiles", JSONObject())
+        else command.put("package", packageName).put("profiles", profileObject(context))
+        val result = call(context, command)
         val payload = result.getJSONObject("options")
         return ResolvedStylizationStyle(result.getBoolean("enabled"), TextStyle.fromApiId(payload.getString("style")),
             result.optJSONObject("preset")?.let(CustomStyleBinding::preset), styleOptions(payload))

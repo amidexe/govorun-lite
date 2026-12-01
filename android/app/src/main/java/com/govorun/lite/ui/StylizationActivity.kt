@@ -27,7 +27,6 @@ import com.govorun.lite.settings.AndroidStylizationSettings
 import com.govorun.lite.stylization.AndroidCustomStyles
 import com.govorun.lite.stylization.CustomStyleDraftSession
 import com.govorun.lite.stylization.CustomStylePresets
-import com.govorun.lite.stylization.SelfHostedStylePresets
 import com.govorun.lite.stylization.StylizationConsent
 import com.govorun.lite.stylization.StylizationServerMode
 import com.govorun.lite.stylization.StylizationServerPreferences
@@ -37,8 +36,14 @@ import com.govorun.lite.stylization.styleProcessingPresentation
 import com.govorun.lite.ui.design.GovorunTheme
 import com.govorun.lite.ui.stylization.StylizationScreen
 import com.govorun.lite.ui.stylization.StylizationUiState
+import com.govorun.lite.util.DictationSurface
+import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.Prefs
+import com.govorun.lite.util.RecordingModePrefs
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.govorun.lite.stylization.SelfHostedStylePresets
 
 class StylizationActivity : AppCompatActivity() {
     private val officialConfigured = BuildConfig.OFFICIAL_STYLES_API_URL.startsWith("https://") &&
@@ -46,6 +51,7 @@ class StylizationActivity : AppCompatActivity() {
     private val configured = officialConfigured
     private var state by mutableStateOf(StylizationUiState())
     private var customStyleEditorOpen = false
+    private var changingServer = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -62,26 +68,27 @@ class StylizationActivity : AppCompatActivity() {
                     ),
                     onBack = ::finish,
                     onToggle = ::toggleStylization,
+                    onHoldPlain = { plain ->
+                        RecordingModePrefs.setHoldPlain(this, plain)
+                        state = state.copy(holdPlain = plain)
+                        (application as com.govorun.lite.LiteApp).keyboardSettingsChanged()
+                    },
+                    onAutoImprovementExclusions = { startActivity(Intent(this, StylizationAppRulesActivity::class.java)) },
                     onEmojiModeChange = ::setEmojiMode,
                     onReducedPunctuationChange = ::setReducedPunctuationEnabled,
                     onProfanityFilterChange = ::setProfanityFilterEnabled,
                     onStyle = ::selectStyle,
-                    onSelfHostedGeneral = ::selectSelfHostedGeneral,
                     onCustomStyle = ::selectCustomStyle,
                     onSaveCustomStyle = ::saveCustomStyle,
                     onDeleteCustomStyle = ::deleteCustomStyle,
                     onCustomEditorVisibilityChange = ::setCustomEditorVisible,
                     onReadTerms = { openOnlineProcessingDocuments(this) },
-                    onOpenAccess = {
-                        startActivity(Intent(this, SubscriptionActivity::class.java))
-                    },
+                    onOpenAccess = ::openAccess,
                     onAcceptTerms = ::acceptTerms,
-                    onAppRules = {
-                        startActivity(Intent(this, StylizationAppRulesActivity::class.java))
-                    },
-                    onOpenSelfHostedServer = {
-                        startActivity(Intent(this, SelfHostedServerActivity::class.java))
-                    },
+                    onChooseServer = ::chooseServer,
+                    onEditServer = { id -> if (!changingServer) startActivity(SelfHostedServerActivity.connection(this, id)) },
+                    onSelectPrompt = ::selectPrompt,
+                    onEditPrompt = { id -> if (!changingServer) startActivity(SelfHostedServerActivity.prompt(this, id)) },
                     onDismissNotice = {
                         state = state.copy(notice = null)
                     },
@@ -131,76 +138,87 @@ class StylizationActivity : AppCompatActivity() {
     }
 
     private fun toggleStylization(requested: Boolean) {
-        if (state.selfHosted) return
-        if (!requested) {
-            if (state.selfHosted) {
-                StylizationServerPreferences.setStylizationEnabled(this, false)
-            } else {
-                AndroidStylizationSettings.create(this).setEnabled(false)
-            }
-            state = state.copy(enabled = false)
-            return
-        }
-        if (!state.canEnable) {
-            if (state.selfHosted) {
-                startActivity(Intent(this, SelfHostedServerActivity::class.java))
-                return
-            }
-            if (officialConfigured) {
-                startActivity(Intent(this, SubscriptionActivity::class.java))
-                return
-            }
-            state = state.copy(
-                notice = if (configured) {
-                    state.status.ifBlank {
-                        getString(R.string.stylization_enable_temporarily_unavailable)
-                    }
-                } else {
-                    getString(R.string.stylization_enable_not_configured)
-                },
-            )
-            return
-        }
         if (state.selfHosted) {
-            StylizationServerPreferences.setStylizationEnabled(this, true)
-            state = state.copy(enabled = true, status = selfHostedStatus())
+            updateServerChoice { StylizationServerPreferences.setStylizationEnabled(this, requested); true }
             return
         }
-        StylizationConsent.requestEnable(this) { confirmed ->
-            state = state.copy(enabled = confirmed)
+        if (!requested) {
+            AndroidStylizationSettings.create(this).setEnabled(false)
+            applyOfficialAccess()
+        } else {
+            StylizationConsent.requestEnable(this, enableAutomatic = true) { applyOfficialAccess() }
         }
     }
 
-    private fun selfHostedStatus(): String = when {
-        StylizationServerPreferences.isVerified(this) -> "Сервер работает"
-        !StylizationServerPreferences.settings(this).isComplete -> "Настройте свой сервер"
-        StylizationServerPreferences.stylizationEnabled(this) -> "Свой сервер · стилизация включена"
-        else -> "Свой сервер настроен · стилизация отключена"
+    private fun chooseServer(id: String?) {
+        if (changingServer) return
+        val connection = state.connections.find { it.id == id }
+        if (connection != null && !connection.settings.hasConsent) {
+            startActivity(SelfHostedServerActivity.connection(this, id, select = true))
+            return
+        }
+        updateServerChoice { StylizationServerPreferences.chooseConnection(this, id) }
     }
 
-    private fun selfHostedStyleTitle(): String {
-        val selected = StylizationServerPreferences.selectedStyle(this)
-        if (selected == StylizationServerPreferences.GENERAL_STYLE) return "Общий"
-        val id = selected.removePrefix("custom:")
-        return SelfHostedStylePresets.list(this).firstOrNull { it.id == id }?.name ?: "Общий"
+    private fun selectPrompt(id: String?) {
+        if (changingServer) return
+        if (id != null && StylizationServerPreferences.selfHostedRoute(this, manualEdit = true) == null) {
+            val active = state.connections.find { it.id == state.activeServerId }
+            startActivity(SelfHostedServerActivity.connection(this, active?.id, select = active != null))
+            return
+        }
+        updateServerChoice {
+            StylizationServerPreferences.chooseDictationPrompt(this, id, updateEnabled = false)
+        }
     }
 
-    private fun selfHostedActiveCustomStyleId(): String? =
-        StylizationServerPreferences.selectedStyle(this)
-            .takeIf { it.startsWith("custom:") }
-            ?.removePrefix("custom:")
+    private fun updateServerChoice(save: () -> Boolean) {
+        changingServer = true
+        lifecycleScope.launch {
+            try {
+                if (withContext(Dispatchers.IO) { save() }) {
+                    (application as com.govorun.lite.LiteApp).keyboardSettingsChanged()
+                } else state = state.copy(notice = "Не удалось сохранить выбор. Попробуйте ещё раз.")
+                applyOfficialAccess()
+            } finally { changingServer = false }
+        }
+    }
+
+    private fun openAccess() {
+        if (com.govorun.lite.network.NetworkPolicy.activeRefusal(this) != null) {
+            state = state.copy(notice = getString(R.string.stylization_service_temporarily_unavailable))
+        } else if (!GovorunAccountRepository.state.value.signedIn) {
+            startActivity(Intent(this, AccountActivity::class.java)
+                .putExtra(AccountActivity.EXTRA_RETURN_TO_STYLIZATION, true))
+        } else {
+            startActivity(Intent(this, SubscriptionActivity::class.java))
+        }
+    }
 
     private fun applyOfficialAccess() {
         val account = GovorunAccountRepository.state.value
         val localConsent = Prefs.hasStylizationConsent(this, StylizationTerms.CURRENT_VERSION)
-        val enabled = officialStyleSelected(Prefs.isStylizationEnabled(this), account)
+        val own = StylizationServerPreferences.mode(this) == StylizationServerMode.SELF_HOSTED
+        val enabled = if (own) StylizationServerPreferences.stylizationEnabled(this)
+            else officialStyleSelected(Prefs.isStylizationEnabled(this), account)
+        val keyboard = DictationSurfaceSettings.current(this) == DictationSurface.KEYBOARD
         val processing = account.styleProcessingPresentation()
         state = state.copy(
             configured = officialConfigured,
             enabled = enabled,
+            signedIn = account.signedIn,
             canEnable = account.hasEntitlement,
-            selfHosted = StylizationServerPreferences.mode(this) == StylizationServerMode.SELF_HOSTED,
-            serverVerified = false,
+            selfHosted = own,
+            reviewAppRules = !own && com.govorun.lite.stylization.AppDictationImprovement.needsReview(this) &&
+                com.govorun.lite.ui.filter.manualRules(this).isNotEmpty(),
+            keyboard = keyboard,
+            holdPlain = RecordingModePrefs.isHoldPlain(this),
+            connections = StylizationServerPreferences.connections(this),
+            activeServerId = StylizationServerPreferences.selectedConnectionId(this),
+            ownPrompts = if (own) SelfHostedStylePresets.list(this) else emptyList(),
+            hasGeneralPrompt = own && StylizationServerPreferences.settings(this).generalPrompt.isNotBlank(),
+            selectedOwnPrompt = if (own &&
+                StylizationServerPreferences.resolvedPrompt(this) != null) StylizationServerPreferences.selectedStyle(this) else null,
             status = officialStatus(),
             hasAccess = account.hasEntitlement,
             termsAccepted = !currentOnlineTermsActionRequired(localConsent, account),
@@ -210,11 +228,11 @@ class StylizationActivity : AppCompatActivity() {
     }
 
     private fun acceptTerms() {
-        StylizationConsent.requestEnable(this) { confirmed ->
+        StylizationConsent.requestEnable(this) { _ ->
             val account = GovorunAccountRepository.state.value
             val localConsent = Prefs.hasStylizationConsent(this, StylizationTerms.CURRENT_VERSION)
             state = state.copy(
-                enabled = confirmed,
+                enabled = Prefs.isStylizationEnabled(this),
                 termsAccepted = !currentOnlineTermsActionRequired(localConsent, account),
             )
         }
@@ -247,7 +265,6 @@ class StylizationActivity : AppCompatActivity() {
 
     private fun setProfanityFilterEnabled(enabled: Boolean) {
         if (state.selfHosted) return
-        if (!state.enabled) return
         StylizationStylePreferences.setSelectedOptions(
             this,
             StylizationStylePreferences.optionsForSelected(this).copy(
@@ -263,7 +280,6 @@ class StylizationActivity : AppCompatActivity() {
 
     private fun setEmojiMode(mode: EmojiMode) {
         if (state.selfHosted) return
-        if (!state.enabled) return
         StylizationStylePreferences.setSelectedOptions(
             this,
             StylizationStylePreferences.optionsForSelected(this).withEmojiMode(mode),
@@ -278,7 +294,6 @@ class StylizationActivity : AppCompatActivity() {
 
     private fun setReducedPunctuationEnabled(enabled: Boolean) {
         if (state.selfHosted) return
-        if (!state.enabled) return
         val punctuation = if (enabled) PunctuationMode.LESS else PunctuationMode.NORMAL
         StylizationStylePreferences.setSelectedOptions(
             this,
@@ -296,13 +311,6 @@ class StylizationActivity : AppCompatActivity() {
 
     private fun selectStyle(style: TextStyle) {
         if (state.selfHosted) return
-        if (!state.enabled) {
-            if (!state.canEnable) return
-            StylizationConsent.requestEnable(this, requestedStyle = style.apiId) {
-                applyOfficialAccess(); refreshPortablePreferences()
-            }
-            return
-        }
         if (style == TextStyle.CUSTOM &&
             !CustomStylePolicy.isValid(state.customInstruction)
         ) {
@@ -320,59 +328,23 @@ class StylizationActivity : AppCompatActivity() {
 
     private fun selectCustomStyle(id: String) {
         if (state.selfHosted) return
-        if (state.selfHosted) {
-            if (!state.canEnable || !StylizationServerPreferences.selectCustom(this, id)) return
-            StylizationServerPreferences.setStylizationEnabled(this, true)
-            applyOfficialAccess()
-            return
-        }
-        if (!state.enabled) {
-            if (!state.canEnable) return
-            StylizationConsent.requestEnable(this, requestedStyle = "custom:$id") {
-                applyOfficialAccess(); refreshPortablePreferences()
-            }
-            return
-        }
         if (!AndroidCustomStyles.create(this).select(id)) return
         refreshPortablePreferences()
     }
 
-    private fun selectSelfHostedGeneral() {
-        if (!state.selfHosted || !state.canEnable) return
-        StylizationServerPreferences.selectGeneral(this)
-        StylizationServerPreferences.setStylizationEnabled(this, true)
-        applyOfficialAccess()
-    }
-
     private fun saveCustomStyle(id: String?, name: String, instruction: String, options: com.govorun.lite.model.stylization.StyleOptions) {
         if (state.selfHosted) return
-        if (state.selfHosted) {
-            val saved = SelfHostedStylePresets.save(this, id, name, instruction) ?: return
-            StylizationServerPreferences.selectCustom(this, saved.id)
-            StylizationServerPreferences.setStylizationEnabled(this, true)
-            applyOfficialAccess()
-            return
-        }
         AndroidCustomStyles.create(this).saveInLibrary(id, name, instruction, options) ?: return
         refreshPortablePreferences()
     }
 
     private fun deleteCustomStyle(id: String) {
         if (state.selfHosted) return
-        if (state.selfHosted) SelfHostedStylePresets.delete(this, id)
-        else AndroidCustomStyles.create(this).delete(id)
-        if (state.selfHosted &&
-            StylizationServerPreferences.selectedStyle(this) == "custom:$id"
-        ) {
-            StylizationServerPreferences.selectGeneral(this)
-            applyOfficialAccess()
-            return
-        }
+        AndroidCustomStyles.create(this).delete(id)
         refreshPortablePreferences()
     }
 
     private fun setCustomInstruction(value: String) {
-        if (!state.enabled) return
         val instruction = CustomStylePolicy.normalize(value)
         if (!CustomStylePolicy.isValid(instruction)) return
         AndroidCustomStyles.create(this).saveActiveInstruction(instruction) ?: return

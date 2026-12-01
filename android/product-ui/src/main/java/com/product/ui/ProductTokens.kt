@@ -45,14 +45,28 @@ object ProductTokens {
     }
 
     object Size {
+        val KeyboardToolbarIcon = 24.dp
         val TouchTarget = 48.dp
         val Row = 48.dp
         val TopBarNavigationIcon = 20.dp
         val TopBarActionIcon = 18.dp
         val SlotIcon = 14.dp
         val ActiveIcon = 18.dp
-        val CompactSwitchWidth = 34.dp
-        val CompactSwitchHeight = 20.dp
+        val TextEditMenuWidth = 280.dp
+    }
+
+    object Settings {
+        val Row = 62.dp
+        val Action = 52.dp
+        val RowInset = 18.dp
+        val LeadingIcon = 22.dp
+        val IconGap = 16.dp
+        val CellGap = 2.dp
+        val GroupGap = 18.dp
+        val GroupRadius = 22.dp
+        val CellRadius = 4.dp
+        val SheetRadius = 28.dp
+        val BackButton = 38.dp
     }
 
     object Alpha {

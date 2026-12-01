@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from the regular text-aa and check icons by Phosphor Icons, MIT. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="256" android:viewportHeight="256">
+    <group android:translateX="17" android:translateY="30">
+        <path android:fillColor="#FF000000" android:pathData="M87.24,52.59a8,8,0,0,0-14.48,0l-64,136a8,8,0,1,0,14.48,6.81L39.9,160h80.2l16.66,35.4a8,8,0,1,0,14.48-6.81ZM47.43,144,80,74.79,112.57,144Z" />
+    </group>
+    <group android:scaleX="0.46" android:scaleY="0.46" android:translateX="132" android:translateY="8">
+        <path android:fillColor="#FF000000" android:pathData="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" />
+    </group>
+</vector>

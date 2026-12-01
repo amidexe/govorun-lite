@@ -32,9 +32,15 @@ pub struct Recognition {
 }
 
 pub struct Queue {
-    sender: Option<mpsc::Sender<Vec<f32>>>,
+    sender: Option<mpsc::Sender<Work>>,
     worker: Option<JoinHandle<Result<Recognition, Failure>>>,
     cancellation: Cancellation,
+}
+
+enum Work {
+    Speech(Vec<f32>),
+    #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+    Prepare(Box<dyn FnOnce() + Send>),
 }
 
 impl Queue {
@@ -42,7 +48,7 @@ impl Queue {
         cancellation: Cancellation,
         mut decode: impl FnMut(&[f32], &Cancellation) -> Result<String, Failure> + Send + 'static,
     ) -> Self {
-        let (sender, receiver) = mpsc::channel::<Vec<f32>>();
+        let (sender, receiver) = mpsc::channel();
         let token = cancellation.clone();
         let worker = thread::spawn(move || {
             let mut text = Vec::new();
@@ -50,10 +56,18 @@ impl Queue {
             let mut chunks = 0;
             let mut failed = 0;
             let mut elapsed = Duration::ZERO;
-            for pcm in receiver {
+            for work in receiver {
                 if token.is_cancelled() {
                     continue;
                 }
+                let pcm = match work {
+                    Work::Speech(pcm) => pcm,
+                    #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+                    Work::Prepare(prepare) => {
+                        prepare();
+                        continue;
+                    }
+                };
                 chunks += 1;
                 samples += pcm.len();
                 let started = Instant::now();
@@ -95,8 +109,15 @@ impl Queue {
         self.sender
             .as_ref()
             .ok_or(Failure::Closed)?
-            .send(samples)
+            .send(Work::Speech(samples))
             .map_err(|_| Failure::Closed)
+    }
+
+    #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+    pub(super) fn prepare(&self, work: Box<dyn FnOnce() + Send>) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(Work::Prepare(work));
+        }
     }
 
     pub fn cancellation(&self) -> Cancellation {

@@ -4,6 +4,7 @@
   import {
     canConnect,
     configurationChanged,
+    reasoningEfforts,
     selfHostStatus,
     type SelfHostConfiguration,
     type SelfHostSnapshot,
@@ -144,6 +145,23 @@
         disabled={selfHost.busy}
         spellcheck="false"></textarea><small>Один полный промпт для всех диктовок.</small></label
     >
+    {#if draft.provider !== 'gemini'}
+      <label class="setting-row">
+        <span>Уровень размышлений</span>
+        <select
+          value={draft.reasoningEffort}
+          disabled={selfHost.busy}
+          onchange={(event) => {
+            if (draft) draft.reasoningEffort = choice(event.currentTarget.value, reasoningEfforts);
+          }}
+        >
+          <option value="default">По умолчанию</option>
+          <option value="none">Без размышлений</option>
+          <option value="low">Низкий</option>
+          <option value="high">Высокий</option>
+        </select>
+      </label>
+    {/if}
   </section>
   <section class="surface">
     <h2>Прокси, если требуется</h2>

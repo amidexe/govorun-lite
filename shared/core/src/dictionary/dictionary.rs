@@ -51,6 +51,11 @@ pub(crate) enum Command {
         correct: String,
         captured: Vec<String>,
     },
+    AddEntry {
+        raw: String,
+        input: String,
+        term_section: String,
+    },
     TextMapping {
         raw: String,
         recognized: String,
@@ -64,8 +69,11 @@ pub(crate) fn evaluate(command: Command) -> Result<Value> {
         Command::Parse { raw } => json!({"entries": document::parse(&raw)?}),
         Command::ReadStorage { stored } => crate::dictionary_storage::read(stored)?,
         Command::WriteStorage { raw, enabled } => crate::dictionary_storage::write(raw, enabled)?,
-        Command::ImportStable { entries, portable, enabled } =>
-            crate::dictionary_storage::read_split(entries, portable, enabled)?,
+        Command::ImportStable {
+            entries,
+            portable,
+            enabled,
+        } => crate::dictionary_storage::read_split(entries, portable, enabled)?,
         Command::Edit { raw, entries } => json!({"raw": document::edit(&raw, entries)?}),
         Command::Apply { raw, text, enabled } => {
             json!({"text": replacement::apply(&raw, &text, enabled)?})
@@ -87,6 +95,11 @@ pub(crate) fn evaluate(command: Command) -> Result<Value> {
             document::no_new_unusable(&raw, &next)?;
             json!({"raw":next})
         }
+        Command::AddEntry {
+            raw,
+            input,
+            term_section,
+        } => document::add_entry(&raw, &input, &term_section),
         Command::TextMapping {
             raw,
             recognized,

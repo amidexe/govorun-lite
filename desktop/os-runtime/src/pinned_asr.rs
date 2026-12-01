@@ -304,8 +304,8 @@ impl Drop for Session {
     }
 }
 
-#[cfg(feature = "benchmark")]
+#[cfg(feature = "benchmark-tools")]
 #[path = "benchmark_device.rs"]
 mod benchmark_device;
-#[cfg(feature = "benchmark")]
+#[cfg(feature = "benchmark-tools")]
 pub use benchmark_device::Device;

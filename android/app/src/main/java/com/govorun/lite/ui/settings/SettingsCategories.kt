@@ -1,18 +1,51 @@
 package com.govorun.lite.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.govorun.lite.BuildConfig
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.res.stringResource
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.Waveform
+import com.adamglin.phosphoricons.regular.AppWindow
+import com.adamglin.phosphoricons.regular.BookOpenText
+import com.adamglin.phosphoricons.regular.CreditCard
+import com.adamglin.phosphoricons.regular.DeviceMobile
+import com.adamglin.phosphoricons.regular.FileText
+import com.adamglin.phosphoricons.regular.Globe
+import com.adamglin.phosphoricons.regular.HandTap
+import com.adamglin.phosphoricons.regular.Ghost
+import com.adamglin.phosphoricons.regular.Info
+import com.adamglin.phosphoricons.regular.Keyboard
+import com.adamglin.phosphoricons.regular.Microphone
+import com.adamglin.phosphoricons.regular.Palette
+import com.adamglin.phosphoricons.regular.Question
+import com.adamglin.phosphoricons.regular.ShieldCheck
+import com.adamglin.phosphoricons.regular.Sparkle
+import com.adamglin.phosphoricons.regular.Swatches
+import com.adamglin.phosphoricons.regular.Tag
+import com.adamglin.phosphoricons.regular.Timer
+import com.adamglin.phosphoricons.regular.UserCircle
+import com.adamglin.phosphoricons.regular.ArrowsLeftRight
+import com.product.ui.SettingsActionCard
+import com.govorun.lite.R
 import com.govorun.lite.shared.SharedDictationDelivery
 import com.govorun.lite.shared.SharedDictationRules
 import com.govorun.lite.model.settings.SettingsChange
 import com.govorun.lite.model.settings.UiThemeMode
 import com.govorun.lite.model.settings.VoiceMarkerMode
-import com.govorun.lite.ui.AppBuildIdentity
+import com.govorun.lite.util.DictationSurface
+import com.govorun.lite.util.ModelUnloadPrefs
 import com.govorun.lite.util.Prefs
 
 private data class SettingChoice<T>(
@@ -24,18 +57,56 @@ private data class SettingChoice<T>(
 internal fun DictationSettings(
     state: SettingsUiState,
     onEvent: (SettingsEvent) -> Unit,
+    onOpenBirdPage: (BirdSettingsPage) -> Unit,
 ) {
-    ServiceControlSettings(state.serviceEnabled, onEvent)
-    SettingsSection("Распознавание") {
+    state.dictationSurface?.let { surface ->
+        SettingsActionCard(
+            heading = "Способ диктовки",
+            icon = when {
+                state.needsSurfaceChoice -> PhosphorIcons.Regular.ArrowsLeftRight
+                surface == DictationSurface.KEYBOARD -> PhosphorIcons.Regular.Keyboard
+                else -> ImageVector.vectorResource(R.drawable.ic_bird_24)
+            },
+            title = if (state.needsSurfaceChoice) "Способ не выбран" else surface.title,
+            summary = when {
+                state.needsSurfaceChoice -> null
+                surface == DictationSurface.KEYBOARD -> "Набор текста, свайпы и диктовка"
+                else -> "Плавающая кнопка поверх приложений"
+            },
+            actionLabel = if (state.needsSurfaceChoice) "Выбрать способ" else "Изменить способ",
+            onClick = { onEvent(SettingsEvent.OpenDictationSurface) },
+        )
+    }
+    SettingsSection("Запись") {
+        if (state.dictationSurface == DictationSurface.KEYBOARD) {
+            SettingsLinkRow(
+                icon = PhosphorIcons.Regular.HandTap,
+                title = "Управление диктовкой",
+                summary = if (state.volumeKeyUnavailable) "Удержание кнопки громкости недоступно"
+                    else "Нажатие и удержание",
+                onClick = { onOpenBirdPage(BirdSettingsPage.CONTROLS) },
+            )
+            SettingsDivider()
+        } else if (state.dictationSurface == null) {
+            SettingsLinkRow(
+                icon = ImageVector.vectorResource(R.drawable.ic_bird_24),
+                title = "Настройки птички",
+                summary = "Внешний вид, управление и приложения",
+                onClick = { onOpenBirdPage(BirdSettingsPage.APPEARANCE) },
+            )
+            SettingsDivider()
+        }
         ChoiceValueRow(
+            icon = PhosphorIcons.Regular.Microphone,
             title = "Микрофон",
-            summary = "Для следующей записи. Если гарнитура недоступна, используется телефон",
+            summary = if (state.headsetMicrophone) "Если гарнитура недоступна, используется микрофон телефона" else null,
             selected = state.headsetMicrophone,
             choices = listOf(SettingChoice(false, "Телефон"), SettingChoice(true, "Гарнитура, если подключена")),
             onSelected = { onEvent(SettingsEvent.Change(SettingsChange.SetHeadsetMicrophone(it))) },
         )
         SettingsDivider()
         ChoiceValueRow(
+            icon = PhosphorIcons.Regular.Timer,
             title = "Пауза после речи",
             summary = "Длинная пауза помогает говорить медленнее, не разрывая фразу",
             selected = state.pause,
@@ -47,9 +118,9 @@ internal fun DictationSettings(
             ),
             onSelected = { onEvent(SettingsEvent.Change(SettingsChange.SetPause(it))) },
         )
-    }
-    SettingsSection("Длительная запись") {
+        SettingsDivider()
         SettingsSwitchRow(
+            icon = PhosphorIcons.Regular.DeviceMobile,
             title = "Не блокировать экран",
             summary = if (state.keepScreenOn) {
                 "Пока Говорун записывает речь"
@@ -62,6 +133,7 @@ internal fun DictationSettings(
         if (state.keepScreenOn) {
             SettingsDivider()
             ChoiceValueRow(
+                icon = PhosphorIcons.Regular.Timer,
                 title = "Остановить запись через",
                 selected = state.autoStopMinutes,
                 choices = listOf(
@@ -74,75 +146,38 @@ internal fun DictationSettings(
             )
         }
     }
-    SettingsSection("Последняя диктовка") {
+    SettingsSection("После диктовки") {
+        ChoiceValueRow(
+            icon = PhosphorIcons.Regular.Timer,
+            title = "Выгружать модель из памяти",
+            summary = "После простоя. Следующая диктовка займёт чуть больше времени",
+            selected = state.modelUnloadMinutes,
+            choices = ModelUnloadPrefs.options.map { minutes ->
+                SettingChoice(minutes, if (minutes == 0) "Никогда" else "Через $minutes мин")
+            },
+            onSelected = { onEvent(SettingsEvent.Change(SettingsChange.SetModelUnloadMinutes(it))) },
+        )
+        SettingsDivider()
         SettingsSwitchRow(
-            title = "Помнить последнюю диктовку",
+            icon = PhosphorIcons.Regular.FileText,
+            title = "Сохранять недавнюю запись",
             summary = "Только в памяти, до следующей диктовки. Скопировать её можно на главном экране",
             checked = state.rememberLastDictation,
             onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetRememberLastDictation(it))) },
         )
-    }
-
-}
-
-@Composable
-internal fun AfterRecordingSettings(
-    state: SettingsUiState,
-    onEvent: (SettingsEvent) -> Unit,
-    openNetwork: Boolean = false,
-) {
-    val networkRow = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    androidx.compose.runtime.LaunchedEffect(openNetwork) {
-        if (openNetwork) { androidx.compose.runtime.withFrameNanos { }; networkRow.bringIntoView() }
-    }
-    processingSettingsSections.forEach { section ->
-        SettingsSection(section.title) {
-            section.entries.forEachIndexed { index, entry ->
-                if (index > 0) SettingsDivider()
-                ProcessingSettingsEntryRow(entry.id, state, onEvent)
-            }
-        }
-    }
-    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.bringIntoViewRequester(networkRow)) {
-    SettingsSection("Сеть") {
-        SettingsSwitchRow(
-            title = "Офлайн в роуминге",
-            summary = "Включается сам, пока телефон в роуминге",
-            checked = state.noNetworkInRoaming,
-            onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetNoNetworkInRoaming(it))) },
-        )
-    }
-    }
-}
-
-@Composable
-private fun ProcessingSettingsEntryRow(
-    entry: ProcessingSettingsEntryId,
-    state: SettingsUiState,
-    onEvent: (SettingsEvent) -> Unit,
-) {
-    when (entry) {
-        ProcessingSettingsEntryId.STYLE_AND_FORMATTING -> SettingsLinkRow(
-            title = "Стиль и оформление",
-            summary = if (state.selfHosted) "Не применяется, пока включён свой сервер" else state.stylizationSummary,
-            enabled = !state.selfHosted,
-            onClick = { onEvent(SettingsEvent.OpenStylization) },
-        )
-        ProcessingSettingsEntryId.ACCESS_AND_LIMITS -> SettingsLinkRow(
-            title = "Подписка и лимиты",
-            summary = state.accessSummary,
-            onClick = { onEvent(SettingsEvent.OpenSubscription) },
-        )
-        ProcessingSettingsEntryId.DICTIONARY_AND_REPLACEMENTS -> SettingsLinkRow(
-            title = "Словарь и автозамены",
-            summary = "Исправлять имена, термины и другие указанные слова",
+        SettingsDivider()
+        SettingsLinkRow(
+            icon = PhosphorIcons.Regular.BookOpenText,
+            title = stringResource(R.string.dict_title),
+            summary = stringResource(R.string.settings_dict_card_body),
             onClick = { onEvent(SettingsEvent.OpenDictionary) },
         )
-        ProcessingSettingsEntryId.VOICE_TEXT_MARKER -> ChoiceValueRow(
+        SettingsDivider()
+        ChoiceValueRow(
+            icon = PhosphorIcons.Regular.Tag,
             title = "Помечать голосовой текст",
-            summary = if (state.legacyVoiceMarker)
-                "Дописывает «[текст распознан с голоса]» на новой строке после каждой диктовки."
-                else voiceMarkerSummary(state.voiceMarkerMode),
+            summary = if (state.legacyVoiceMarker) "Дописывает «[текст распознан с голоса]» на новой строке после каждой диктовки."
+                else voiceMarkerSummary(state.voiceMarkerMode).takeUnless { state.voiceMarkerMode == VoiceMarkerMode.OFF },
             selected = state.voiceMarkerMode,
             choices = listOf(
                 SettingChoice(VoiceMarkerMode.OFF, "Не помечать"),
@@ -151,21 +186,19 @@ private fun ProcessingSettingsEntryRow(
             ),
             onSelected = { onEvent(SettingsEvent.Change(SettingsChange.SetVoiceMarkerMode(it))) },
         )
-        ProcessingSettingsEntryId.SELF_HOSTED_SERVER -> SettingsLinkRow(
-            title = "Свой сервер",
-            summary = "Отдельная онлайн-обработка; подписка Говоруна не используется",
-            onClick = { onEvent(SettingsEvent.OpenSelfHostedServer) },
-        )
     }
 }
 
 @Composable
 internal fun ApplicationSettings(
     state: SettingsUiState,
+    openAbout: () -> Unit,
+    openNetwork: Boolean,
     onEvent: (SettingsEvent) -> Unit,
 ) {
     SettingsSection("Оформление") {
         ChoiceValueRow(
+            icon = PhosphorIcons.Regular.Palette,
             title = "Тема приложения",
             selected = state.themeMode,
             choices = listOf(
@@ -177,48 +210,81 @@ internal fun ApplicationSettings(
         )
         SettingsDivider()
         SettingsSwitchRow(
-            title = "Использовать цвета Android",
+            icon = PhosphorIcons.Regular.Swatches,
+            title = "Цвета системы",
             summary = "Подстраивать палитру под обои устройства",
             checked = state.dynamicColor,
             onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetDynamicColor(it))) },
         )
     }
-    SettingsSection("Другие приложения") {
+    SettingsSection("Дополнения") {
+        SettingsLinkRow(icon = PhosphorIcons.Regular.Waveform, title = "Говорун Эхо",
+            summary = "Голосовые заметки с расшифровкой",
+            onClick = { onEvent(SettingsEvent.OpenProducts) })
+        SettingsDivider()
         SettingsLinkRow(
+            icon = PhosphorIcons.Regular.AppWindow,
             title = "API для приложений",
             summary = "Локальное распознавание для диктофонов, заметок и других приложений",
             onClick = { onEvent(SettingsEvent.OpenAuthorizedApps) },
         )
     }
-    SettingsSection("О приложении") {
-        SettingsLinkRow(title = "О программе", onClick = { onEvent(SettingsEvent.OpenAbout) })
+    val networkRow = remember { BringIntoViewRequester() }
+    LaunchedEffect(openNetwork) {
+        if (openNetwork) {
+            withFrameNanos { }
+            networkRow.bringIntoView()
+        }
+    }
+    Box(Modifier.bringIntoViewRequester(networkRow)) {
+        SettingsSection("Сеть") {
+            SettingsSwitchRow(
+                icon = PhosphorIcons.Regular.Globe,
+                title = "Офлайн",
+                summary = "Отключить сетевые функции. Диктовка продолжит работать.",
+                checked = state.offline,
+                enabled = !state.storageUnavailable,
+                onCheckedChange = { onEvent(SettingsEvent.SetOffline(it)) },
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                title = "Офлайн в роуминге",
+                summary = "Отключать сетевые функции в роуминге",
+                checked = state.noNetworkInRoaming,
+                enabled = !state.storageUnavailable,
+                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetNoNetworkInRoaming(it))) },
+            )
+        }
+    }
+    if (state.dictationSurface != DictationSurface.KEYBOARD || state.volumeKey || state.serviceEnabled) SettingsSection("Системный доступ") {
+        SettingsLinkRow(
+            icon = PhosphorIcons.Regular.ShieldCheck,
+            title = "Спецвозможности Android",
+            summary = "Птичка поверх приложений и удержание кнопки громкости",
+            value = when {
+                !state.serviceEnabled -> "Выключено"
+                !state.serviceConnected -> "Нет связи со службой"
+                else -> "Включено"
+            },
+            onClick = { onEvent(SettingsEvent.OpenAccessibility) },
+        )
+    }
+    SettingsSection("Справка") {
+        SettingsLinkRow(
+            icon = PhosphorIcons.Regular.Question, title = "Как начать",
+            summary = "Повторить знакомство с Говоруном",
+            onClick = { onEvent(SettingsEvent.ReplayOnboarding) },
+        )
         SettingsDivider()
         SettingsLinkRow(
-            title = "Диагностика",
-            summary = "События работы и причины неполадок",
+            icon = PhosphorIcons.Regular.FileText, title = "Диагностика",
+            summary = "Проверка устройства и события работы",
             onClick = { onEvent(SettingsEvent.OpenJournal) },
         )
         SettingsDivider()
-        SettingsSummaryRow(
-            title = "Версия Говоруна",
-            value = AppBuildIdentity.compactValue(
-                BuildConfig.VERSION_NAME,
-                BuildConfig.VERSION_CODE,
-                BuildConfig.BUILD_ID,
-            ),
-        )
-        SettingsDivider()
         SettingsLinkRow(
-            title = "Восстановить настройки",
-            summary = "Вернуть оформление и диктовку к исходным значениям",
-            onClick = { onEvent(SettingsEvent.Reset) },
-        )
-    }
-    SettingsSection("Данные") {
-        SettingsLinkRow(
-            title = "Сбросить статистику",
-            summary = "Удалить счётчики слов и времени речи",
-            onClick = { onEvent(SettingsEvent.ResetStatistics) },
+            icon = PhosphorIcons.Regular.Info, title = stringResource(R.string.about_title),
+            summary = "Версия, отзыв и ссылки", onClick = openAbout,
         )
     }
 }
@@ -229,12 +295,14 @@ private fun <T> ChoiceValueRow(
     summary: String? = null,
     selected: T,
     choices: List<SettingChoice<T>>,
+    icon: ImageVector,
     onSelected: (T) -> Unit,
 ) {
     var sheetOpen by remember { mutableStateOf(false) }
     val current = choices.firstOrNull { it.value == selected } ?: choices.last()
 
     SettingsLinkRow(
+        icon = icon,
         title = title,
         summary = summary,
         value = current.label,

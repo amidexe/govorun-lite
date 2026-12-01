@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -56,6 +55,7 @@ import com.govorun.lite.account.AuthProvider
 import com.govorun.lite.account.GovorunAccountRepository
 import com.govorun.lite.account.StarterActivationHandoff
 import com.govorun.lite.ui.design.GovorunTheme
+import com.product.ui.productCardColors
 import com.product.ui.ProductDivider
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
@@ -91,7 +91,7 @@ class AccountActivity : ComponentActivity() {
                         if (intent.getBooleanExtra(EXTRA_RETURN_TO_SUBSCRIPTION, false)) {
                             AccountLoginReturnHandoff.beginSubscription(this)
                         } else if (intent.getBooleanExtra(EXTRA_RETURN_TO_STYLIZATION, false)) {
-                            AccountLoginReturnHandoff.beginStylization(this)
+                            AccountLoginReturnHandoff.beginStylization(this, inUpgradeSetup = intent.getBooleanExtra(EXTRA_FROM_UPGRADE_SETUP, false))
                         } else {
                             AccountLoginReturnHandoff.clear(this)
                         }
@@ -118,6 +118,7 @@ class AccountActivity : ComponentActivity() {
     companion object {
         const val EXTRA_RETURN_TO_SUBSCRIPTION = "return_to_subscription"
         const val EXTRA_RESUME_LOGIN = "resume_explicit_login"
+        internal const val EXTRA_FROM_UPGRADE_SETUP = "from_upgrade_setup"
         const val EXTRA_RETURN_TO_STYLIZATION = "return_to_stylization"
     }
 
@@ -173,6 +174,9 @@ internal fun AccountScreen(
             } else if (!state.deviceLimitReached) {
                 item { AccountLoginCard(state, starterRequested, onLogin, onRetry, stylizationRequested) }
             }
+            if (!state.signedIn && !finishingLogin) {
+                item { TextButton(onClick = onOpenSubscription) { Text("Подписка и лимиты") } }
+            }
             if (!state.signedIn && state.deviceLimitReached && state.devices.isNotEmpty()) {
                 item { DevicesCard(state, onReplaceDevice, onRevokeDevice) }
             }
@@ -191,7 +195,7 @@ private fun AccountLoginCard(
     Card(
         modifier = Modifier.productFeedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = productCardColors(),
     ) {
         Column(modifier = Modifier.padding(ProductTokens.Spacing.Section)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,7 +247,7 @@ private fun AccountLoginCard(
                         "После входа новый аккаунт получит пробный доступ без карты и подписки. " +
                             "Если вы уже пользовались Говоруном, мы восстановим ваш текущий доступ."
                     } else {
-                        "Войдите, чтобы синхронизировать настройки, словарь, стили и статистику."
+                        "Войдите, чтобы попробовать улучшение диктовки и синхронизировать настройки, словарь, стили и статистику."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

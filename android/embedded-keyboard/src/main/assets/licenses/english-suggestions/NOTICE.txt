@@ -1,0 +1,17 @@
+English (United States) word completion, adapted by Govorun, 2026.
+
+Vocabulary and canonical spelling: Android Open Source Project, LatinIME,
+en_US_wordlist.combined.gz at 127336e9f29d69607eab55982324b210279ae8c5.
+https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/
+Apache License 2.0. See licenses/keyboard-input/AOSP-NOTICE.txt.
+
+Word counts: FrequencyWords by Hermit Dave, English OpenSubtitles2018 (en_50k),
+revision f8a65e6ddc17e0baa2e366a909986798d8dbe55b.
+https://github.com/hermitdave/FrequencyWords/tree/f8a65e6ddc17e0baa2e366a909986798d8dbe55b
+CC BY-SA 3.0 Unported. See licenses/russian-suggestions for the upstream
+FrequencyWords README and licence. We keep single Latin-letter words from
+the vocabulary and use conversational counts when available.
+
+Legacy English suggestion exclusions: Shutterstock and LDNOOBW contributors,
+CC BY 4.0 International. See licenses/russian-suggestions/NOTICE.txt for the
+pinned revision, license and bundled file paths.

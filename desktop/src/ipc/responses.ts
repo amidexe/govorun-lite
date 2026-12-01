@@ -1,9 +1,9 @@
 import { runtimeSnapshot } from '../features/dictation/runtime.ts';
-import { dictionarySnapshot } from '../features/dictionary/model.ts';
+import { dictionarySnapshot, phoneticsSnapshot, editorSnapshot } from '../features/dictionary/model.ts';
 import { statisticsSnapshot } from '../features/statistics/model.ts';
 import { accountHostSnapshot } from '../features/account/host-snapshot.ts';
 import { appearanceSnapshot } from '../features/appearance/model.ts';
-import { aboutSnapshot } from '../features/about/model.ts';
+import { aboutSnapshot, debugOptions } from '../features/about/model.ts';
 import { benchmarkSnapshot } from '../features/benchmark/model.ts';
 import { billingSnapshot } from '../features/billing/model.ts';
 import {
@@ -54,6 +54,10 @@ export const responses: {
   'dictation.action': dictationSnapshot,
   'hotkeys.snapshot': hotkeySnapshot,
   'hotkeys.action': hotkeySnapshot,
+  'dictionary.editor.snapshot': editorSnapshot,
+  'dictionary.saveText': editorSnapshot,
+  'dictionary.phonetics.snapshot': phoneticsSnapshot,
+  'dictionary.setPhonetics': phoneticsSnapshot,
   'dictionary.snapshot': dictionarySnapshot,
   'dictionary.replace': dictionarySnapshot,
   'dictionary.setEnabled': dictionarySnapshot,
@@ -69,6 +73,8 @@ export const responses: {
   'recordingDiagnostics.action': recordingDiagnosticState,
   'benchmark.snapshot': benchmarkSnapshot,
   'benchmark.action': benchmarkSnapshot,
+  'dictationDebug.snapshot': debugOptions,
+  'dictationDebug.configure': debugOptions,
   'about.snapshot': aboutSnapshot,
   'about.openLink': completed,
   'updates.snapshot': updateSnapshot,

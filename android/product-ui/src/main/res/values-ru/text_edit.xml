@@ -1,0 +1,8 @@
+<resources>
+    <plurals name="text_edit_minimum">
+        <item quantity="one">Для правки нужен хотя бы %1$d символ</item>
+        <item quantity="few">Для правки нужны хотя бы %1$d символа</item>
+        <item quantity="many">Для правки нужно хотя бы %1$d символов</item>
+        <item quantity="other">Для правки нужно хотя бы %1$d символа</item>
+    </plurals>
+</resources>

@@ -6,9 +6,11 @@ export interface SelfHostConfiguration {
   provider: SelfHostProvider;
   proxyEnabled: boolean;
   proxyURL: string;
+  reasoningEffort: SelfHostReasoningEffort;
 }
 export type SelfHostKeyState = "missing" | "saved" | "inaccessible" | "staleReference";
 export type SelfHostProvider = "ollama" | "openai" | "gemini";
+export type SelfHostReasoningEffort = "default" | "none" | "low" | "high";
 export interface SelfHostSnapshot {
   busy: boolean;
   cancelling: boolean;

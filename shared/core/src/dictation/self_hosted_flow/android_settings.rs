@@ -4,6 +4,14 @@ use crate::{Error,Result};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 fn text<'a>(v:&'a Value,k:&str)->&'a str {v[k].as_str().unwrap_or("")}
+fn reasoning_effort(value: &Value) -> Option<&str> {
+    value["reasoningEffort"].as_str().filter(|effort| matches!(*effort, "none" | "low" | "high"))
+}
+fn preset(id: Value, name: String, instruction: &str, source: &Value) -> Value {
+    let mut preset = json!({"id":id,"name":name,"instruction":instruction});
+    if let Some(effort) = reasoning_effort(source) { preset["reasoningEffort"] = json!(effort); }
+    preset
+}
 fn take(v:&str,max:usize)->String {let mut count=0;v.chars().take_while(|c|{count+=c.len_utf16();count<=max}).collect()}
 fn fingerprint(endpoint:&str,model:&str)->Option<String> {
     (!endpoint.is_empty() && !model.trim().is_empty()).then(||format!("{:x}",Sha256::digest(format!("{endpoint}\n{}",model.trim()))))
@@ -33,8 +41,9 @@ pub(crate) fn evaluate(command:Value)->Result<Value> {
         },
         "settings" => {
             let v=&command["value"];let old=&command["previous"];
+            let prompt=text(v,"prompt").trim();
             let complete=!text(v,"endpoint").is_empty() && !text(v,"model").trim().is_empty()
-                && text(v,"prompt").trim().encode_utf16().count()>=3
+                && (prompt.is_empty() || prompt.encode_utf16().count()>=3)
                 && (v["proxyEnabled"]!=true || !text(v,"proxyURL").is_empty());
             let consent=!text(v,"accepted").is_empty() && v["accepted"]==v["recipient"];
             let key=take(text(v,"key").trim(),4096);let model=take(text(v,"model").trim(),120);
@@ -45,14 +54,22 @@ pub(crate) fn evaluate(command:Value)->Result<Value> {
         },
         "selection" => {
             let selected=command["selected"].as_str().unwrap_or("general");
-            let selected=if selected=="general" || selected.starts_with("custom:") {selected} else {"general"};
             let items=command["items"].as_array().ok_or(Error::InvalidRequest)?;
+            let prompt=command["prompt"].as_str().unwrap_or("").trim();
+            let general=(prompt.encode_utf16().count()>=3).then_some(prompt);
             let preset=selected.strip_prefix("custom:").and_then(|id|items.iter().find(|v|v["id"]==id));
-            let prompt=command["prompt"].as_str().unwrap_or("");
-            let instruction=if selected=="general" {(!prompt.trim().is_empty() && prompt.trim().encode_utf16().count()>=3).then_some(prompt)}
-                else {preset.and_then(|v|v["instruction"].as_str())};
+            let (selected, preset)=if preset.is_some() || command["useFirstSaved"]!=true {
+                (if selected.starts_with("custom:") {selected.to_owned()} else {"general".into()},preset)
+            } else if general.is_some() {
+                ("general".into(),None)
+            } else {
+                let first=items.first().filter(|item|!text(item,"id").is_empty());
+                (first.map_or_else(||"general".into(),|item|format!("custom:{}",text(item,"id"))),first)
+            };
+            let instruction=if selected=="general" {general} else {preset.and_then(|v|v["instruction"].as_str())};
             json!({"selected":selected,"instruction":instruction,"migration":selected.starts_with("custom:"),
                 "migrationPrompt":preset.and_then(|v|v["instruction"].as_str()),
+                "reasoningEffort":preset.and_then(reasoning_effort),
                 "canSelect":items.iter().any(|v|v["id"]==command["id"])})
         },
         "presets" => {
@@ -61,18 +78,19 @@ pub(crate) fn evaluate(command:Value)->Result<Value> {
                 let id=text(item,"id");let name=take(&text(item,"name").trim().split_ascii_whitespace().collect::<Vec<_>>().join(" "),24);
                 let instruction=text(item,"instruction").trim();
                 (!id.trim().is_empty() && !name.is_empty() && instruction.encode_utf16().count()>=3)
-                    .then(||json!({"id":id,"name":name,"instruction":instruction}))}).collect();
-            let mut preset=Value::Null;
+                    .then(||preset(json!(id), name, instruction, item))}).collect();
+            let mut saved=Value::Null;
             if command["delete"]==true {items.retain(|i|i["id"]!=command["id"])}
             else if command.get("name").is_some() {
                 let name=take(&text(&command,"name").trim().split_ascii_whitespace().collect::<Vec<_>>().join(" "),24);
                 let instruction=text(&command,"instruction").trim();let index=items.iter().position(|i|i["id"]==command["id"]);
                 if !name.is_empty() && instruction.encode_utf16().count()>=3 && (index.is_some() || items.len()<4) {
-                    preset=json!({"id":index.map(|i|items[i]["id"].clone()).unwrap_or(command["newId"].clone()),"name":name,"instruction":instruction});
-                    if let Some(i)=index {items[i]=preset.clone()} else {items.push(preset.clone())}
+                    let id=index.map(|i|items[i]["id"].clone()).unwrap_or_else(||command["newId"].clone());
+                    saved=preset(id, name, instruction, &command);
+                    if let Some(i)=index {items[i]=saved.clone()} else {items.push(saved.clone())}
                 }
             }
-            json!({"items":items,"preset":preset})
+            json!({"items":items,"preset":saved})
         },
         _=>return Err(Error::InvalidRequest),
     })

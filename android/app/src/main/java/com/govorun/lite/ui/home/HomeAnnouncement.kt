@@ -1,31 +1,26 @@
 package com.govorun.lite.ui.home
 
 import android.content.Context
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowCircleUp
+import com.adamglin.phosphoricons.regular.Newspaper
 import com.adamglin.phosphoricons.regular.X
 import com.govorun.lite.BuildConfig
 import com.govorun.lite.account.Announcement
 import com.govorun.lite.storage.GovorunPreferences
 import com.govorun.lite.util.StorageKeys
+import com.product.ui.SettingsLinkRow
+import com.product.ui.SettingsSection
 import com.product.ui.ProductTokens
 
 /**
@@ -54,33 +49,42 @@ internal object HomeAnnouncements {
     private const val KEPT = 20
 }
 
-/** One message at the top of the home screen: what, a short line, its button and a close. */
+/** Optional news share a card with an action and a separate dismissal. */
 @Composable
 internal fun HomeAnnouncementCard(announcement: Announcement, onOpen: (String) -> Unit, onClose: () -> Unit) {
-    Card(
-        modifier = Modifier.feedCard(),
-        shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Row(Modifier.padding(start = 20.dp, top = 16.dp, end = 4.dp, bottom = if (announcement.url.isEmpty()) 16.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(PhosphorIcons.Regular.ArrowCircleUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 2.dp).size(24.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(announcement.title, style = MaterialTheme.typography.titleSmall)
-                if (announcement.text.isNotEmpty()) {
-                    Text(announcement.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
-                Icon(PhosphorIcons.Regular.X, contentDescription = "Закрыть", modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    HomeNoticeCard(
+        title = announcement.title,
+        icon = PhosphorIcons.Regular.Newspaper,
+        text = announcement.text,
+        action = announcement.action.takeIf { announcement.url.isNotEmpty() },
+        onAction = { onOpen(announcement.url) },
+        onClose = onClose,
+    )
+}
+
+@Composable
+internal fun HomeNoticeCard(
+    title: String,
+    text: String,
+    action: String?,
+    onAction: () -> Unit,
+    icon: ImageVector,
+    onClose: () -> Unit,
+) {
+    com.product.ui.SettingsMessageCard(icon, title, trailing = {
+        IconButton(onClick = onClose) {
+            Icon(PhosphorIcons.Regular.X, "Закрыть «$title»", Modifier.size(ProductTokens.Size.TopBarActionIcon))
         }
-        if (announcement.url.isNotEmpty()) {
-            TextButton(onClick = { onOpen(announcement.url) }, modifier = Modifier.padding(start = 50.dp, bottom = 4.dp).align(Alignment.Start)) {
-                Text(announcement.action)
-            }
-        }
+    }) {
+        if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (action != null) TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+@Composable
+internal fun KeyboardHomeUpdateCard(versionName: String, onOpenAbout: () -> Unit) {
+    SettingsSection {
+        SettingsLinkRow(PhosphorIcons.Regular.ArrowCircleUp, "Доступно обновление",
+            summary = "Тестовая версия $versionName", onClick = onOpenAbout)
     }
 }

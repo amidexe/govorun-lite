@@ -3,6 +3,7 @@ package com.product.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -30,7 +31,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CaretDown
-import com.adamglin.phosphoricons.regular.CaretRight
+import com.adamglin.phosphoricons.regular.CaretUp
+
+@Composable
+fun productCardColors() = CardDefaults.cardColors(
+    containerColor = MaterialTheme.colorScheme.pageCard,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+)
 
 @Composable
 fun FeedCard(
@@ -40,9 +47,7 @@ fun FeedCard(
     Card(
         modifier = modifier.productFeedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors = productCardColors(),
     ) {
         content()
     }
@@ -90,26 +95,12 @@ fun FeedSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Sm),
     ) {
-        expanded?.let {
+        if (icon == null && expanded != null) {
+            DisclosureArrow(expanded)
+        } else if (icon != null) {
             Icon(
-                if (it) PhosphorIcons.Regular.CaretDown else PhosphorIcons.Regular.CaretRight,
-                contentDescription = if (it) "Свернуть" else "Развернуть",
-                modifier = Modifier.size(ProductTokens.Size.SlotIcon),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                    alpha = ProductTokens.Alpha.MutedIcon,
-                ),
-            )
-        }
-        // At enlarged text sizes the disclosure already identifies the control.
-        // Give the decorative icon's space to the full title and keep actions reachable.
-        icon?.takeUnless { summaryBelow && expanded != null }?.let {
-            Icon(
-                it,
-                contentDescription = null,
-                modifier = Modifier.size(ProductTokens.Size.ActiveIcon),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                    alpha = ProductTokens.Alpha.MutedIcon,
-                ),
+                icon, contentDescription = null, modifier = Modifier.size(ProductTokens.Size.ActiveIcon),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ProductTokens.Alpha.MutedIcon),
             )
         }
         Column(Modifier.weight(1f)) {
@@ -122,7 +113,20 @@ fun FeedSectionHeader(
         }
         if (!summaryBelow) trailingText?.let { HeaderSupportingText(it, trailingTextColor) }
         count?.let { HeaderSupportingText(it.toString(), MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ProductTokens.Alpha.MutedIcon)) }
+        if (icon != null && expanded != null) DisclosureArrow(expanded)
         actions()
+    }
+}
+
+@Composable
+private fun DisclosureArrow(expanded: Boolean) {
+    Box(Modifier.size(ProductTokens.Size.ActiveIcon), contentAlignment = Alignment.Center) {
+        Icon(
+            if (expanded) PhosphorIcons.Regular.CaretUp else PhosphorIcons.Regular.CaretDown,
+            contentDescription = if (expanded) "Свернуть" else "Развернуть",
+            modifier = Modifier.size(ProductTokens.Size.SlotIcon),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ProductTokens.Alpha.MutedIcon),
+        )
     }
 }
 
@@ -133,6 +137,11 @@ private fun HeaderSupportingText(text: String, color: Color) {
 
 @Composable
 fun ProductDivider() {
+    val settingsGap = LocalSettingsGroupGapColor.current
+    if (settingsGap != null) {
+        HorizontalDivider(thickness = ProductTokens.Settings.CellGap, color = settingsGap)
+        return
+    }
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = ProductTokens.Spacing.Section),
         color = MaterialTheme.colorScheme.outlineVariant.copy(

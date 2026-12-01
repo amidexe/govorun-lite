@@ -2,6 +2,7 @@ package com.govorun.lite.service
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.InputMethod
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -9,11 +10,15 @@ import android.content.pm.PackageManager
 import android.util.Log
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.govorun.lite.R
 import com.govorun.lite.account.GovorunAccountRepository
 import com.govorun.lite.account.officialStylizationActive
 import com.govorun.lite.diagnostics.AppLifecycleDiagnostics
+import com.govorun.lite.diagnostics.LifecycleDiagnosticReason
+import com.govorun.lite.stylization.LocalDiagnosticJournal
+import java.util.concurrent.atomic.AtomicBoolean
 import com.govorun.lite.model.GigaAmModel
 import com.govorun.lite.stats.AndroidStatsRecorder
 import com.govorun.lite.stats.StatsStore
@@ -23,6 +28,7 @@ import com.govorun.lite.transcriber.PendingMicrophoneCapture
 import com.govorun.lite.transcriber.VadRecorder
 import com.govorun.lite.ui.MainActivity
 import com.govorun.lite.util.AccessibilityFrameworkCrashGuard
+import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.AppLog
 import com.govorun.lite.util.Haptics
 import com.govorun.lite.util.Prefs
@@ -56,14 +62,16 @@ class LiteAccessibilityService : AccessibilityService() {
     }
 
     private var bubbleOverlay: BubbleOverlayController? = null
+    private var selectionEdit: SelectionEditControls? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var vadRecorder: VadRecorder? = null
     private val pendingMicrophone by lazy { PendingMicrophoneCapture(this, scope) }
     @Volatile private var isVadActive = false
     private var recordingUiMode = BubbleOverlayController.RecordingUiMode.LEGACY
-    private var contextualTranscript: TranscriptDeliverySession? = null
+    private var birdSession: BirdDictationDelivery? = null
     private var dictationTiming: DictationTiming? = null
+    private val birdModel by lazy { BirdRecognitionModel(this, scope) }
     private val visibilityController by lazy {
         BubbleVisibilityController(
             service = this,
@@ -72,6 +80,7 @@ class LiteAccessibilityService : AccessibilityService() {
             recordingMode = { recordingUiMode },
             stopRecording = { stopVadRecording(silent = true) },
             editorInfo = ::currentEditorInfo,
+            updateBirdModel = birdModel::update,
         )
     }
 
@@ -80,30 +89,23 @@ class LiteAccessibilityService : AccessibilityService() {
     // Keep sub-second speech durations across fragments.
     @Volatile private var speechMillisRemainder: Long = 0L
 
-    // Wall-clock safety cap for forgotten recordings and media mistaken for speech.
-    private val recordingLimit by lazy { RecordingLimitController(this, ::stopVadRecording) }
-
-    // Keep the screen alive across brief pauses in speech.
-    private val speechGraceHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val speechGraceRunnable = Runnable {
-        bubbleOverlay?.setKeepScreenOnOverride(false)
+    private val recordingLimit by lazy {
+        RecordingLimitController(this, ::stopVadRecording, showNotice = { bubbleOverlay?.showNotice(it) })
     }
 
+    private val speechGrace = RecordingSpeechGrace { bubbleOverlay?.setKeepScreenOnOverride(it) }
+
     private val screenOffReceiver = actionBroadcastReceiver(Intent.ACTION_SCREEN_OFF) {
+        birdSession?.discard()
+        selectionEdit?.close()
         stopVadRecording(silent = true)
     }
 
-    // Re-evaluates bubble visibility when the user unlocks the device. Without
-    // this, if a keyboard was already up on the lockscreen (e.g. password
-    // entry) we'd correctly hide the bubble, but on unlock — when the same IME
-    // window stays focused (notification reply, app behind keyguard) — the
-    // accessibility windows-changed event may not refire, leaving the bubble
-    // hidden until the next focus change.
+    // A retained IME can stay focused across unlock without a windows-changed event.
     private val userPresentReceiver = actionBroadcastReceiver(Intent.ACTION_USER_PRESENT) {
         visibilityController.update()
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     override fun onServiceConnected() {
         super.onServiceConnected()
         // Contain known framework input-method bookkeeping failures.
@@ -111,28 +113,26 @@ class LiteAccessibilityService : AccessibilityService() {
         instance = this
         AppLifecycleDiagnostics.onConnected(this)
 
-        bubbleOverlay = BubbleOverlayController(this, bubbleCallbacks).also {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            selectionEdit?.close()
+            selectionEdit = SelectionEditOverlay(this, scope) { bubbleOverlay?.editAnchor() }
+        }
+        bubbleOverlay = BubbleOverlayController(this, bubbleCallbacks) { selectionEdit?.updatePosition() }.also {
             it.create(initiallyVisible = false)
         }
 
         registerActionReceiver(screenOffReceiver, Intent.ACTION_SCREEN_OFF)
         registerActionReceiver(userPresentReceiver, Intent.ACTION_USER_PRESENT)
+        visibilityController.observeKeyboardSelection()
+        birdModel.update(DictationSurfaceSettings.canShowFloatingBird(this))
 
-        // Initial check — if the service starts while a keyboard is already up,
-        // we'd otherwise wait for the next windows-changed event.
         bubbleOverlay?.getView()?.post { visibilityController.update() }
 
-        // Warm up the GigaAM recognizer and Silero VAD in the background so the
-        // first user tap doesn't race against model load. Without this, the
-        // first recording after service connect consistently lost its audio —
-        // ONNX session init can burn 100-500 ms, during which the bubble was
-        // already red but the mic hadn't started capturing yet.
         if (GigaAmModel.isInstalled(this)) {
             scope.launch(Dispatchers.IO) {
                 try {
-                    OfflineTranscriber.getInstance(this@LiteAccessibilityService)
                     VadRecorder.warmUp(this@LiteAccessibilityService)
-                    Log.i(TAG, "Transcriber + VAD pre-warmed")
+                    Log.i(TAG, "VAD pre-warmed")
                 } catch (e: Exception) {
                     Log.w(TAG, "Pre-warm failed: ${e.message}")
                 }
@@ -140,63 +140,41 @@ class LiteAccessibilityService : AccessibilityService() {
         }
     }
 
-    private val volumeKey by lazy { volumeKeyForBubble(this, bubbleCallbacks, ::isBubbleVisible) }
-    override fun onKeyEvent(event: android.view.KeyEvent): Boolean = volumeKey.onKeyEvent(event)
+    @RequiresApi(33)
+    override fun onCreateInputMethod(): InputMethod = SelectionEditInput(this) { selectionEdit }
 
+    private val cameraWindow by lazy { CameraVolumeWindow(this) }
+    private val volumeKey by lazy {
+        volumeKeyForDictation(this, bubbleCallbacks, visibilityController::canUseVolumeKey) {
+            cameraWindow.isActive(visibilityController.currentForegroundPackage)
+        }
+    }
+    override fun onKeyEvent(event: android.view.KeyEvent): Boolean = volumeKey.onKeyEvent(event)
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        event?.let(visibilityController::onAccessibilityEvent)
+        event ?: return
+        visibilityController.onAccessibilityEvent(event)
+        birdSession?.onEditorEvent(event)
+        selectionEdit?.onEditorEvent(event)
     }
 
     private val textInserter by lazy {
-        TextInserter(this, inputMethodBridge) { dictationTiming?.inserted() }
+        TextInserter(this, inputMethodBridge) { dictationTiming?.insertionFinished() }
     }
     private val stylizationCoordinator by lazy { StylizationCoordinator(this) }
-    private val stylizedTextDelivery by lazy {
-        createStylizedTextDelivery(
-            context = this,
-            process = { text, mode, target ->
-                dictationTiming?.process(text)
-                stylizationCoordinator.process(text, mode, target).also { dictationTiming?.result(it.text.length) }
-            },
-            insert = ::insertPreparedText,
-            reportClientOutcome = { outcomePass, outcome, latencyBucket ->
-                scope.launch(Dispatchers.IO) {
-                    stylizationCoordinator.reportClientOutcome(
-                        outcomePass,
-                        outcome,
-                        latencyBucket,
-                    )
-                }
-            },
-            showFallback = { bubbleOverlay?.showStylizationFallback() },
-        )
+    internal fun beginBirdDelivery(mode: BubbleOverlayController.RecordingUiMode): BirdDictationDelivery {
+        birdSession?.discard()
+        return BirdDictationDelivery(this, mode,
+            { BirdInsertionTarget.current(this, inputMethodBridge.activeStatisticsEditor()) }, stylizationCoordinator, scope,
+            paste = { value, target -> attemptTextInsertion(insert = { textInserter.insert(value, target) },
+                reportFailure = { Log.w(TAG, "Paste: editor operation failed (${it.javaClass.simpleName})") }) },
+            fallback = { bubbleOverlay?.showStylizationFallback() },
+        ).also { birdSession = it }
     }
-
-    private fun pasteText(text: String) = insertPreparedText(com.govorun.lite.transcriber.Dictionary.applyReplacements(this, text))
-    private fun insertPreparedText(text: String) = attemptTextInsertion(
-        insert = { textInserter.insert(text) },
-        reportFailure = { Log.w(TAG, "Paste: editor operation failed (${it.javaClass.simpleName})") },
-    )
-    private suspend fun pasteRecognizedText(
-        text: String,
-        uiMode: BubbleOverlayController.RecordingUiMode,
-        appendVoiceMarker: Boolean = false,
-        plain: Boolean = false,
-    ) {
-        stylizedTextDelivery.deliver(
-            text,
-            uiMode.stylizationInputMode(),
-            appendVoiceMarker,
-            visibilityController.currentForegroundPackage, plain,
-        )
-    }
-
     private fun currentEditorInfo() = resolveCurrentEditorInfo(this, inputMethodBridge)
 
     @SuppressLint("MissingPermission")
     private fun startVadRecording(
-        uiMode: BubbleOverlayController.RecordingUiMode =
-            BubbleOverlayController.RecordingUiMode.LEGACY,
+        uiMode: BubbleOverlayController.RecordingUiMode = BubbleOverlayController.RecordingUiMode.LEGACY,
     ) {
         // Keep ownership until onDone while a stopped recorder flushes its tail.
         if (isVadActive || vadRecorder != null) return
@@ -218,67 +196,40 @@ class LiteAccessibilityService : AccessibilityService() {
             AppLog.log(this, "Service: start attempt, but model not installed")
             return
         }
-        val deliverySession = TranscriptDeliverySession(
-            deferred = uiMode != BubbleOverlayController.RecordingUiMode.LEGACY,
-        )
-        val streamingMarker = StreamingVoiceMarker(
-            com.govorun.lite.util.VoiceMarkerPrefs.deliveryMarker(this),
-        )
-        // Open AudioRecord synchronously so a fast tap never loses the first word.
+        val deliverySession = beginBirdDelivery(uiMode)
+        bubbleOverlay?.sessionStyle = deliverySession.style
         val recorder = VadRecorder(this)
+        val recognitionFailed = AtomicBoolean(false)
+        val silentCapture = AtomicBoolean(false)
         val timing = DictationTiming().also { dictationTiming = it }
-        val sessionUiMode = uiMode
         recorder.start(
             scope = scope,
             preparedCapture = pendingMicrophone.take(),
             transcriberProvider = { OfflineTranscriber.getInstance(this@LiteAccessibilityService, timing::model) },
             onRecordingDuration = timing::audio,
-            minSilenceSeconds = Prefs.getPauseLengthSeconds(this, atEnd = deliverySession.deferred),
-            onSegment = { text ->
-                deliverySession.accept(text)?.let { releasedText ->
-                    streamingMarker.accept(releasedText)?.let { chunk ->
-                        pasteText(chunk)
-                    }
-                }
-            },
+            onSilentCapture = { silentCapture.set(true) },
+            minSilenceSeconds = Prefs.getPauseLengthSeconds(this, atEnd = true),
+            onSegment = deliverySession::accept,
             onDone = { hadText ->
+                if (!hadText && birdSession === deliverySession && vadRecorder === recorder) {
+                    val reason = when {
+                        recognitionFailed.get() -> LifecycleDiagnosticReason.BIRD_RECOGNITION_FAILED
+                        silentCapture.get() -> LifecycleDiagnosticReason.BIRD_NO_AUDIO
+                        else -> LifecycleDiagnosticReason.BIRD_NO_TEXT
+                    }
+                    LocalDiagnosticJournal.record(this@LiteAccessibilityService, reason)
+                }
                 runRecordingCompletion(
-                    complete = { deliverySession.deliver {
-                        val contextualFragmentCount = deliverySession.fragmentCount
-                        val contextualText = if (hadText) deliverySession.complete() else null
-                        when {
-                            sessionUiMode == BubbleOverlayController.RecordingUiMode.LEGACY -> {
-                                contextualText?.let { streamingMarker.accept(it)?.let(::pasteText) }
-                            }
-                            contextualText != null -> {
-                                AppLog.log(
-                                    this@LiteAccessibilityService,
-                                    "Contextual transcript: fragments=$contextualFragmentCount " +
-                                        "chars=${contextualText.length}",
-                                )
-                                pasteRecognizedText(
-                                    contextualText,
-                                    sessionUiMode,
-                                    appendVoiceMarker = true, plain = deliverySession.plain,
-                                )
-                            }
-                        }
-                        if (!hadText) deliverySession.discard()
-                        if (sessionUiMode == BubbleOverlayController.RecordingUiMode.LEGACY) {
-                            streamingMarker.flush(hadText)?.let { chunk ->
-                                pasteText(chunk)
-                            }
-                            streamingMarker.suffix(hadText)?.let(::pasteText)
-                        }
-                    } },
+                    complete = { deliverySession.finish(hadText, timing) },
                     restoreReady = {
-                        deliverySession.connection?.close()
-                        if (contextualTranscript === deliverySession) contextualTranscript = null
-                        if (vadRecorder === recorder) vadRecorder = null
-                        isVadActive = false
-                        bubbleOverlay?.setProcessing(false)
-                        bubbleOverlay?.setKeepScreenOnOverride(false)
-                        visibilityController.update()
+                        if (birdSession === deliverySession) birdSession = null
+                        if (vadRecorder === recorder) {
+                            vadRecorder = null
+                            isVadActive = false
+                            bubbleOverlay?.setProcessing(false)
+                            speechGrace.reset()
+                            visibilityController.update()
+                        }
                     },
                 )
             },
@@ -292,6 +243,7 @@ class LiteAccessibilityService : AccessibilityService() {
                 }
             },
             onRecognitionMetric = { speechMillis, processingMillis, success ->
+                if (!success) recognitionFailed.set(true)
                 timing.recognized()
                 AndroidStatsRecorder.create(this@LiteAccessibilityService).recordRecognitionPerformance(
                     speechMillis,
@@ -301,20 +253,12 @@ class LiteAccessibilityService : AccessibilityService() {
             },
             onRecognitionStarted = timing::recognize,
             onSpeechActive = { active ->
-                if (active) {
-                    speechGraceHandler.removeCallbacks(speechGraceRunnable)
-                    bubbleOverlay?.setKeepScreenOnOverride(true)
-                } else {
-                    // 5 s grace lets the screen stay alive across natural
-                    // inter-sentence pauses without dragging on after the
-                    // user has clearly finished and walked away.
-                    speechGraceHandler.removeCallbacks(speechGraceRunnable)
-                    speechGraceHandler.postDelayed(speechGraceRunnable, 5_000L)
-                }
+                if (isVadActive && vadRecorder === recorder) speechGrace.onSpeechActive(active)
             },
         )
         if (!recorder.isActive) {
-            deliverySession.discard()
+            birdSession?.discard()
+            birdSession = null
             bubbleOverlay?.setRecording(false, uiMode)
             bubbleOverlay?.setProcessing(false)
             bubbleOverlay?.setKeepScreenOnOverride(false)
@@ -324,36 +268,33 @@ class LiteAccessibilityService : AccessibilityService() {
         }
         vadRecorder = recorder
         isVadActive = true
-        if (uiMode != BubbleOverlayController.RecordingUiMode.LEGACY) deliverySession.connection =
-            com.govorun.lite.stylization.PreparedStylesConnection(scope)
-        // Optional account preparation never precedes microphone acquisition.
+        deliverySession.prepare()
         scope.launch(Dispatchers.IO) {
             AppLog.log(this@LiteAccessibilityService, "Service: VAD start (mode=$uiMode)")
-            if (uiMode != BubbleOverlayController.RecordingUiMode.LEGACY &&
-                officialStylizationActive(this@LiteAccessibilityService)) {
+            if (deliverySession.style?.enabled == true && officialStylizationActive(this@LiteAccessibilityService))
                 GovorunAccountRepository.prepareOfficialStylePassesForUpcomingDictation()
-            }
         }
-        if (uiMode != BubbleOverlayController.RecordingUiMode.LEGACY) {
-            contextualTranscript = deliverySession
+        scope.launch {
+            recorder.firstAcceptedPcm?.await() ?: return@launch
+            if (!isVadActive || vadRecorder !== recorder) return@launch
+            Haptics.longPress(this@LiteAccessibilityService)
+            bubbleOverlay?.setRecording(true, uiMode)
+            Log.i(TAG, "VAD recording started")
         }
-        Haptics.longPress(this)
-        bubbleOverlay?.setRecording(true, uiMode)
         scheduleAutoStop()
-        Log.i(TAG, "VAD recording started")
     }
 
     private fun stopVadRecording(silent: Boolean = false) {
         if (!isVadActive) return
+        birdSession?.sealTarget()
         dictationTiming?.release()
         isVadActive = false
-        // Speech time is accounted by VAD callbacks. Graceful stop flushes
-        // the buffered tail so a quick confirmation does not lose the last word.
+        // Graceful stop flushes the buffered tail, including the last word.
         vadRecorder?.stop()
         recordingLimit.cancel()
-        speechGraceHandler.removeCallbacks(speechGraceRunnable)
+        speechGrace.reset()
         if (!silent) Haptics.doubleTap(this)
-        if (recordingUiMode != BubbleOverlayController.RecordingUiMode.LEGACY) {
+        if (birdSession?.deferred == true) {
             // Keep the processing indicator alive while the recorded tail finishes.
             bubbleOverlay?.finishRecordingAndStartProcessing()
         } else {
@@ -363,16 +304,15 @@ class LiteAccessibilityService : AccessibilityService() {
         Log.i(TAG, "VAD recording stopped")
     }
 
-    /** Discard the current contextual recording without transcription,
-     *  stylization, insertion, or statistics side effects. */
     private fun cancelVadRecording() {
         if (!isVadActive) return
         isVadActive = false
-        contextualTranscript?.discard()
+        birdSession?.discard()
+        birdSession = null
         vadRecorder?.cancel()
         vadRecorder = null
         recordingLimit.cancel()
-        speechGraceHandler.removeCallbacks(speechGraceRunnable)
+        speechGrace.reset()
         bubbleOverlay?.setRecording(false, recordingUiMode)
         bubbleOverlay?.setProcessing(false)
         bubbleOverlay?.setKeepScreenOnOverride(false)
@@ -381,11 +321,10 @@ class LiteAccessibilityService : AccessibilityService() {
         visibilityController.update()
     }
 
-    /** Supplies native preferences to the common recording plan. */
     private fun scheduleAutoStop() {
         recordingLimit.arm(
             officialReady = officialStylizationActive(this),
-            streaming = recordingUiMode == BubbleOverlayController.RecordingUiMode.LEGACY,
+            streaming = birdSession?.deferred != true,
             selfHosted = com.govorun.lite.stylization.StylizationServerPreferences.mode(this) ==
                 com.govorun.lite.stylization.StylizationServerMode.SELF_HOSTED,
             keepScreenOn = Prefs.isKeepScreenOnEnabled(this),
@@ -394,8 +333,6 @@ class LiteAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() = AppLifecycleDiagnostics.onInterrupted(this)
-
-    /** Commit the classified gesture; only then allow recognition and delivery. */
     private val bubbleCallbacks = bubbleRecordingCallbacks(
         onTap = {
             if (isVadActive) {
@@ -410,16 +347,10 @@ class LiteAccessibilityService : AccessibilityService() {
             }
         },
         onHoldStart = {
-            startVadRecording(uiMode = BubbleOverlayController.RecordingUiMode.HOLD)
-            // «Удержание — без улучшения текста», on the bubble and on «−» alike; a rejected start marks nothing.
-            if (isVadActive && RecordingModePrefs.isHoldPlain(this@LiteAccessibilityService)) contextualTranscript?.markPlain()
+            startVadRecording(BubbleOverlayController.RecordingUiMode.HOLD)
         },
         onHoldStop = { silent -> if (silent) cancelVadRecording() else stopVadRecording() },
-        onConfirm = {
-            if (recordingUiMode == BubbleOverlayController.RecordingUiMode.CONFIRM) {
-                stopVadRecording()
-            }
-        },
+        onConfirm = { if (isVadActive) stopVadRecording() },
         onCancel = ::cancelVadRecording,
         isVadActive = { isVadActive },
         onPointerDown = { if (!isVadActive && vadRecorder == null) pendingMicrophone.prepare() },
@@ -428,6 +359,7 @@ class LiteAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        selectionEdit?.close()
         // Wallpaper colour changes arrive here on API 31+. Rebuild the bubble
         // with a fresh DC-wrapped context so the new accent takes effect
         // without the user having to toggle the service.
@@ -440,12 +372,19 @@ class LiteAccessibilityService : AccessibilityService() {
      */
     fun applyBubbleAlphaFromPrefs() {
         bubbleOverlay?.applyAlpha()
+        refreshBirdSelection()
+    }
+
+    internal fun refreshBirdSelection() {
+        selectionEdit?.refreshSelection()
     }
 
     internal fun showStylizationFallbackForTest() {
         bubbleOverlay?.showStylizationFallback()
         Haptics.reject(this)
     }
+
+    internal fun showRecordingWarningForTest() = bubbleOverlay?.showNotice(R.string.stylization_recording_limit_warning)
 
     /**
      * Called from Settings after the user moves the size slider. Size changes
@@ -460,6 +399,8 @@ class LiteAccessibilityService : AccessibilityService() {
      * True when the bubble is currently painted on screen.
      */
     fun isBubbleVisible(): Boolean = bubbleOverlay?.isVisible() == true
+
+    fun refreshDictationSurface() = visibilityController.update()
 
     fun isAlwaysShowEnabled(): Boolean = visibilityController.isAlwaysShowEnabled()
 
@@ -480,7 +421,8 @@ class LiteAccessibilityService : AccessibilityService() {
         // phrase. It also has to release the process-wide recognition lease
         // before another Binder client can start.
         isVadActive = false
-        contextualTranscript?.discard()
+        volumeKey.reset()
+        birdSession?.discard()
         vadRecorder?.cancel()
         vadRecorder = null
         recordingLimit.cancel()
@@ -488,6 +430,9 @@ class LiteAccessibilityService : AccessibilityService() {
         try { unregisterReceiver(screenOffReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(userPresentReceiver) } catch (_: Exception) {}
         visibilityController.destroy()
+        selectionEdit?.close()
+        selectionEdit = null
+        speechGrace.reset()
         bubbleOverlay?.destroy()
         bubbleOverlay = null; super.onDestroy()
     }

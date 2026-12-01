@@ -1,3 +1,4 @@
+export { debugOptions, type DictationDebugOptions } from './debug.ts';
 import type { AboutSnapshot } from '../../ipc/generated/about';
 export type { AboutSnapshot, ApplicationLicense } from '../../ipc/generated/about';
 export function aboutSnapshot(value: unknown): AboutSnapshot {

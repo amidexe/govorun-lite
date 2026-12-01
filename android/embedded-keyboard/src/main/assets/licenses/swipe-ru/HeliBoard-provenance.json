@@ -1,0 +1,64 @@
+{
+  "dataset": "Heliboard Gesture Data Project, Russian",
+  "revision": "7d39bc9831d088192e133dae9ea6cd2a6127bae4",
+  "license": "CC-BY-SA-4.0",
+  "authors": "The Heliboard Gesture Data Project contributors",
+  "source": "https://codeberg.org/eclexic/heliboard-gesture-data",
+  "scope": "Donated human gestures explicitly for validation and training; no user fingerprints",
+  "limitations": [
+    "No participant IDs; batches are not person splits",
+    "Active collection selection bias via proprietary recognizer; no context",
+    "Mixed layouts and multipointer records need explicit handling"
+  ],
+  "files": [
+    {
+      "file": "compressed_batch_1_ru_ru-1.gestures.json.zst",
+      "source_path": "compressed/batch_1/ru/ru-1.gestures.json.zst",
+      "url": "https://codeberg.org/eclexic/heliboard-gesture-data/raw/commit/7d39bc9831d088192e133dae9ea6cd2a6127bae4/compressed/batch_1/ru/ru-1.gestures.json.zst",
+      "bytes": 2923832,
+      "sha256": "37f68502925632247dbb57d329eec7fbec6a1262dc01ca641f36e76dbbe94857"
+    },
+    {
+      "file": "compressed_batch_2_ru_ru-1.gestures.json.zst",
+      "source_path": "compressed/batch_2/ru/ru-1.gestures.json.zst",
+      "url": "https://codeberg.org/eclexic/heliboard-gesture-data/raw/commit/7d39bc9831d088192e133dae9ea6cd2a6127bae4/compressed/batch_2/ru/ru-1.gestures.json.zst",
+      "bytes": 6659286,
+      "sha256": "23a5e702096519a39888049f91b76e08a625dc6aaa44ee755f9b4b39722d156e"
+    },
+    {
+      "file": "compressed_batch_2_ru_ru-2.gestures.json.zst",
+      "source_path": "compressed/batch_2/ru/ru-2.gestures.json.zst",
+      "url": "https://codeberg.org/eclexic/heliboard-gesture-data/raw/commit/7d39bc9831d088192e133dae9ea6cd2a6127bae4/compressed/batch_2/ru/ru-2.gestures.json.zst",
+      "bytes": 5436961,
+      "sha256": "6fd269014dd74c5dc131a5f2bc13e44dc8d38be0378d8a27027c10a8b3097cb3"
+    },
+    {
+      "file": "compressed_batch_3_ru_ru-1.gestures.json.zst",
+      "source_path": "compressed/batch_3/ru/ru-1.gestures.json.zst",
+      "url": "https://codeberg.org/eclexic/heliboard-gesture-data/raw/commit/7d39bc9831d088192e133dae9ea6cd2a6127bae4/compressed/batch_3/ru/ru-1.gestures.json.zst",
+      "bytes": 6364561,
+      "sha256": "e42f7b5ed1cc30d84f82ac9f56e024833503345f9a6a2a86032ea7ebf294d650"
+    },
+    {
+      "file": "compressed_batch_3_ru_ru-2.gestures.json.zst",
+      "source_path": "compressed/batch_3/ru/ru-2.gestures.json.zst",
+      "url": "https://codeberg.org/eclexic/heliboard-gesture-data/raw/commit/7d39bc9831d088192e133dae9ea6cd2a6127bae4/compressed/batch_3/ru/ru-2.gestures.json.zst",
+      "bytes": 2871866,
+      "sha256": "a9f87d5bc1c2d0ae7edb6b101a982ba5a8cefb7f112f68bee37848f5a66ba548"
+    },
+    {
+      "file": "LICENSE",
+      "source_path": "LICENSE",
+      "url": "https://codeberg.org/eclexic/heliboard-gesture-data/raw/commit/7d39bc9831d088192e133dae9ea6cd2a6127bae4/LICENSE",
+      "bytes": 18375,
+      "sha256": "cde7883b9050a1104f4ac19a1572aafd6e5d7323b68351aaf51fbf4beba54966"
+    },
+    {
+      "file": "README.md",
+      "source_path": "README.md",
+      "url": "https://codeberg.org/eclexic/heliboard-gesture-data/raw/commit/7d39bc9831d088192e133dae9ea6cd2a6127bae4/README.md",
+      "bytes": 4928,
+      "sha256": "e6ff1c5f395d58fb9d79dac823a2b3a5ec861e84884c1fd3c137eee169d4100e"
+    }
+  ]
+}

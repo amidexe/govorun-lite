@@ -154,7 +154,8 @@ impl Stylization {
         self.foreground.reporting().configure(settings)?;
         let terms = self.account.snapshot().access.client_terms_version;
         self.foreground.configure_selection(settings.is_some_and(|value| value.official_selected(terms)),
-            settings.is_some_and(|value| value.notes_allowed(terms)));
+            settings.is_some_and(|value| value.notes_allowed(terms)),
+            settings.is_some_and(|value| value.may_send(terms, crate::stylization::reporting::RequestUse::ExplicitEdit)));
         if settings.is_some_and(|value| !value.official_selected(terms)) {
             if let Some(worker) = self.availability_worker.get() {
                 worker.suspend();

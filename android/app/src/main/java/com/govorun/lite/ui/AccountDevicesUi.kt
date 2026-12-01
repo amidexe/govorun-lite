@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.product.ui.productCardColors
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -46,7 +46,7 @@ internal fun DevicesCard(
         mutableStateOf<PendingDeviceAction?>(null)
     }
     pendingAction?.takeIf { action -> state.devices.any { it.id == action.device.id } }?.let { action ->
-        AlertDialog(
+        ProductAlertDialog(
             onDismissRequest = { pendingAction = null },
             title = {
                 Text(if (action.replacement) "Удалить ${action.device.displayName} и войти?" else "Удалить ${action.device.displayName} из аккаунта?")
@@ -70,7 +70,7 @@ internal fun DevicesCard(
     Card(
         modifier = Modifier.productFeedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = productCardColors(),
     ) {
         Column(modifier = Modifier.padding(ProductTokens.Spacing.Section)) {
             Text(if (state.deviceLimitReached) "Подключение устройства" else "Устройства", style = MaterialTheme.typography.titleMedium)

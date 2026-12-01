@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application>
+        <activity android:name="ru.govorun.keyboard.KeyboardTemplateActivity"
+            android:process=":ime" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="" android:theme="@style/Theme.Govorun.KeyboardSheet" />
+        <activity android:name="ru.govorun.keyboard.KeyboardEmojiSettingsActivity"
+            android:process=":ime" android:exported="false" />
+        <activity android:name="ru.govorun.keyboard.SetupActivity" android:process=":ime"
+            android:exported="true" android:label="@string/embedded_keyboard_label"
+            android:taskAffinity="" android:excludeFromRecents="true" />
+        <service android:name="ru.govorun.keyboard.KeyboardService" android:process=":ime"
+            android:label="@string/embedded_keyboard_label" android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/input_method" />
+        </service>
+    </application>
+</manifest>

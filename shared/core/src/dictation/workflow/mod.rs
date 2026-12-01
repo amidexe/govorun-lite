@@ -89,7 +89,9 @@ async fn execute<P: Ports>(ports: &mut P) -> Result<(), Failure> {
             }
         }
     };
+    if !delivery.fallback && delivery.text != original { ports.debug_improvement(&original, &delivery.text); }
     let processed=boundary();
+    if origin.is_some() { ports.debug_timing([recognized, prepared.saturating_sub(recognized), processed.saturating_sub(prepared)]); }
     current(ports)?;
     let units: Vec<_> = delivery.text.encode_utf16().collect();
     let original_units: Vec<_> = original.encode_utf16().collect();

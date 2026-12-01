@@ -71,4 +71,5 @@ internal class TranscriptDeliverySession(val deferred: Boolean) {
 
     private fun drain(separator: String) = fragments.joinToString(separator).takeIf(String::isNotBlank)
         .also { fragments.clear() }
+
 }

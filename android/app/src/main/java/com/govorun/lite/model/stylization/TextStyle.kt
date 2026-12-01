@@ -1,6 +1,14 @@
 package com.govorun.lite.model.stylization
 
-enum class TextStyle(val apiId: String) {
+sealed interface StylizationRequestStyle {
+    val apiId: String
+
+    data object Proofread : StylizationRequestStyle {
+        override val apiId = "proofread"
+    }
+}
+
+enum class TextStyle(override val apiId: String) : StylizationRequestStyle {
     FORMAL("formal"), LIGHT("light"), CONCISE("concise"), CUSTOM("custom");
 
     companion object {

@@ -1,0 +1,7 @@
+# Handy recorder's documented compatibility link mode for macOS before 14.2.
+# Microphone capture does not use the newer CoreAudio process-tap functions.
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "link-arg=-Wl,-weak_framework,CoreAudio"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-arg=-Wl,-weak_framework,CoreAudio"]

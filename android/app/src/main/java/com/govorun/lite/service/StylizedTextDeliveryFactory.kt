@@ -14,18 +14,28 @@ import com.govorun.lite.transcriber.Dictionary
 internal fun createStylizedTextDelivery(
     context: Context,
     process: suspend (String, StylizationInputMode, String?) -> StylizationResult,
-    insert: (String) -> Boolean,
+    insert: suspend (String) -> Boolean,
     reportClientOutcome: (String, StylizationClientOutcome, String) -> Unit,
     showFallback: () -> Unit,
+    insertImproved: (suspend (String, String) -> Boolean)? = null,
+    onDelivered: (StylizationResult) -> Unit = {},
+    remember: (String, String?, String?) -> Unit = { text, original, style ->
+        LastDictation.remember(context, text, original, style)
+    },
+    canRemember: () -> Boolean = { true },
 ): StylizedTextDelivery = StylizedTextDelivery(
     process = process,
     insert = insert,
     reportClientOutcome = reportClientOutcome,
     showFallback = showFallback,
+    insertImproved = insertImproved,
+    onDelivered = onDelivered,
     voiceMarkerMode = { VoiceMarkerPrefs.deliveryMarker(context) },
     applyDictionary = { Dictionary.applyReplacements(context, it) },
     collectAttempt = { action -> DiagnosticAttempt.collect(context, action) },
-    rememberOriginal = { LastDictation.attachOriginal(context, it) },
+    rememberDictation = { text, original, appliedStyle ->
+        if (canRemember()) remember(text, original, appliedStyle)
+    },
     recordInsertionFailure = {
         StylizationDiagnosticsStore.record(
             context,

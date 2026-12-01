@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +25,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowUpRight
 import com.govorun.lite.R
+import com.product.ui.productCardColors
 import com.product.ui.ProductTokens
 import com.product.ui.productFeedCard
 
@@ -35,7 +35,7 @@ internal fun EchoProductCard(onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.productFeedCard().testTag("echo_product_card"),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = productCardColors(),
     ) {
         Image(
             painterResource(R.drawable.echo_product_cover),

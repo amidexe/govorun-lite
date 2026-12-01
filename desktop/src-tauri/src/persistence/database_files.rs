@@ -75,7 +75,7 @@ impl Legacy for OldFiles {
 }
 
 pub struct Documents {
-    db: Db<OldFiles>,
+    pub(super) db: Db<OldFiles>,
 }
 impl Documents {
     pub fn new(root: PathBuf, notice: Option<Notice>) -> Self {

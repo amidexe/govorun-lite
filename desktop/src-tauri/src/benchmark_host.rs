@@ -47,7 +47,7 @@ impl Ports for Physical {
         })
     }
     fn discover(&self) -> Result<Vec<Device>, &'static str> {
-        let devices = benchmark::discover(&self.library)?;
+        let devices = benchmark::discover_with_model(&self.library, &self.model)?;
         let rows = devices
             .iter()
             .map(|device| Device {
@@ -97,7 +97,12 @@ impl Ports for Physical {
                 "windows"
             }
             .into(),
-            model: "GigaAM v3 E2E RNNT · GGUF Q8_0 · transcribe.cpp 0.2.1".into(),
+            model: match (cfg!(feature = "gigaam-v4"), device.backend.as_str()) {
+                (true, "coreml") => "GigaAM v4 E2E RNN-T · Core ML + ONNX Runtime",
+                (true, "directml") => "GigaAM v4 E2E RNN-T · DirectML + ONNX Runtime",
+                (true, _) => "GigaAM v4 E2E RNN-T · INT8 · ONNX Runtime",
+                (false, _) => "GigaAM v3 E2E RNNT · GGUF Q8_0 · transcribe.cpp 0.2.1",
+            }.into(),
             requested_backend: if device.backend == "cpu" {
                 "cpu"
             } else {
@@ -124,15 +129,12 @@ pub fn compose(
         .map_err(|_| "benchmark_unavailable")?;
     #[cfg(target_os = "macos")]
     let (library, fixtures) = (
-        resources
-            .parent()
-            .ok_or("benchmark_unavailable")?
-            .join("Frameworks/CTranscribe.framework/CTranscribe"),
+        crate::model_store::recognizer_runtime(&resources.parent().ok_or("benchmark_unavailable")?.join("Frameworks")),
         resources.join("Benchmark"),
     );
     #[cfg(target_os = "windows")]
     let (library, fixtures) = (
-        resources.join("native/transcribe.dll"),
+        crate::model_store::recognizer_runtime(&resources.join("native")),
         resources.join("native/Benchmark"),
     );
     let info = benchmark_system::read();
@@ -143,11 +145,11 @@ pub fn compose(
         .into();
     #[cfg(target_os = "macos")]
     let system = {
-        let gpu = benchmark::discover(&library)
+        let gpu = benchmark::discover_with_model(&library, &crate::model_store::recognizer_model(models))
             .ok()
-            .and_then(|devices| devices.into_iter().find(|d| d.backend == "metal"))
+            .and_then(|devices| devices.into_iter().find(|d| d.backend != "cpu"))
             .map(|device| device.name)
-            .unwrap_or_else(|| "Metal-устройство не найдено".into());
+            .unwrap_or_else(|| "GPU для модели не обнаружен".into());
         SystemFacts::Macos {
             version,
             build_id,
@@ -179,7 +181,7 @@ pub fn compose(
     };
     let ports = Arc::new(Physical {
         runtime: Arc::downgrade(runtime),
-        model: models.join("gigaam-v3-e2e-rnnt-Q8_0.gguf"),
+        model: crate::model_store::recognizer_model(models),
         library,
         fixtures,
         devices: Mutex::new(vec![]),

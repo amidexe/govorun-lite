@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,16 +17,11 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.Sparkle
 import com.product.ui.ProductTokens
+import com.product.ui.SettingsSection
 
 @Composable
 internal fun StarterGuidanceCard(onEvent: (HomeEvent) -> Unit) {
-    Card(
-        modifier = Modifier.feedCard(),
-        shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
-    ) {
+    SettingsSection {
         Column(modifier = Modifier.padding(ProductTokens.Spacing.Section)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

@@ -1,0 +1,8 @@
+Word lists for the optional suggestion filter
+LDNOOBW and contributors, List of Dirty, Naughty, Obscene, and Otherwise Bad Words
+Revision 5faf2ba42d7b1c0977169ec3611df25a3c08eb13
+https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/tree/5faf2ba42d7b1c0977169ec3611df25a3c08eb13
+Licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+The original ru and en files are bundled without changes. At runtime we trim
+and lowercase entries for exact matching. See CC-BY-4.0.txt for the license text.

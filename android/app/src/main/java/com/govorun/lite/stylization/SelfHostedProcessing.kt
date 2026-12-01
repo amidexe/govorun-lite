@@ -13,6 +13,7 @@ internal object SelfHostedProcessing {
     suspend fun process(
         text: String,
         record: (SelfHostedDiagnostic) -> Unit,
+        styleName: String? = null,
         request: suspend () -> StylizationResponse,
     ): StylizationResult {
         val started = System.nanoTime()
@@ -31,7 +32,8 @@ internal object SelfHostedProcessing {
             return StylizationResult(if (decision.getString("action") == "output") response.text else text,
                 usedFallback = decision.getBoolean("fallback"),
                 fallbackReason = if (decision.getBoolean("fallback"))
-                    com.govorun.lite.model.stylization.StylizationFallbackReason.INVALID_RESPONSE else null)
+                    com.govorun.lite.model.stylization.StylizationFallbackReason.INVALID_RESPONSE else null,
+                appliedStyle = styleName.takeIf { outcome == "success" || outcome == "unchanged" })
         } catch (error: CancellationException) {
             outcome = "cancelled"
             throw error

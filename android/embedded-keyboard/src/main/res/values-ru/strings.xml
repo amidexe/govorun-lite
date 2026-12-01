@@ -1,0 +1,22 @@
+<resources>
+    <string name="keyboard_commands">Команды клавиатуры</string>
+    <string name="keyboard_compact_panel">Компактная панель</string>
+    <string name="keyboard_compact_in_landscape">Компактная панель в альбомном режиме</string>
+    <string name="keyboard_compact_in_landscape_summary">Если выключено, при открытии сразу видны клавиши.</string>
+    <string name="keyboard_delete_acceleration">Ускорение удаления</string>
+    <string name="keyboard_delete_acceleration_summary">При удержании Backspace в текстовых полях удаляются слова с нарастающей скоростью. В обычном режиме символы удаляются по одному с постоянным интервалом.</string>
+    <string name="keyboard_command_settings">Настройки клавиатуры</string>
+    <string name="keyboard_panel_modes">Режимы клавиатуры</string>
+    <string name="keyboard_panel_mode_full">Полная клавиатура</string>
+    <string name="keyboard_panel_mode_compact">Компактная панель</string>
+    <string name="keyboard_panel_mode_fixed">Закреплённая панель</string>
+    <string name="keyboard_panel_mode_floating">Плавающая панель</string>
+    <string name="hardware_keyboard_setting">При подключении физической клавиатуры</string>
+    <string name="hardware_keyboard_system">Как в Android</string>
+    <string name="hardware_keyboard_full">Полная клавиатура</string>
+    <string name="keyboard_vibration_device_off">Включите общий переключатель «Вибрация и виброотклик».</string>
+    <string name="keyboard_vibration_keys_off">Включите виброотклик клавиш в Android.</string>
+    <string name="keyboard_vibration_settings_unavailable">Откройте настройки телефона и найдите вибрацию в разделе звука.</string>
+    <string name="keyboard_fold_action">Свернуть клавиатуру</string>
+    <string name="keyboard_expand_action">Развернуть клавиатуру</string>
+</resources>

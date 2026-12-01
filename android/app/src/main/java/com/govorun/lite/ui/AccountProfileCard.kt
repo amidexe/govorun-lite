@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.product.ui.productCardColors
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -55,7 +55,7 @@ internal fun AccountProfileCard(
     var menuOpen by rememberSaveable(state.accountId, state.signedIn) { mutableStateOf(false) }
     var confirmDeletion by rememberSaveable(state.accountId) { mutableStateOf(false) }
     if (confirmDeletion) {
-        AlertDialog(
+        ProductAlertDialog(
             onDismissRequest = { if (!state.deletingAccount) confirmDeletion = false },
             title = { Text("Удалить аккаунт?") },
             text = {
@@ -82,7 +82,7 @@ internal fun AccountProfileCard(
     Card(
         modifier = Modifier.productFeedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        colors = productCardColors(),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -188,7 +188,8 @@ internal fun DataSyncDecision(
         style = MaterialTheme.typography.titleSmall,
     )
     Text(
-        "Статистика, словарь и свои стили — на всех ваших устройствах.",
+        "На ваших устройствах будут доступны статистика, свои стили и словарь для диктовки, который вы заполняете сами. " +
+            "Личные подсказки клавиатуры остаются только на телефоне.",
         modifier = Modifier.padding(top = ProductTokens.Spacing.Sm),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

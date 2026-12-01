@@ -17,7 +17,7 @@ fun ProductLongTextScreen(
     onBack: () -> Unit,
     intro: String? = null,
     introSectionTitle: String = "Коротко",
-    bodySectionTitle: String = "Подробности",
+    bodySectionTitle: String? = "Подробности",
 ) {
     ProductScaffold(title = title, onBack = onBack) { innerPadding ->
         LazyColumn(

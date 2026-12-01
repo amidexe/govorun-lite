@@ -12,39 +12,35 @@ import com.govorun.lite.util.StorageKeys
  * the process ends. Same rule as the desktop tray item.
  */
 internal object LastDictation {
-    @Volatile private var text: String? = null
-    // The local transcript, when online improvement changed it: both stay side by side for a comparison.
-    @Volatile private var original: String? = null
+    data class Entry(val text: String, val original: String?, val appliedStyle: String?)
+
+    private var entry: Entry? = null
 
     // Only the choice is stored; the text never is.
     fun isEnabled(context: Context): Boolean =
         GovorunPreferences.of(context, StorageKeys.PREFS_FILE)
             .getBoolean(StorageKeys.Key.REMEMBER_LAST_DICTATION, true)
 
+    @Synchronized
     fun setEnabled(context: Context, enabled: Boolean) {
         GovorunPreferences.of(context, StorageKeys.PREFS_FILE)
             .edit()
             .putBoolean(StorageKeys.Key.REMEMBER_LAST_DICTATION, enabled)
             .apply()
-        if (!enabled) { text = null; original = null }
+        if (!enabled) entry = null
     }
 
-    fun remember(context: Context, value: String) {
+    @Synchronized
+    fun remember(context: Context, value: String, original: String? = null, appliedStyle: String? = null) {
         if (!isEnabled(context)) {
-            text = null
-            original = null
+            entry = null
             return
         }
-        value.trim().takeIf { it.isNotEmpty() }?.let { text = it; original = null }
+        val text = value.trim().takeIf { it.isNotEmpty() } ?: return
+        val other = original?.trim()?.takeIf { it.isNotEmpty() && it != text }
+        entry = Entry(text, other, appliedStyle)
     }
 
-    /** Called right after the improved text was remembered; an unchanged transcript adds nothing. */
-    fun attachOriginal(context: Context, value: String) {
-        if (!isEnabled(context)) return
-        original = value.trim().takeIf { it.isNotEmpty() && it != text }
-    }
-
-    fun peekOriginal(context: Context): String? = original.takeIf { isEnabled(context) && text != null }
-
-    fun peek(context: Context): String? = text.takeIf { isEnabled(context) }
+    @Synchronized
+    fun peek(context: Context): Entry? = entry.takeIf { isEnabled(context) }
 }

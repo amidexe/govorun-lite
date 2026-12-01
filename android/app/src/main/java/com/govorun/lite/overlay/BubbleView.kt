@@ -10,6 +10,7 @@ import android.view.View
 import android.view.animation.PathInterpolator
 import androidx.core.content.ContextCompat
 import com.govorun.lite.R
+import com.govorun.lite.stylization.StylizationServerMode
 import com.govorun.lite.util.Prefs
 import kotlin.math.max
 
@@ -44,7 +45,7 @@ class BubbleView @JvmOverloads constructor(
     private val dp = resources.displayMetrics.density
     private var sizeScale = Prefs.getBubbleSize(context)
     private var bubbleSize = scaledPx(BASE_BUBBLE_DP)
-    private var iconSize = scaledPx(BASE_ICON_DP)
+    private var iconSize = scaledPx(BUBBLE_ICON_DP)
     private var idleExtent = bubbleTouchExtentPx(dp, sizeScale)
     private var windowExtent = scaledPx(MAX_CONTROL_WIDTH_DP).coerceAtLeast(idleExtent)
     private var onboardingPresentation = false
@@ -64,8 +65,28 @@ class BubbleView @JvmOverloads constructor(
 
     private val birdIcon =
         ContextCompat.getDrawable(context, R.drawable.ic_bird_24)?.mutate()
+    private val birdOutline =
+        ContextCompat.getDrawable(context, R.drawable.ic_bird_outline_24)?.mutate()
+    private val improvementMarks = BirdImprovementMarks(context)
+    private var idleBadge: StylizationServerMode? = null
+    private var sessionBadge: StylizationServerMode? = null
+
+    internal fun setImprovementBadges(idle: StylizationServerMode?, session: StylizationServerMode?) {
+        if (idleBadge == idle && sessionBadge == session) return
+        idleBadge = idle
+        sessionBadge = session
+        invalidate()
+    }
+
     private val cancelIcon =
         ContextCompat.getDrawable(context, R.drawable.ic_close_24)?.mutate()
+    private var activeAction = Action.NONE
+
+    fun highlightRecordingAction(action: Action) {
+        if (activeAction == action) return
+        activeAction = action
+        invalidate()
+    }
 
     init {
         elevation = 6 * dp
@@ -86,6 +107,7 @@ class BubbleView @JvmOverloads constructor(
         val outgoingPresentation = presentation
         previousPresentation = outgoingPresentation
         presentation = next
+        activeAction = Action.NONE
         updateContentDescription()
         animations.sync(presentation, bubbleSize)
 
@@ -145,28 +167,12 @@ class BubbleView @JvmOverloads constructor(
 
     fun isProcessing(): Boolean = presentation == Presentation.PROCESSING
 
-    /**
-     * The whole touch window is active, not just the drawn rail, so misses
-     * around the pill still count. Cancel keeps the minimum touch target at the
-     * far end; every other point confirms (see [isCancelTarget]).
-     */
     fun actionAt(x: Float, y: Float): Action {
-        if (!isConfirmationRecording()) return Action.NONE
-        if (y < 0f || y > height) return Action.NONE
-        val geometry = contextualGeometry()
-        val cancels = isCancelTarget(
-            x = x,
-            cancelX = geometry.cancelX,
-            rail = geometry.rail,
-            anchoredLeft = anchoredLeft,
-            minTargetPx = MIN_TOUCH_TARGET_DP * dp,
-        )
-        return if (cancels) Action.CANCEL else Action.CONFIRM
-    }
-
-    fun actionAtControl(x: Float, y: Float): Action {
-        val offsetX = if (anchoredLeft) 0f else (width - controlWidthPx()).toFloat()
-        return actionAt(x + offsetX, y)
+        if (y !in 0f..height.toFloat() ||
+            (presentation != Presentation.CONFIRM_RECORDING && presentation != Presentation.HOLD_RECORDING)) return Action.NONE
+        val extent = inputWidthPx().coerceAtMost(width)
+        val offset = if (anchoredLeft) 0f else (width - extent).toFloat()
+        return recordingActionAt(x - offset, extent, anchoredLeft)
     }
 
     fun controlWidthPx(): Int = animatedWidth.toInt().coerceAtLeast(idleExtent)
@@ -199,7 +205,7 @@ class BubbleView @JvmOverloads constructor(
         onboardingPresentation = true
         sizeScale = if (compactModePreview) 0.75f else 1f
         bubbleSize = scaledPx(BASE_BUBBLE_DP)
-        iconSize = scaledPx(BASE_ICON_DP)
+        iconSize = scaledPx(BUBBLE_ICON_DP)
         idleExtent = if (compactModePreview) bubbleTouchExtentPx(dp, sizeScale)
             else scaledPx(ONBOARDING_EXTENT_DP)
         windowExtent = if (compactModePreview) scaledPx(MAX_CONTROL_WIDTH_DP) else idleExtent
@@ -218,7 +224,7 @@ class BubbleView @JvmOverloads constructor(
         onboardingPresentation = false
         sizeScale = newScale
         bubbleSize = scaledPx(BASE_BUBBLE_DP)
-        iconSize = scaledPx(BASE_ICON_DP)
+        iconSize = scaledPx(BUBBLE_ICON_DP)
         idleExtent = bubbleTouchExtentPx(dp, sizeScale)
         windowExtent = scaledPx(MAX_CONTROL_WIDTH_DP).coerceAtLeast(idleExtent)
         animatedWidth = targetWidth(presentation).toFloat()
@@ -260,159 +266,70 @@ class BubbleView @JvmOverloads constructor(
     }
 
     private fun drawIdle(canvas: Canvas) {
-        val collapsing = previousPresentation.isContextual() && transitionProgress < 1f
-        if (collapsing) {
-            val reveal = 1f - transitionProgress
-            drawRail(canvas, contextualGeometry(reveal))
-        }
-        drawRoundBubble(
-            canvas,
-            recording = false,
-            drawBackground = !collapsing,
-            birdColor = if (collapsing) palette.railForeground(recordingShare()) else null,
-        )
+        val railFill = if (previousPresentation.isContextual() && transitionProgress < 1f) {
+            palette.railFill(recordingShare()).also {
+                drawRail(canvas, contextualGeometry(1f - transitionProgress), it)
+            }
+        } else null
+        drawRoundBubble(canvas, recording = false, railFill = railFill)
     }
 
     private fun drawLegacyRecording(canvas: Canvas) {
         drawRoundBubble(canvas, recording = true)
     }
 
-    private fun drawRoundBubble(
-        canvas: Canvas,
-        recording: Boolean,
-        drawBackground: Boolean = true,
-        birdColor: Int? = null,
-    ) {
-        val cx = anchorCenterX()
-        val cy = height / 2f
-        val idleAnimating = animations.idleHaloActive && !recording
-        val radius = bubbleSize / 2f
-
-        if (idleAnimating && animations.idleHaloAlpha > 0f) {
-            withPaintAlpha(
-                palette.idleHaloPaint,
-                (animations.idleHaloAlpha * 255f).toInt(),
-            ) {
-                canvas.drawCircle(cx, cy, animations.idleHaloRadius, palette.idleHaloPaint)
-            }
-        }
-        if (recording && animations.recordingHaloRadius > 0f) {
-            canvas.drawCircle(
-                cx,
-                cy,
-                animations.recordingHaloRadius,
-                palette.legacyRecordingHaloPaint,
-            )
-        }
-        if (drawBackground) {
-            canvas.drawCircle(
-                cx,
-                cy,
-                radius,
-                if (recording) palette.legacyRecordingPaint else palette.basePaint,
-            )
-        }
-        drawDrawable(
-            canvas,
-            birdIcon,
-            cx,
-            cy,
-            iconSize,
-            if (recording) palette.recordingForeground() else birdColor ?: palette.idleBirdColor(),
-            rotationDegrees = 0f,
+    private fun drawRoundBubble(canvas: Canvas, recording: Boolean, railFill: Int? = null) {
+        val x = anchorCenterX()
+        val y = height / 2f
+        val fill = if (recording) palette.legacyRecordingPaint else palette.basePaint
+        drawRoundBirdBackground(
+            canvas, x, y, bubbleSize / 2f, palette, animations, recording,
+            if (railFill == null) fill else null,
         )
+        drawBirdIcon(canvas, x, y, railFill ?: fill.color)
+    }
+
+    private fun drawBirdIcon(canvas: Canvas, x: Float, y: Float, fill: Int) {
+        val colors = palette.birdIconColors(fill)
+        colors.outline?.let { drawDrawable(canvas, birdOutline, x, y, iconSize, it) }
+        drawDrawable(canvas, birdIcon, x, y, iconSize, colors.tint)
+        if (onboardingPresentation || presentation == Presentation.FALLBACK) return
+        val server = (if (presentation == Presentation.IDLE) idleBadge else sessionBadge) ?: return
+        val badge = improvementMarks.forServer(server == StylizationServerMode.SELF_HOSTED)
+        val side = bubbleSize / 2
+        drawImprovementMark(canvas, badge, x + side * .20f, y - side * .25f, side, colors.tint)
     }
 
     private fun drawContextual(canvas: Canvas, content: ContextualContent) {
         val reveal = contextualReveal()
         val geometry = contextualGeometry(reveal)
         val share = recordingShare()
-        val foreground = palette.railForeground(share)
-        drawRail(canvas, geometry)
-
+        val fill = palette.railFill(share)
+        drawRail(canvas, geometry, fill)
+        if (activeAction != Action.NONE) {
+            val x = when (activeAction) {
+                Action.CANCEL -> geometry.cancelX
+                else -> geometry.anchorX
+            }
+            palette.railPaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(palette.railForeground(share), 48)
+            canvas.drawCircle(x, geometry.centerY, scaledDp(17f), palette.railPaint)
+        }
+        drawBirdIcon(canvas, geometry.anchorX, geometry.centerY, fill)
         when (content) {
-            ContextualContent.CONFIRM -> drawConfirmContent(canvas, geometry, reveal)
-            ContextualContent.HOLD -> {
-                drawDrawable(
-                    canvas,
-                    birdIcon,
-                    geometry.anchorX,
-                    geometry.centerY,
-                    iconSize,
-                    foreground,
-                    rotationDegrees = 0f,
-                )
-                drawDots(canvas, geometry.dotsX, geometry.centerY, reveal, chasing = false, tint = foreground)
+            ContextualContent.CONFIRM, ContextualContent.HOLD -> {
+                val ink = palette.birdIconColors(fill).tint
+                drawDots(canvas, geometry.dotsX, geometry.centerY, reveal, chasing = false, tint = ink)
+                val progress = ((reveal - 0.48f) / 0.52f).coerceIn(0f, 1f)
+                drawDrawable(canvas, cancelIcon, geometry.cancelX, geometry.centerY, scaledPx(20f), ink, progress)
             }
-            ContextualContent.PROCESSING -> {
-                drawDrawable(
-                    canvas,
-                    birdIcon,
-                    geometry.anchorX,
-                    geometry.centerY,
-                    iconSize,
-                    foreground,
-                    rotationDegrees = 0f,
-                )
-                drawDots(
-                    canvas,
-                    geometry.dotsX,
-                    geometry.centerY,
-                    reveal = 1f,
-                    chasing = true,
-                )
-            }
-            ContextualContent.FALLBACK -> drawDrawable(
-                canvas,
-                birdIcon,
-                geometry.anchorX,
-                geometry.centerY,
-                iconSize,
-                foreground,
-            )
+            ContextualContent.PROCESSING -> drawDots(canvas, geometry.dotsX, geometry.centerY, reveal = 1f, chasing = true)
+            ContextualContent.FALLBACK -> Unit
         }
     }
 
-    private fun drawConfirmContent(
-        canvas: Canvas,
-        geometry: ContextualGeometry,
-        reveal: Float,
-    ) {
-        val foreground = palette.railForeground(recordingShare())
-        drawDrawable(
-            canvas,
-            birdIcon,
-            geometry.anchorX,
-            geometry.centerY,
-            iconSize,
-            foreground,
-            rotationDegrees = 0f,
-        )
-        drawDots(canvas, geometry.dotsX, geometry.centerY, reveal, chasing = false, tint = foreground)
-
-        val cancelProgress = ((reveal - 0.48f) / 0.52f).coerceIn(0f, 1f)
-        drawDrawable(
-            canvas,
-            cancelIcon,
-            geometry.cancelX,
-            geometry.centerY,
-            scaledPx(20f),
-            foreground,
-            cancelProgress,
-        )
-    }
-
-    private fun drawRail(
-        canvas: Canvas,
-        geometry: ContextualGeometry = contextualGeometry(),
-    ) {
-        palette.railPaint.color = palette.railFill(recordingShare())
-        canvas.drawRoundRect(
-            geometry.rail,
-            geometry.rail.height() / 2f,
-            geometry.rail.height() / 2f,
-            palette.railPaint,
-        )
+    private fun drawRail(canvas: Canvas, geometry: ContextualGeometry, fill: Int) {
+        palette.railPaint.color = fill
+        canvas.drawRoundRect(geometry.rail, geometry.rail.height() / 2f, geometry.rail.height() / 2f, palette.railPaint)
     }
 
     private fun drawDots(
@@ -458,7 +375,6 @@ class BubbleView @JvmOverloads constructor(
 
     private fun targetWidth(value: Presentation): Int = targetBubbleWidth(
         value = value,
-        previous = previousPresentation,
         animatedWidth = animatedWidth,
         idleExtent = idleExtent,
         densityScale = dp * sizeScale,
@@ -483,7 +399,6 @@ class BubbleView @JvmOverloads constructor(
 
     private companion object {
         const val BASE_BUBBLE_DP = BUBBLE_BASE_DP
-        const val BASE_ICON_DP = 32f
         const val MAX_CONTROL_WIDTH_DP = 152f
         const val ONBOARDING_EXTENT_DP = 96f
         const val TRANSITION_DURATION_MS = 280L

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "alphabet": "абвгдежзийклмнопрстуфхцчшщыьэюя",
+  "word_count": 1296131,
+  "source_dictionary_sha256": "1039198a45ca1a7a74ddd8959172f637a04644a7ddb555778867857606bc91f2",
+  "source_model_sha256": "725242bab5d14345e96ff214e8de2bfbc1f962c232d320df9c24cb82ffd1fbaf",
+  "ranking_source_sha256": "8b3515ea486e94a7a2eaa8e19a7be40137506fbdbd900a641df147f41b316f50",
+  "scoring": [
+    0.1,
+    2.1745,
+    0.5
+  ],
+  "pruning": [
+    0.1902,
+    1.0382
+  ],
+  "files": {
+    "beam.dat": {
+      "bytes": 13994556,
+      "sha256": "10bcf24ce0507a0202f948e93765d7c4b936291fd9051683096a1e2cd76b3af9"
+    },
+    "words.dat": {
+      "bytes": 18816139,
+      "sha256": "eecdedb618a8aa0f02d703d5068c95d481c74353d81280e9ff1b9dc98586404a"
+    },
+    "model_fp32.pte": {
+      "bytes": 2649856,
+      "sha256": "725242bab5d14345e96ff214e8de2bfbc1f962c232d320df9c24cb82ffd1fbaf"
+    },
+    "context.dat": {
+      "bytes": 7958364,
+      "sha256": "02925fd1a0175332df61e77cc496094902f202fa7b5ac8dcf1c828d68779bd09"
+    },
+    "spelling.dat": {
+      "bytes": 1931648,
+      "sha256": "678aa206be322f267a152ac8cd116e6cf2b5d1f3e974c193c5be59944d2529c4"
+    },
+    "context-neural.dat": {
+      "bytes": 2932076,
+      "sha256": "0ccd95c0312b4e249fd16e76abaa4b58a8a8a8f083a045763c99966e2a2cc6ba"
+    }
+  },
+  "dictionary_license": "CC-BY-SA-3.0 with retained Lebedev notice; original data separately packaged",
+  "model_license": "FUTO Model Weights License1.0; Powered by FUTO Swipe technology",
+  "calibration_license": "CC-BY-SA-4.0, HeliBoard contributors; validation only",
+  "word_order": "Same lexicographic folded word IDs and original surfaces as pinned source dictionary",
+  "no_gesture_or_vendor_answer_inputs": true
+}

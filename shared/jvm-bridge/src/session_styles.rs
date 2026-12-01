@@ -110,7 +110,7 @@ impl StylesBridge {
             if let Command::PreparationPlan {session_generation,..} | Command::JoinPreparation {session_generation,..} = &command {self.account.current(*session_generation)?;}
             // Echo's note passes its own gate (the terms), a dictation the person's choice: one rule, the core's.
             let (settings,online) = self.facts().await?;
-            let selected = settings.may_send(self.terms(),command.for_product());
+            let selected = settings.may_send(self.terms(),command.request_use()?);
             guard.run_configured(&self.owner,command,deliver,selected,online).await
         } else {guard.run(&self.owner,command,deliver).await};
         // The existing change subscriber publishes processing updates; never

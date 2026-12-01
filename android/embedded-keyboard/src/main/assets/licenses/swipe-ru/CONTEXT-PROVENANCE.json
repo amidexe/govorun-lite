@@ -1,0 +1,34 @@
+{
+  "format": "GRC1 little endian: header, key offsets, pair offsets, UTF-8 keys, packed u32 ID plus u8 gain records",
+  "asset": {
+    "file": "context.dat",
+    "bytes": 7958364,
+    "sha256": "02925fd1a0175332df61e77cc496094902f202fa7b5ac8dcf1c828d68779bd09",
+    "prefixes": 112946,
+    "pairs": 1017598
+  },
+  "bound_words_dat_sha256": "eecdedb618a8aa0f02d703d5068c95d481c74353d81280e9ff1b9dc98586404a",
+  "data_sources": [
+    {
+      "project": "Tatoeba CC0 export",
+      "license": "CC0-1.0",
+      "url": "https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2",
+      "sha256": "3eac700137b7498ac7b5d50203a01cbd0127379823cd2a24c4159462afabbd51"
+    },
+    {
+      "url": "https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2",
+      "sha256": "16e6147510b4f09f97636940aaf674dee68a47910276c9a122e81453527eb329",
+      "license": "CC-BY-2.0-FR",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/fr/",
+      "terms": "https://tatoeba.org/fr/terms_of_use",
+      "attribution": "Tatoeba contributors listed in TATOEBA-CONTRIBUTORS.json, derived from the detailed export",
+      "contributor_manifest": "TATOEBA-CONTRIBUTORS.json",
+      "contributor_manifest_sha256": "4e1c8893e03efa1b66db0c98aafba8e788c92711e46cae2080444b97d982b7b2"
+    }
+  ],
+  "transformations": [
+    "Normalize and deduplicate sentences",
+    "Count adjacent words on training text",
+    "Store clipped and quantized relative scores indexed by frozen dictionary IDs"
+  ]
+}

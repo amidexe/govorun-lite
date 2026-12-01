@@ -1,4 +1,8 @@
 //! One document owner for UI, synchronization and agent configuration.
+#[path="phonetics.rs"]
+mod phonetics;
+pub use govorun_terms::WordIndex;
+pub type TermLexicon = fn() -> Option<&'static WordIndex<'static>>;
 use crate::features::{dto::dto, snapshot_gate::SnapshotGate};
 use govorun_core::{
     dictionary_repository::{DictionaryDocumentError, DictionaryRepository},
@@ -21,6 +25,7 @@ dto!(DictionaryEntry {
     to: String
 });
 dto!(DictionarySnapshot { enabled: bool, entries: Vec<DictionaryEntry>, revision: String });
+dto!(DictionaryText { enabled: bool, text: String, revision: String });
 dto!(DictionaryToggle {
     enabled: bool,
     revision: String
@@ -31,6 +36,7 @@ pub type Configure = Arc<
 pub type Events = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 pub struct DictionaryFeature {
+    phonetics: phonetics::Phonetics,
     repository: DictionaryRepository,
     configure: Configure,
     events: Events,
@@ -40,6 +46,9 @@ pub struct DictionaryFeature {
 }
 impl DictionaryFeature {
     pub async fn apply_text(&self, text: &str) -> Result<String, &'static str> {
+        self.apply_variants(text, None, None).await.map(|(plain, terms)| terms.unwrap_or(plain))
+    }
+    pub(crate) async fn apply_variants(&self, text: &str, lexicon: Option<TermLexicon>, changes: Option<&mut Vec<(String,String)>>) -> Result<(String, Option<String>), &'static str> {
         // Reuse normal admission/configuration recovery so a lost durable ACK
         // is repaired before a recording observes the changed dictionary.
         let configuration = self
@@ -52,11 +61,24 @@ impl DictionaryFeature {
         let enabled = storage["enabled"]
             .as_bool()
             .ok_or("dictionary_invalid_response")?;
-        govorun_core::dictionary_repository::apply(raw, text, enabled)
+        if let Some(lookup) = lexicon.filter(|_| enabled) {
+            if self.phonetics.enabled().await {
+                let mut changes = changes;
+                return crate::dictionary_repository::apply_spoken_variants(raw, text, "ru",
+                    || lookup().map(|index| move |word: &str| index.contains(word)),
+                    |from, to| {
+                        if let Some(items) = &mut changes { items.push((from.into(), to.into())); }
+                    })
+                    .map_err(|_| "dictionary_invalid_response");
+            }
+        }
+        crate::dictionary_repository::apply(raw, text, enabled)
+            .map(|plain| (plain, None))
             .map_err(|_| "dictionary_invalid_response")
     }
     pub fn new(store: Arc<dyn DocumentStore>, configure: Configure, events: Events) -> Arc<Self> {
         Arc::new(Self {
+            phonetics: phonetics::Phonetics::new(store.clone()),
             repository: DictionaryRepository::new(store, "dictionary.document".into()),
             configure,
             events,
@@ -67,8 +89,21 @@ impl DictionaryFeature {
     }
 
     pub async fn invoke(&self, method: &str, params: Value) -> Result<Value, &'static str> {
+        let editor = matches!(method, "dictionary.editor.snapshot" | "dictionary.saveText");
+        if method == "dictionary.phonetics.snapshot" && params == json!({}) {
+            return self.phonetics.snapshot().await;
+        }
+        if method == "dictionary.setPhonetics" {
+            let value = self.phonetics.set(params).await?;
+            (self.events)("dictionary.phonetics.changed", value.clone());
+            return Ok(value);
+        }
         let (command, revision) = match method {
-            "dictionary.snapshot" if params.as_object().is_some_and(|value| value.is_empty()) => {
+            "dictionary.saveText" => {
+                let edit: DictionaryText = serde_json::from_value(params).map_err(|_| "dictionary_invalid_request")?;
+                (json!({"kind":"replaceText","raw":edit.text,"enabled":edit.enabled}), Some(edit.revision))
+            }
+            "dictionary.snapshot" | "dictionary.editor.snapshot" if params.as_object().is_some_and(|value| value.is_empty()) => {
                 (json!({"kind":"snapshot"}), None)
             }
             "dictionary.replace" => {
@@ -90,7 +125,9 @@ impl DictionaryFeature {
             _ => return Err("dictionary_invalid_request"),
         };
         let result = self.execute(command, revision, true).await?;
-        projection(&result)
+        if editor {
+            Ok(json!({"enabled":result["storage"]["enabled"], "text":result["storage"]["text"], "revision":result["revision"]}))
+        } else { projection(&result) }
     }
 
     /// Private callers get portable text; only the public view is emitted.

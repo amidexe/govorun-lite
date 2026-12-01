@@ -30,6 +30,11 @@ pub trait OsEffects: Send {
     fn recognize(&mut self) -> impl Future<Output = Result<Recognition, Failure>> + Send;
     fn paste(&mut self, text: String) -> impl Future<Output = bool> + Send;
     fn keep_original(&mut self, _original: &str) {}
+    fn terms_lexicon(&self) -> Option<crate::features::dictionary::TermLexicon> { None }
+    fn debug_terms(&self) -> bool { false }
+    fn debug_replacements(&mut self, _changes: Vec<(String,String)>) {}
+    fn debug_timing(&mut self, _ms:[u64;3]) {}
+    fn debug_improvement(&mut self, _before:&str, _after:&str) {}
     fn progress(&self, stage: Stage);
     fn style_progress(
         &self,
@@ -263,12 +268,18 @@ impl<O: OsEffects> Ports for DictationAttempt<O> {
         self.os.recognize().await
     }
     async fn dictionary(&mut self, text: String) -> String {
+        let mut changes = Vec::new();
+        let report = self.os.debug_terms().then_some(&mut changes);
         let result = match self.host.documents_owner() {
-            Ok(owner) => owner.apply_dictionary(&text).await,
+            Ok(owner) => owner.apply_dictionary_variants(&text, self.os.terms_lexicon(), report).await,
             Err(error) => Err(error),
         };
         match result {
-            Ok(text) => text,
+            Ok((plain, corrected)) => {
+                let local = corrected.unwrap_or(plain);
+                self.os.debug_replacements(changes);
+                local
+            }
             // The text goes in unchanged; the dictionary page shows its own state.
             Err(code) => {
                 if !matches!(code, "documents_stopped" | "documents_unavailable") {
@@ -376,6 +387,8 @@ impl<O: OsEffects> Ports for DictationAttempt<O> {
     fn keep_original(&mut self, original: &str) {
         self.os.keep_original(original);
     }
+    fn debug_timing(&mut self, ms:[u64;3]) { self.os.debug_timing(ms); }
+    fn debug_improvement(&mut self, before:&str, after:&str) { self.os.debug_improvement(before, after); }
     fn did_style(&mut self) {
         let host = self.host.clone();
         let epoch = self.epoch;

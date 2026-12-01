@@ -1,0 +1,27 @@
+{
+  "source": "OpenCorpora contributors, morphological dictionary (based on AOT)",
+  "sourceUrl": "https://opencorpora.org/dict.php",
+  "revision": 417150,
+  "dictionaryPackage": "pymorphy3-dicts-ru==2.4.417150.4580142",
+  "sourceLicense": "CC-BY-SA-3.0",
+  "adaptedDataLicense": "CC-BY-SA-4.0",
+  "contextSources": {
+    "russian-suggestions.ruc": "65c87172c83824b1bf66bf2a9d498b985497b32131167b59d8f887fae157e145",
+    "russian-conversation.ruc": "456bcf143eb384df7cfff18dba7ac8cbc214c4931662a718de6e707b8f98a495"
+  },
+  "nounInflections": 217429,
+  "verbForms": 41282,
+  "governingLemmas": {
+    "corpus": 266,
+    "lexical": 62,
+    "transfer": 55,
+    "transitive": 5876
+  },
+  "casePreferences": 3635,
+  "alternateLemmas": 10179,
+  "words": 344335,
+  "patterns": 2101,
+  "bytes": 3252552,
+  "vocabularySha256": "aa49d3d5079d8541b76e9e1995e8c799c57b8a512d11a38bd1f1f79e93452e80",
+  "sha256": "faf50152778b702bc3b415e79475ba889c56226acbaa30273e9b62cc76e53535"
+}

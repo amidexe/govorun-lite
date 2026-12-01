@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "alphabet": "abcdefghijklmnopqrstuvwxyz",
+  "word_count": 53625,
+  "source_model_sha256": "725242bab5d14345e96ff214e8de2bfbc1f962c232d320df9c24cb82ffd1fbaf",
+  "source_dictionary_sha256": "c3d830c461fa9d205d588eba3cb75fcdff530ff3e9f2592cade726813fb81936",
+  "scoring": [
+    0.7,
+    0.15,
+    0.05
+  ],
+  "pruning": [
+    0.7,
+    0
+  ],
+  "files": {
+    "beam.dat": {
+      "sha256": "9a2ac1b3207d6cbf50006dae3f581c71f0dc20800f79d73e9c840e2eadd89f55",
+      "bytes": 1371828
+    },
+    "words.dat": {
+      "sha256": "e5fb6b290c0cfe0ee320730db0a96970ca8cdfcfece950b08afe1dd17c442ee3",
+      "bytes": 617063
+    },
+    "model_fp32.pte": {
+      "bytes": 2649856,
+      "sha256": "725242bab5d14345e96ff214e8de2bfbc1f962c232d320df9c24cb82ffd1fbaf",
+      "asset": "swipe-ru/model_fp32.pte"
+    }
+  },
+  "dictionary_source": "Counts of accepted English labels from the MIT FUTO gesture training split."
+}

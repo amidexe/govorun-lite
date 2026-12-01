@@ -1,5 +1,6 @@
 package com.product.ui
 
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
-/** Echo's first-run frame: step marks on top, the step, and a full-width «Далее» with a plain «Назад». */
+/** A scroll-independent action row shared by setup and the gesture guide. */
 @Composable
 fun ProductWizardShell(
     step: Int,
@@ -33,10 +34,11 @@ fun ProductWizardShell(
     continueLabel: String,
     onBack: (() -> Unit)?,
     onContinue: () -> Unit,
+    secondaryAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     // The screen's own Surface, as a Scaffold gives the others: titles take the text colour of the background.
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.pageBackdrop, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             StepDots(current = step - 1, total = totalSteps)
             Box(
@@ -44,6 +46,9 @@ fun ProductWizardShell(
                 contentAlignment = Alignment.TopCenter,
             ) {
                 content()
+            }
+            secondaryAction?.let { action ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { action() }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
@@ -72,7 +77,9 @@ private fun StepDots(
     total: Int,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth()
+            .progressSemantics(current + 1f, 0f..total.toFloat(), steps = total - 1)
+            .padding(top = 20.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

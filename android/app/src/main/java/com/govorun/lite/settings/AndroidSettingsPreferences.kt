@@ -3,6 +3,7 @@ package com.govorun.lite.settings
 import android.content.Context
 import org.json.JSONObject
 import com.govorun.lite.model.settings.SettingsChange
+import com.govorun.lite.transcriber.OfflineTranscriber
 import com.govorun.lite.settings.SettingsPreferences
 import com.govorun.lite.util.HomePreferences
 import com.govorun.lite.util.Prefs
@@ -19,6 +20,7 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
 
     override fun disableStylization() = Prefs.setStylizationEnabled(context, false)
 
+
     override fun persist(change: SettingsChange) {
         when (change) {
             is SettingsChange.SetThemeMode -> UiAppearancePrefs.setThemeMode(context, change.value)
@@ -32,15 +34,18 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
             is SettingsChange.SetRecordingMode -> RecordingModePrefs.write(context, change.value)
             is SettingsChange.SetHaptics -> Prefs.setHapticsEnabled(context, change.enabled)
             is SettingsChange.SetVolumeKey -> VolumeKeyPrefs.setEnabled(context, change.enabled)
-            is SettingsChange.SetHoldPlain -> RecordingModePrefs.setHoldPlain(context, change.plain)
+            is SettingsChange.SetButtonHoldPlain -> RecordingModePrefs.setHoldPlain(context, change.plain)
+            is SettingsChange.SetVolumeHoldPlain -> RecordingModePrefs.setHoldPlain(context, change.plain)
             is SettingsChange.SetPositionLocked -> Prefs.setBubblePositionLocked(context, change.enabled)
             is SettingsChange.SetHeadsetMicrophone -> com.govorun.lite.util.MicrophonePrefs.setHeadset(context, change.enabled)
             is SettingsChange.SetPause -> Prefs.setPauseLength(context, change.value)
             is SettingsChange.SetVoiceMarkerMode -> VoiceMarkerPrefs.write(context, change.mode)
             is SettingsChange.SetHideInSearch -> Prefs.setHideInSearchEnabled(context, change.enabled)
+            is SettingsChange.SetBirdSelectionEdit -> Prefs.setBirdSelectionEdit(context, change.enabled)
             is SettingsChange.SetKeepScreenOn -> Prefs.setKeepScreenOnEnabled(context, change.enabled)
             is SettingsChange.SetRememberLastDictation ->
                 com.govorun.lite.service.LastDictation.setEnabled(context, change.enabled)
+            is SettingsChange.SetModelUnloadMinutes -> OfflineTranscriber.setModelUnloadMinutes(context, change.minutes)
             is SettingsChange.SetAutoStop -> Prefs.setAutoStopMinutes(context, change.minutes)
             is SettingsChange.SetNoNetworkInRoaming ->
                 com.govorun.lite.network.NetworkPolicy.setNoNetworkInRoaming(context, change.enabled)
@@ -72,6 +77,7 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
         Prefs.setKeepScreenOnEnabled(context, false)
         com.govorun.lite.service.LastDictation.setEnabled(context, false)
         Prefs.setAutoStopMinutes(context, Prefs.AUTO_STOP_DEFAULT)
+        OfflineTranscriber.setModelUnloadMinutes(context, 0)
         Prefs.setStylizationEnabled(context, defaults.getBoolean("stylizationEnabled"))
         Prefs.setStylizationStyle(context, defaults.getString("defaultStyle"))
         Prefs.setStylizationCustomInstruction(context, "")

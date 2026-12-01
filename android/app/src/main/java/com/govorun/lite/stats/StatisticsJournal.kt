@@ -43,6 +43,7 @@ internal object StatisticsJournal {
             .put("projection", decision.getJSONObject("projection"))
         check(GovorunPreferences.of(context.applicationContext, FILE).edit()
             .putString(KEY, saved.toString()).commit())
+        if (decision.getJSONObject("state").getLong("epoch") != state.getLong("epoch")) InputStatisticsStore.get(context).reset()
         decision
     }
 

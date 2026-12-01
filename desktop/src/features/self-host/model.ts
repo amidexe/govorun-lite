@@ -5,6 +5,7 @@ const record = (value: unknown): Record<string, unknown> => {
     throw new Error('invalid_self_host');
   return value as Record<string, unknown>;
 };
+export const reasoningEfforts = ['default', 'none', 'low', 'high'] as const;
 const string = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
 export function selfHostSnapshot(value: unknown): SelfHostSnapshot {
   const item = record(value),
@@ -21,9 +22,18 @@ export function selfHostSnapshot(value: unknown): SelfHostSnapshot {
     !string(config.prompt, 262144) ||
     !string(config.proxyURL, 8192) ||
     typeof config.proxyEnabled !== 'boolean' ||
+    !reasoningEfforts.some((effort) => effort === config.reasoningEffort) ||
     Object.keys(config).some(
       (key) =>
-        !['provider', 'endpoint', 'model', 'prompt', 'proxyEnabled', 'proxyURL'].includes(key),
+        ![
+          'provider',
+          'endpoint',
+          'model',
+          'prompt',
+          'proxyEnabled',
+          'proxyURL',
+          'reasoningEffort',
+        ].includes(key),
     ) ||
     ![
       'routeEnabled',

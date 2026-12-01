@@ -34,13 +34,19 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Let camera apps retain their own physical shutter shortcuts. -->
+        <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA_SECURE" /></intent>
+        <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA" /></intent>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE_SECURE" /></intent>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+        <intent><action android:name="android.media.action.VIDEO_CAMERA" /></intent>
     </queries>
 
     <application
-        android:name=".LiteApp"
+        android:name="${govorunApplicationClass}"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${govorunAppLabel}"
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="false"
@@ -93,12 +99,6 @@
             android:parentActivityName=".ui.MainActivity"
             android:screenOrientation="portrait"
             tools:ignore="LockedOrientationActivity" />
-        <activity
-            android:name=".ui.AboutActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.MainActivity"
-            android:screenOrientation="portrait"
-            tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".ui.OurProductsActivity"
@@ -115,6 +115,18 @@
             tools:ignore="LockedOrientationActivity" />
 
         <activity
+            android:name=".ui.textedit.ShareTextEditActivity"
+            android:exported="true"
+            android:theme="@style/Theme.GovorunLite.ShareTextEdit"
+            android:windowSoftInputMode="stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".ui.StylizationActivity"
             android:exported="false"
             android:parentActivityName=".ui.SettingsActivity"
@@ -125,12 +137,14 @@
             android:name=".ui.SelfHostedServerActivity"
             android:exported="false"
             android:parentActivityName=".ui.StylizationActivity"
+            android:windowSoftInputMode="adjustResize"
             android:screenOrientation="portrait"
             tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".ui.StylizationAppRulesActivity"
             android:exported="false"
+            android:windowSoftInputMode="stateAlwaysHidden"
             android:parentActivityName=".ui.StylizationActivity"
             android:screenOrientation="portrait"
             tools:ignore="LockedOrientationActivity" />
@@ -225,7 +239,7 @@
         <activity
             android:name=".ui.LicensesActivity"
             android:exported="false"
-            android:parentActivityName=".ui.AboutActivity"
+            android:parentActivityName=".ui.SettingsActivity"
             android:screenOrientation="portrait"
             tools:ignore="LockedOrientationActivity" />
 
@@ -290,5 +304,8 @@
             </intent-filter>
         </service>
 
+        <service android:name="com.govorun.lite.keyboard.KeyboardEngineService" android:exported="false" />
+        <provider android:name="com.govorun.lite.keyboard.KeyboardStyleCatalogProvider"
+            android:authorities="${applicationId}.keyboardStyles" android:exported="false" />
     </application>
 </manifest>

@@ -33,14 +33,29 @@ internal fun StatisticsState.toSummary(): StatisticsSummary {
     )
 }
 
-internal fun Long.wordsLabel(): String {
-    if (this >= 1_000L) return "${compactNumber()} слов"
-    val form = when {
-        this % 10 == 1L && this % 100 != 11L -> "слово"
-        this % 10 in 2L..4L && this % 100 !in 12L..14L -> "слова"
-        else -> "слов"
+internal fun StatisticsState.dailyVoiceWords(): List<Long> {
+    val history = wordHistory.takeLast(7)
+    val voice = List(7 - history.size) { 0L } + history
+    val measured = input.days.takeLast(7)
+    val offset = 7 - measured.size
+    return voice.mapIndexed { index, words ->
+        maxOf(words, measured.getOrNull(index - offset)?.voice ?: 0L, if (index == 6) wordsToday else 0L)
     }
-    return "$this $form"
+}
+
+internal fun Long.wordsLabel(compact: Boolean = true): String {
+    if (compact && this >= 1_000L) return "${compactNumber()} слов"
+    return countLabel("слово", "слова", "слов")
+}
+
+internal fun Long.countLabel(one: String, few: String, many: String): String {
+    val form = when {
+        this % 10 == 1L && this % 100 != 11L -> one
+        this % 10 in 2L..4L && this % 100 !in 12L..14L -> few
+        else -> many
+    }
+    val count = if (this >= 1_000L) java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("ru")).format(this) else toString()
+    return "$count $form"
 }
 
 internal fun Long.speechDurationLabel(): String = when {

@@ -80,6 +80,10 @@ private fun lifecycleRow(reason: LifecycleDiagnosticReason, day: String, time: S
         LifecycleDiagnosticReason.SERVICE_CONNECTED -> "Птичка подключена"
         LifecycleDiagnosticReason.SERVICE_STOPPED -> "Служба птички остановлена"
         LifecycleDiagnosticReason.SERVICE_INTERRUPTED -> "Android запросил прерывание службы"
+        LifecycleDiagnosticReason.BIRD_NO_TEXT -> "Запись без текста"
+        LifecycleDiagnosticReason.BIRD_NO_AUDIO -> "Запись без звука"
+        LifecycleDiagnosticReason.BIRD_RECOGNITION_FAILED -> "Ошибка распознавания"
+        LifecycleDiagnosticReason.BIRD_INSERTION_UNAVAILABLE -> "Не удалось вставить диктовку"
         LifecycleDiagnosticReason.EXIT_PACKAGE_UPDATED -> "Приложение обновлено"
         LifecycleDiagnosticReason.EXIT_CRASH,
         LifecycleDiagnosticReason.EXIT_NATIVE_CRASH -> "Сбой приложения"
@@ -115,11 +119,13 @@ private fun lifecycleRow(reason: LifecycleDiagnosticReason, day: String, time: S
         else -> lifecycleDiagnosticSummary(reason)
     }
     val attention = (checkEvent && reason != LifecycleDiagnosticReason.CHECK_COMPLETED) || reason in setOf(
+        LifecycleDiagnosticReason.BIRD_RECOGNITION_FAILED, LifecycleDiagnosticReason.BIRD_INSERTION_UNAVAILABLE,
+        LifecycleDiagnosticReason.BIRD_NO_AUDIO,
         LifecycleDiagnosticReason.EXIT_LOW_MEMORY, LifecycleDiagnosticReason.EXIT_CRASH,
         LifecycleDiagnosticReason.EXIT_NATIVE_CRASH, LifecycleDiagnosticReason.EXIT_ANR,
         LifecycleDiagnosticReason.EXIT_INITIALIZATION, LifecycleDiagnosticReason.EXIT_RESOURCE_USAGE,
     )
-    val serviceEvent = reason in setOf(LifecycleDiagnosticReason.SERVICE_CONNECTED,
+    val serviceEvent = reason.name.startsWith("BIRD_") || reason in setOf(LifecycleDiagnosticReason.SERVICE_CONNECTED,
         LifecycleDiagnosticReason.SERVICE_STOPPED, LifecycleDiagnosticReason.SERVICE_INTERRUPTED)
     return DiagnosticEventRow(day, time, title, detail, attention,
         category = if (checkEvent) "Распознавание" else if (serviceEvent) "Птичка"

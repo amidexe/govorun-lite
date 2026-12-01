@@ -1,308 +1,125 @@
 package com.govorun.lite.ui.filter
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.widget.ImageView
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.unit.dp
-import com.govorun.lite.R
-import com.govorun.lite.util.Prefs
-import com.product.ui.ProductScaffold
-import com.product.ui.ProductTokens
-import com.product.ui.ProductDivider
-import com.product.ui.SettingsSection
-import com.product.ui.productScreenPadding
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.PlusCircle
+import com.adamglin.phosphoricons.regular.X
+import com.product.ui.*
 
-data class FilterApp(
-    val label: String,
-    val packageName: String,
-    val icon: Drawable?,
-    val checked: Boolean,
+internal data class AppRuleItem(
+    val label: String, val packageName: String, val icon: Drawable?,
+    val excluded: Boolean = false, val installed: Boolean = true,
 )
 
-data class AppRuleItem(
-    val label: String,
-    val packageName: String,
-    val icon: Drawable?,
-    val value: String,
-)
+internal fun installedRuleApps(context: Context, saved: Set<String>): List<AppRuleItem> {
+    val manager = context.packageManager
+    val launchers = manager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .associateBy { it.activityInfo.packageName }
+    return ((launchers.keys - context.packageName) + saved).map { id ->
+        val info = launchers[id]?.activityInfo?.applicationInfo ?: try {
+            manager.getApplicationInfo(id, 0)
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) { null }
+        AppRuleItem(info?.loadLabel(manager)?.toString() ?: id, id,
+            info?.loadIcon(manager), id in saved, info != null)
+    }.sortedBy { it.label.lowercase() }
+}
+
+internal fun filterAppRules(apps: List<AppRuleItem>, query: String): List<AppRuleItem> =
+    apps.filter { it.installed && (it.label.contains(query.trim(), true) || it.packageName.contains(query.trim(), true)) }
 
 @Composable
-fun AppFilterScreen(
-    apps: List<FilterApp>,
-    mode: String,
-    onBack: () -> Unit,
-    onMode: (String) -> Unit,
-    onToggle: (String) -> Unit,
+internal fun AppFilterScreen(
+    title: String, section: String, apps: List<AppRuleItem>?, selected: Map<String, String?>,
+    onBack: () -> Unit, onAdd: (String) -> Unit, onRemove: (String) -> Unit,
+    onEdit: ((String) -> Unit)? = null, before: (@Composable () -> Unit)? = null,
 ) {
+    var picking by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = apps.filter {
-        query.isBlank() ||
-            it.label.contains(query, ignoreCase = true) ||
-            it.packageName.contains(query, ignoreCase = true)
-    }
-    ProductScaffold(
-        title = androidx.compose.ui.res.stringResource(R.string.title_app_filter),
-        onBack = onBack,
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = productScreenPadding(),
-            verticalArrangement = Arrangement.Top,
-        ) {
-            item {
-                Column(modifier = Modifier.padding(bottom = ProductTokens.Spacing.Md)) {
-                    SettingsSection("Правило показа") {
-                        FilterRuleRow(
-                            title = androidx.compose.ui.res.stringResource(R.string.filter_blacklist),
-                            summary = androidx.compose.ui.res.stringResource(
-                                R.string.app_filter_desc_blacklist,
-                            ),
-                            selected = mode == Prefs.APP_FILTER_BLACKLIST,
-                            onClick = { onMode(Prefs.APP_FILTER_BLACKLIST) },
-                        )
-                        ProductDivider()
-                        FilterRuleRow(
-                            title = androidx.compose.ui.res.stringResource(R.string.filter_whitelist),
-                            summary = androidx.compose.ui.res.stringResource(
-                                R.string.app_filter_desc_whitelist,
-                            ),
-                            selected = mode == Prefs.APP_FILTER_WHITELIST,
-                            onClick = { onMode(Prefs.APP_FILTER_WHITELIST) },
-                        )
+    val closePicker = { picking = false; query = "" }
+    BackHandler(enabled = picking, onBack = closePicker)
+    ProductSettingsScaffold(if (picking) "Добавить приложение" else title, if (picking) closePicker else onBack) { insets ->
+        if (picking) {
+            Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = ProductTokens.Spacing.Section)) {
+                OutlinedTextField(query, { query = it },
+                    Modifier.fillMaxWidth().padding(vertical = ProductTokens.Spacing.Md),
+                    label = { Text("Найти приложение") }, singleLine = true)
+                val matches = remember(apps, query) { apps?.let { filterAppRules(it, query) } }
+                when {
+                    matches == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    matches.isEmpty() -> SettingsSection { SettingsInfoRow(title = "Приложения не найдены") }
+                    else -> LazyColumn(contentPadding = PaddingValues(bottom = ProductTokens.Spacing.Section),
+                        verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.CellGap)) {
+                        itemsIndexed(matches, key = { _, app -> app.packageName }) { index, app ->
+                            val top = if (index == 0) ProductTokens.Settings.GroupRadius else ProductTokens.Settings.CellRadius
+                            val bottom = if (index == matches.lastIndex) ProductTokens.Settings.GroupRadius else ProductTokens.Settings.CellRadius
+                            Surface(shape = RoundedCornerShape(top, top, bottom, bottom), color = MaterialTheme.colorScheme.pageCard) {
+                                val added = app.packageName in selected
+                                RuleRow(app, if (added) "Добавлено" else null, click = when {
+                                    !added -> ({ closePicker(); onAdd(app.packageName) })
+                                    onEdit != null -> ({ closePicker(); onEdit(app.packageName) })
+                                    else -> null
+                                })
+                            }
+                        }
                     }
                 }
             }
-            item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = {
-                        Text(androidx.compose.ui.res.stringResource(R.string.hint_search_app))
-                    },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = ProductTokens.Spacing.Sm,
-                            end = ProductTokens.Spacing.Sm,
-                            bottom = ProductTokens.Spacing.Md,
-                        ),
-                )
-            }
-            itemsIndexed(
-                items = filtered,
-                key = { _, item -> item.packageName },
-            ) { index, item ->
-                AppRow(
-                    item = item,
-                    first = index == 0,
-                    last = index == filtered.lastIndex,
-                    onClick = { onToggle(item.packageName) },
-                )
+        } else {
+            LazyColumn(Modifier.fillMaxSize().padding(insets), contentPadding = productSettingsPadding(),
+                verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap)) {
+                if (before != null) item { before() }
+                if (apps != null) item {
+                    SettingsSection(section) {
+                        for (app in apps.filter { it.packageName in selected }) {
+                            RuleRow(app, selected[app.packageName], onEdit?.let { { it(app.packageName) } },
+                                remove = { onRemove(app.packageName) })
+                            ProductDivider()
+                        }
+                        SettingsLinkRow(PhosphorIcons.Regular.PlusCircle, "Добавить приложение", onClick = { picking = true })
+                    }
+                }
+                if (apps == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             }
         }
     }
 }
 
 @Composable
-fun AppRulesScreen(
-    apps: List<AppRuleItem>,
-    onBack: () -> Unit,
-    onSelect: (AppRuleItem) -> Unit,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val filtered = filterAppRules(apps, query)
-    ProductScaffold(title = "Правила приложений", onBack = onBack) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = productScreenPadding(),
-        ) {
-            item {
-                Text(
-                    "Для каждого приложения можно выбрать стиль, эмодзи и пунктуацию.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(ProductTokens.Spacing.Section),
-                )
-            }
-            item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Найти приложение") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(
-                        start = ProductTokens.Spacing.Sm,
-                        end = ProductTokens.Spacing.Sm,
-                        bottom = ProductTokens.Spacing.Md,
-                    ),
-                )
-            }
-            itemsIndexed(filtered, key = { _, item -> item.packageName }) { index, item ->
-                AppRuleRow(
-                    item = item,
-                    first = index == 0,
-                    last = index == filtered.lastIndex,
-                    onClick = { onSelect(item) },
-                )
-            }
+private fun RuleRow(app: AppRuleItem, subtitle: String?, click: (() -> Unit)?, remove: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = ProductTokens.Settings.Row)
+        .then(if (click != null) Modifier.clickable(role = Role.Button, onClick = click) else Modifier)
+        .padding(horizontal = ProductTokens.Settings.RowInset, vertical = ProductTokens.Spacing.Sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ProductTokens.Settings.IconGap)) {
+        app.icon?.let { icon ->
+            AndroidView(factory = { ImageView(it) }, update = { it.setImageDrawable(icon) },
+                modifier = Modifier.size(ProductTokens.Settings.LeadingIcon))
         }
-    }
-}
-
-internal fun filterAppRules(apps: List<AppRuleItem>, query: String): List<AppRuleItem> {
-    val normalized = query.trim()
-    if (normalized.isEmpty()) return apps
-    return apps.filter {
-        it.label.contains(normalized, ignoreCase = true) ||
-            it.packageName.contains(normalized, ignoreCase = true)
-    }
-}
-
-@Composable
-private fun AppRuleRow(
-    item: AppRuleItem,
-    first: Boolean,
-    last: Boolean,
-    onClick: () -> Unit,
-) {
-    val top = if (first) ProductTokens.Radius.Card else 0.dp
-    val bottom = if (last) ProductTokens.Radius.Card else 0.dp
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = ProductTokens.Spacing.Sm)
-            .clip(RoundedCornerShape(top, top, bottom, bottom))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
-            .heightIn(min = ProductTokens.Size.Row)
-            .padding(ProductTokens.Spacing.Section),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AndroidView(
-            factory = { context ->
-                ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-            },
-            update = { it.setImageDrawable(item.icon) },
-            modifier = Modifier.size(32.dp),
-        )
-        Spacer(Modifier.width(ProductTokens.Spacing.Lg))
         Column(Modifier.weight(1f)) {
-            Text(item.label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                item.packageName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(app.label, style = MaterialTheme.typography.bodyLarge)
+            if (!app.installed) Text("Не установлено", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(ProductTokens.Spacing.Md))
-        Text(
-            item.value,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun FilterRuleRow(
-    title: String,
-    summary: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(
-                horizontal = ProductTokens.Spacing.Section,
-                vertical = ProductTokens.Spacing.Md,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg),
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                summary,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (remove != null) IconButton(onClick = remove) {
+            Icon(PhosphorIcons.Regular.X, "Убрать " + app.label)
         }
-    }
-}
-
-@Composable
-private fun AppRow(
-    item: FilterApp,
-    first: Boolean,
-    last: Boolean,
-    onClick: () -> Unit,
-) {
-    val top = if (first) ProductTokens.Radius.Card else 0.dp
-    val bottom = if (last) ProductTokens.Radius.Card else 0.dp
-    val shape = RoundedCornerShape(top, top, bottom, bottom)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = ProductTokens.Spacing.Sm)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
-            .heightIn(min = ProductTokens.Size.Row)
-            .padding(
-                horizontal = ProductTokens.Spacing.Section,
-                vertical = ProductTokens.Spacing.Md,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AndroidView(
-            factory = { context ->
-                ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-            },
-            update = { it.setImageDrawable(item.icon) },
-            modifier = Modifier.size(32.dp),
-        )
-        Spacer(Modifier.width(ProductTokens.Spacing.Lg))
-        androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
-            Text(item.label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                item.packageName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Checkbox(checked = item.checked, onCheckedChange = { onClick() })
     }
 }

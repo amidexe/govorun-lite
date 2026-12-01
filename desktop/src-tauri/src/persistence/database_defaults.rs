@@ -148,7 +148,7 @@ impl<D: Domain> Legacy for OldDefaults<D> {
 }
 
 pub struct Documents<D> {
-    db: Db<OldDefaults<D>>,
+    pub(super) db: Db<OldDefaults<D>>,
 }
 impl<D: Domain> Documents<D> {
     pub fn new(folder: PathBuf, defaults: D, notice: Option<Notice>) -> Self {

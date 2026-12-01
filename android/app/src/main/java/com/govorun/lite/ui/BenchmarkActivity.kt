@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.govorun.lite.api.FilePcmPasses
 import com.govorun.lite.transcriber.OfflineTranscriber
 import com.govorun.lite.ui.benchmark.BenchmarkImageExport
 import com.govorun.lite.ui.benchmark.BenchmarkScreen
@@ -129,7 +130,13 @@ class BenchmarkActivity : ComponentActivity() {
             val warmMs = SystemClock.elapsedRealtime() - startedWarm
             progress("long")
             val startedLong = SystemClock.elapsedRealtime()
-            check(transcriber.transcribe(pcmLong).isNotBlank())
+            var recognizedSpeech = false
+            pcmLong.inputStream().use { input ->
+                FilePcmPasses.read(input) { segment, _ ->
+                    if (transcriber.transcribe(segment).isNotBlank()) recognizedSpeech = true
+                }
+            }
+            check(recognizedSpeech)
             return RawResult(coldMs, warmMs, SystemClock.elapsedRealtime() - startedLong,
                 transcriber.activeProvider, loadMs)
         } finally { transcriber.closeDiagnostic() }
@@ -166,6 +173,7 @@ class BenchmarkActivity : ComponentActivity() {
         }
         val device = deviceName()
         val system = "Android ${Build.VERSION.RELEASE}"
+        val version = AppBuildIdentity.settingsValue(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
         state = BenchmarkUiState(
             speed = speedText,
             rating = rating,
@@ -175,13 +183,13 @@ class BenchmarkActivity : ComponentActivity() {
             longTime = formatDuration(result.longMs),
             device = device,
             system = system,
+            appVersion = version,
         )
-        val version = packageManager.getPackageInfo(packageName, 0).versionName
         summaryText = RecognitionDiagnosticReport.summary(
-            version.orEmpty(), device, if (result.provider == "nnapi") "NNAPI" else "CPU", speedText.replace('×', 'x'),
+            version, device, if (result.provider == "nnapi") "NNAPI" else "CPU", speedText.replace('×', 'x'),
         )
         shareText = buildString {
-            appendLine("Говорун: голос в текст ($version)")
+            appendLine("Говорун $version")
             appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, $provider")
             appendLine("Скорость: ${speedText.replace('×', 'x')}") // cp1251 forums turn «×» into «Ч»
             appendLine("11 сек: ${result.coldMs} / ${result.warmMs} мс, 71 сек: ${result.longMs} мс")

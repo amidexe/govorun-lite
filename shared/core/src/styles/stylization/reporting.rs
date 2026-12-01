@@ -18,6 +18,21 @@ pub struct Settings {
     pub accepted_terms: u32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RequestUse { Dictation, ExplicitEdit, OtherProduct }
+
+impl RequestUse {
+    pub fn from_payload(payload: &Value) -> Result<Self> {
+        let product = crate::style_text::product(payload)?;
+        match (product == crate::style_text::DICTATION, payload.get("explicitEdit")) {
+            (true, None) => Ok(Self::Dictation),
+            (true, Some(Value::Bool(true))) => Ok(Self::ExplicitEdit),
+            (false, None) => Ok(Self::OtherProduct),
+            _ => Err(Error::InvalidRequest),
+        }
+    }
+}
+
 impl Settings {
     pub fn official_selected(self, terms: u32) -> bool {
         self.official_enabled && !self.self_hosted && self.accepted_terms == terms
@@ -29,8 +44,12 @@ impl Settings {
     }
     /// Whether this request may go to Govorun's server: a dictation by the person's choice, another product's request
     /// (Говорун.Эхо's note) by the terms.
-    pub fn may_send(self, terms: u32, product: bool) -> bool {
-        if product { self.notes_allowed(terms) } else { self.official_selected(terms) }
+    pub fn may_send(self, terms: u32, use_: RequestUse) -> bool {
+        match use_ {
+            RequestUse::Dictation => self.official_selected(terms),
+            RequestUse::ExplicitEdit => !self.self_hosted && self.notes_allowed(terms),
+            RequestUse::OtherProduct => self.notes_allowed(terms),
+        }
     }
 }
 

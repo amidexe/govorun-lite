@@ -20,6 +20,7 @@ import com.govorun.lite.util.AppLog
 internal interface InputMethodBridge {
     fun tryCommit(text: String): Boolean
     fun currentEditorInfo(): EditorInfo?
+    fun activeStatisticsEditor(): EditorInfo? = null
 }
 
 internal object InputMethodBridgeFactory {
@@ -75,6 +76,8 @@ internal class Api33InputMethodBridge(
             false
         }
     }
+
+    override fun activeStatisticsEditor(): EditorInfo? = try { inputMethod()?.currentInputEditorInfo } catch (_: Exception) { null }
 
     override fun currentEditorInfo(): EditorInfo? {
         val current = try { inputMethod()?.currentInputEditorInfo } catch (_: Exception) { null }

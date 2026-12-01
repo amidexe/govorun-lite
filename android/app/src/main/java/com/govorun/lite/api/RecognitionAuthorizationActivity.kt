@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,7 +95,7 @@ private data class AuthorizationRequest(
 
 @Composable
 private fun ExpiredRequestDialog(onClose: () -> Unit) {
-    AlertDialog(
+    ProductAlertDialog(
         onDismissRequest = onClose,
         title = { Text("Запрос устарел") },
         text = { Text("Вернитесь в приложение и запросите доступ ещё раз.") },
@@ -115,7 +115,7 @@ private fun AuthorizationDialog(
 ) {
     val smart = request.pending.scopes and RecognitionApi.SCOPE_SMART_FUNCTIONS != 0
     val volumeKey = request.pending.scopes and RecognitionApi.SCOPE_VOLUME_KEY != 0
-    AlertDialog(
+    ProductAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (volumeKey) "Отдать кнопку громкости?" else if (smart) "Разрешить умные функции?" else "Разрешить распознавание?") },
         text = {
@@ -160,7 +160,7 @@ private fun AuthorizationDialog(
                 )
                 Text(
                     text = if (volumeKey) {
-                        "Это эксперимент. Кнопку слушает только Говорун; приложение получает лишь «начать» и «закончить». " +
+                        "Кнопку обрабатывает Говорун. Приложение получает команды «начать» и «закончить». " +
                             "Выключить — в настройках Говоруна или в «API для приложений»."
                     } else if (smart) {
                         "Улучшения расходуют те же лимиты, что и диктовка со стилем. " +

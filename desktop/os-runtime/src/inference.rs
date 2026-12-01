@@ -6,19 +6,28 @@ use crate::{
     vad::Vad,
 };
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+#[cfg(feature = "inference")]
 use transcribe_cpp::Backend;
+#[cfg(not(feature = "inference"))]
+use crate::model_cache::Compute as Backend;
 
 #[derive(Clone)]
 pub struct Recognizer {
     session: Arc<Mutex<Session>>,
 }
 impl Recognizer {
-    /// Load the current packaged compute runtime on a blocking executor. Runtime
-    /// is the exact CTranscribe framework binary/transcribe.dll, not a directory.
+    /// Load the packaged recognizer on a blocking executor. The runtime path
+    /// points to ONNX Runtime for v4 or to the transcribe.cpp library for v3.
     pub fn load(path: &Path, runtime: &Path, backend: Backend) -> Result<Self, &'static str> {
+        #[cfg(all(feature = "inference", feature = "gigaam-v4"))]
+        let backend = match backend {
+            Backend::Auto => crate::model_cache::Compute::Automatic,
+            Backend::Cpu => crate::model_cache::Compute::Cpu,
+            _ => crate::model_cache::Compute::Gpu,
+        };
         let session = Session::load(path, runtime, backend)?;
         Ok(Self {
             session: Arc::new(Mutex::new(session)),
@@ -40,11 +49,29 @@ impl Recognizer {
             session.decode(pcm, token)
         })
     }
+
+    #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+    fn pending_gpu_prepare(&self) -> Option<Box<dyn FnOnce() + Send>> {
+        if !self.session.try_lock().ok()?.needs_short_graph() {
+            return None;
+        }
+        let session = self.session.clone();
+        Some(Box::new(move || {
+            if let Ok(mut session) = session.try_lock() {
+                session.prepare_short_graph();
+            }
+        }))
+    }
 }
 
 pub struct Recording {
     vad: Vad,
+    vad_model: PathBuf,
+    vad_runtime: PathBuf,
+    pause: f32,
     queue: Queue,
+    #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+    gpu_prepare: Option<Box<dyn FnOnce() + Send>>,
     window: Vec<f32>,
     /// Every sample since the last finished fragment, still unread by VAD included.
     tail: Vec<f32>,
@@ -81,7 +108,12 @@ impl Recording {
         let vad = Vad::new(model, runtime, pause).map_err(|_| "recognition_vad_unavailable")?;
         Ok(Self {
             vad,
+            vad_model: model.to_owned(),
+            vad_runtime: runtime.to_owned(),
+            pause,
             queue: recognizer.queue(),
+            #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+            gpu_prepare: recognizer.pending_gpu_prepare(),
             window: Vec::new(),
             tail: Vec::new(),
         })
@@ -107,6 +139,14 @@ impl Recording {
                 .vad
                 .accept(&self.window[offset..offset + 512])
                 .map_err(|_| "recognition_vad_failed")?;
+            // Confirmed speech lets the existing decoder worker build its first
+            // GPU graph while audio capture continues.
+            #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+            if self.gpu_prepare.is_some() && self.vad.speech_detected() {
+                if let Some(prepare) = self.gpu_prepare.take() {
+                    self.queue.prepare(prepare);
+                }
+            }
             if !segments.is_empty() {
                 self.tail.clear();
                 self.tail.extend_from_slice(&self.window[offset + 512..]);
@@ -123,10 +163,18 @@ impl Recording {
     }
 
     pub fn stop(mut self) -> Result<Job, &'static str> {
-        // Key release ends the phrase, as on Android: every sample since the
-        // last finished fragment is recognized without another VAD decision.
-        let tail = std::mem::take(&mut self.tail);
-        self.enqueue(vec![tail])?;
+        if !cfg!(feature = "gigaam-v4") {
+            let tail = std::mem::take(&mut self.tail);
+            self.enqueue(vec![tail])?;
+            return Ok(Job { queue: self.queue });
+        }
+        let mut confirmed = self.vad.finish_input(&self.window, 0)
+            .map_err(|_| "recognition_vad_failed")?;
+        if confirmed.is_empty() {
+            confirmed = Vad::short_final_words(&self.vad_model, &self.vad_runtime, self.pause, &self.tail)
+                .map_err(|_| "recognition_vad_failed")?;
+        }
+        self.enqueue(confirmed)?;
         Ok(Job { queue: self.queue })
     }
 

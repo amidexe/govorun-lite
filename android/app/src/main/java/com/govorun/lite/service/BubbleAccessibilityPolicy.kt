@@ -4,7 +4,6 @@ import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import com.govorun.lite.R
 import com.govorun.lite.overlay.BubbleView
-import kotlin.math.roundToInt
 
 internal enum class BubbleAccessibilityNode(val virtualId: Int) {
     PRIMARY(1),
@@ -74,25 +73,14 @@ internal fun bubbleAccessibilitySpecs(
             click = BubbleAccessibilityCommand.TAP,
         ),
     )
-    BubbleView.Presentation.HOLD_RECORDING -> listOf(
+    BubbleView.Presentation.HOLD_RECORDING,
+    BubbleView.Presentation.CONFIRM_RECORDING,
+    -> listOf(
         BubbleAccessibilitySpec(
             node = BubbleAccessibilityNode.PRIMARY,
             label = R.string.bubble_a11y_action_finish_and_insert,
-            click = BubbleAccessibilityCommand.STOP_HOLD,
-            actions = listOf(
-                BubbleAccessibilityAction(
-                    id = R.id.bubble_a11y_action_cancel_recording,
-                    label = R.string.bubble_a11y_action_cancel_recording,
-                    command = BubbleAccessibilityCommand.CANCEL,
-                ),
-            ),
-        ),
-    )
-    BubbleView.Presentation.CONFIRM_RECORDING -> listOf(
-        BubbleAccessibilitySpec(
-            node = BubbleAccessibilityNode.PRIMARY,
-            label = R.string.bubble_a11y_action_finish_and_insert,
-            click = BubbleAccessibilityCommand.CONFIRM,
+            click = if (presentation == BubbleView.Presentation.HOLD_RECORDING)
+                BubbleAccessibilityCommand.STOP_HOLD else BubbleAccessibilityCommand.CONFIRM,
         ),
         BubbleAccessibilitySpec(
             node = BubbleAccessibilityNode.CANCEL,
@@ -124,23 +112,12 @@ internal fun bubbleAccessibilityBounds(
         return BubbleNodeBounds(0, 0, width, height)
     }
 
-    val primaryExtent = minOf(width, height)
-    if (node == BubbleAccessibilityNode.PRIMARY) {
-        return if (state.anchoredLeft) {
-            BubbleNodeBounds(0, 0, primaryExtent, height)
-        } else {
-            BubbleNodeBounds(width - primaryExtent, 0, width, height)
-        }
+    if (state.presentation != BubbleView.Presentation.HOLD_RECORDING &&
+        state.presentation != BubbleView.Presentation.CONFIRM_RECORDING) {
+        return BubbleNodeBounds(0, 0, width, height)
     }
-
-    val freeExtent = (width - primaryExtent).coerceAtLeast(1)
-    val cancelExtent = minOf(freeExtent, (height * CANCEL_TO_IDLE_RATIO).roundToInt())
-        .coerceAtLeast(1)
-    return if (state.anchoredLeft) {
-        BubbleNodeBounds(width - cancelExtent, 0, width, height)
-    } else {
-        BubbleNodeBounds(0, 0, cancelExtent, height)
-    }
+    val leftHalf = (node == BubbleAccessibilityNode.PRIMARY) == state.anchoredLeft
+    val split = width / 2
+    return if (leftHalf) BubbleNodeBounds(0, 0, split, height)
+    else BubbleNodeBounds(split, 0, width, height)
 }
-
-private const val CANCEL_TO_IDLE_RATIO = 48f / 78f

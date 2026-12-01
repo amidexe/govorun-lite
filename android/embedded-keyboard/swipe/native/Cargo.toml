@@ -1,0 +1,20 @@
+[package]
+name = "govorun-swipe-decoder"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "govorunbeam"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+android-jni = ["dep:jni"]
+
+[dependencies]
+jni = { version = "=0.21.1", optional = true }
+
+[profile.release]
+strip = "debuginfo"

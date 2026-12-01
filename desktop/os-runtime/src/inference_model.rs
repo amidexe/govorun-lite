@@ -9,6 +9,7 @@ use std::{
     sync::{Mutex, TryLockError},
     time::{Duration, Instant},
 };
+#[cfg(feature = "inference")]
 use transcribe_cpp::Backend;
 pub struct Files {
     pub model: PathBuf,
@@ -24,6 +25,9 @@ impl Loader for ComputeLoader {
     type Key = Compute;
     type Session = Recognizer;
     fn load(&mut self, key: &Compute) -> Result<Recognizer, &'static str> {
+        #[cfg(not(feature = "inference"))]
+        let backend = *key;
+        #[cfg(feature = "inference")]
         let backend = match key {
             Compute::Automatic => Backend::Auto,
             Compute::Cpu => Backend::Cpu,

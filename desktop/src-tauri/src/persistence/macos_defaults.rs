@@ -40,6 +40,34 @@ impl Defaults {
             .persistentDomainForName(&NSString::from_str(&self.domain))
             .unwrap_or_else(NSDictionary::dictionary)
     }
+
+    pub(crate) fn initialize_boolean(
+        &self,
+        key: &str,
+        default: impl FnOnce(bool) -> bool,
+    ) -> Result<bool, Error> {
+        let _guard = DOMAIN_WRITER.lock().map_err(|_| Error::Unavailable)?;
+        let defaults = self.defaults()?;
+        let persistent = self.persistent(&defaults);
+        let key = NSString::from_str(key);
+        if let Some(value) = persistent
+            .objectForKey(&key)
+            .and_then(|value| value.downcast::<NSNumber>().ok())
+        {
+            return Ok(value.boolValue());
+        }
+        let value = default(persistent.count() != 0);
+        defaults.setBool_forKey(value, &key);
+        Ok(value)
+    }
+
+    pub(crate) fn set_boolean(&self, key: &str, value: bool) -> Result<(), Error> {
+        // Serialize with writes that replace the whole Defaults domain.
+        let _guard = DOMAIN_WRITER.lock().map_err(|_| Error::Unavailable)?;
+        self.defaults()?
+            .setBool_forKey(value, &NSString::from_str(key));
+        Ok(())
+    }
 }
 fn scalar(value: &AnyObject) -> Option<serde_json::Value> {
     let encoded = unsafe {

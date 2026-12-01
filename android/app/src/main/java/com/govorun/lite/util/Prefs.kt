@@ -45,8 +45,7 @@ object Prefs {
     // The word-list capture keeps its own quick cut.
     const val PAUSE_SHORT_SECONDS = 0.5f
 
-    // Online text post-processing. It is deliberately off by default and
-    // can only be enabled from the dedicated screen after a disclosure.
+    // Automatic dictation preference. Sending text also requires current online consent and access.
     // Keep the persisted style as a stable API id rather than a translated
     // label so changing UI copy cannot silently change behaviour.
     fun isStylizationEnabled(context: Context): Boolean =
@@ -129,10 +128,13 @@ object Prefs {
             .apply()
     }
 
-    /** Whether the bubble should hide itself when an active search field
-     *  has focus (Chrome address bar, app search boxes, etc). Off by
-     *  default — existing users mustn't suddenly find the bubble missing
-     *  in places it used to appear. Surfaced as a Settings toggle. */
+    fun showsBirdSelectionEdit(context: Context): Boolean =
+        GovorunPreferences.of(context, FILE_NAME).getBoolean(StorageKeys.Key.BIRD_SELECTION_EDIT, false)
+
+    fun setBirdSelectionEdit(context: Context, enabled: Boolean) {
+        GovorunPreferences.of(context, FILE_NAME).edit().putBoolean(StorageKeys.Key.BIRD_SELECTION_EDIT, enabled).apply()
+    }
+
     fun isHideInSearchEnabled(context: Context): Boolean =
         GovorunPreferences.of(context, FILE_NAME)
             .getBoolean(KEY_HIDE_IN_SEARCH, false)
@@ -290,14 +292,19 @@ object Prefs {
             .apply()
     }
 
-    // Master on/off for the dictionary. Default OFF so a brand-new user
-    // can browse the editor (with starter examples) without their next
-    // dictation being silently transformed by rules they never asked for.
-    // Enabling it is a deliberate one-tap action inside the dictionary
-    // screen, after the user has seen what's there.
+    // Both exact and phonetic replacements require the user to enable the dictionary.
     fun isDictionaryEnabled(context: Context): Boolean =
         GovorunPreferences.of(context, FILE_NAME)
             .getBoolean(KEY_DICTIONARY_ENABLED, false)
+
+    fun dictationPhonetics(context: Context): Boolean = GovorunPreferences.of(context, FILE_NAME)
+        .getBoolean(StorageKeys.Key.DICTIONARY_PHONETIC, false)
+
+    fun setDictationPhonetics(context: Context, enabled: Boolean) {
+        GovorunPreferences.of(context, FILE_NAME).edit()
+            .putBoolean(StorageKeys.Key.DICTIONARY_PHONETIC, enabled)
+            .apply()
+    }
 
     fun setDictionaryEnabled(context: Context, enabled: Boolean) {
         GovorunPreferences.of(context, FILE_NAME)

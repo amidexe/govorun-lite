@@ -1,0 +1,28 @@
+{
+  "source_revision": "v1.6.0",
+  "commit": "4776f71b6f0daa5dfc7d758d5836fc1cc0d40154",
+  "upstream": "https://ossci-android.s3.amazonaws.com/executorch/release/1.6.0-xnnpack/executorch.aar",
+  "upstream_sha256": "e7b396227f0911938d4e6e3a6d1fbb1a4c2cffb243faf7a513d7d3f9c96a1cc7",
+  "arm64_runtime_sha256": "88641caf23e6129451c964ed81f9b3cde4fe486d50833982245d60236902d64a",
+  "removed_classes": [
+    "org/pytorch/executorch/Tensor$Companion$WhenMappings.class",
+    "org/pytorch/executorch/Tensor$Companion.class",
+    "org/pytorch/executorch/Tensor$Tensor_float16$Companion.class",
+    "org/pytorch/executorch/Tensor$Tensor_float16.class",
+    "org/pytorch/executorch/Tensor$Tensor_float32.class",
+    "org/pytorch/executorch/Tensor$Tensor_float64.class",
+    "org/pytorch/executorch/Tensor$Tensor_int32.class",
+    "org/pytorch/executorch/Tensor$Tensor_int64.class",
+    "org/pytorch/executorch/Tensor$Tensor_int8.class",
+    "org/pytorch/executorch/Tensor$Tensor_uint8.class",
+    "org/pytorch/executorch/Tensor$Tensor_unsupported.class",
+    "org/pytorch/executorch/Tensor$WhenMappings.class",
+    "org/pytorch/executorch/Tensor.class"
+  ],
+  "tensor_source": "src/main/kotlin/org/pytorch/executorch/Tensor.kt",
+  "tensor_sha256": "df8f439f315496ef6bc07a064b222b3dfe8f1e04c6c2e12274c4126d6f0ddffa",
+  "native_runtime_unchanged": false,
+  "change": "Build the ARM64 XNNPACK library from the same tagged revision with LLM and training extensions disabled. Compile the upstream Tensor.kt in the same module as the Govorun BOOL input adapter.",
+  "modified_aar_sha256": "deba711527941183a9525d8fef3868e1ab15f0fce216ee2af60cd4e6869c0337",
+  "native_link_map_sha256": "f8e834d221e1a79451423465d421971a61f397ddf6a6fdec6a31a0eacc7bd9c0"
+}

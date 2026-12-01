@@ -93,11 +93,11 @@ object GovorunAccountRepository {
             profileRefresh.request(); sendStyles("stylizationStart")
         }
         initialized = true
-        networkRecovery = AccountNetworkRecovery(appContext, onConnectionChanged = { connected ->
-            sendStyles("stylizationConnectivity") { put("online", connected) }
+        networkRecovery = AccountNetworkRecovery(appContext, onConnectionChanged = { connection ->
+            sendStyles("stylizationConnectivity") { put("online", connection == AccountConnection.AVAILABLE) }
             val refusal = NetworkPolicy.activeRefusal(appContext)
             sessionTransitions.locked {
-                mutableState.value = mutableState.value.copy(networkAvailable = connected, networkRefusal = refusal)
+                mutableState.value = mutableState.value.copy(connection = connection, networkRefusal = refusal)
             }
         }) {
             com.govorun.lite.api.smart.SmartRuntime.networkAvailable(appContext)

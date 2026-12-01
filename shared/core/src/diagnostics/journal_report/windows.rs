@@ -28,7 +28,11 @@ pub(super) fn rows(events: &[WindowsEvent]) -> Vec<Row> {
             super::delivery::summary(&fields)
         } else if skip.is_some() {"Распознавание завершено".into()}
         else if event.name == "insertion_failed" && super::insertion::code(&detail).is_some() { super::insertion::failure_summary() }
-        else { lookup(catalog::TITLES, &event.name).unwrap_or("Событие приложения").into() };
+        else {
+            let reason = (event.name == "audio_capture_failed")
+                .then(|| super::capture_failure::failure_summary(&detail)).flatten();
+            reason.or_else(|| lookup(catalog::TITLES, &event.name)).unwrap_or("Событие приложения").into()
+        };
         let details = trace.map(|text| support::windows("stylization_timing", text))
             .unwrap_or_else(|| skip.map(str::to_owned).unwrap_or_else(||event_detail(&event.name, &detail)));
         let details = details.trim();

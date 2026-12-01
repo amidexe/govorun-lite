@@ -62,7 +62,7 @@ internal class AccountSessionPublisher(
             if (effects.isSuccess) previousProjection = JSONObject(value.toString())
             val pending = value.optJSONObject("pendingDeviceLimit")
             state.value = AccountState(available = configured, profileGeneration = generation,
-                networkAvailable = previous.networkAvailable, networkRefusal = previous.networkRefusal, profileFresh = snapshot.getBoolean("profileFresh"),
+                connection = previous.connection, networkRefusal = previous.networkRefusal, profileFresh = snapshot.getBoolean("profileFresh"),
                 sessionGeneration = epoch, syncing = snapshot.getBoolean("signingIn"),
                 secureStorageProblem = problem ?: SecureStorageProblem.TEMPORARILY_UNAVAILABLE.takeIf { effects.isFailure },
                 deviceLimitReached = pending != null,
@@ -84,7 +84,7 @@ internal class AccountSessionPublisher(
             devices = deviceList?.getJSONArray("devices")?.let(::parseDevices).orEmpty()).copy(
             deviceLimit = deviceList?.getInt("deviceLimit") ?: current.deviceLimit,
             authority = commonAuthority,
-            networkAvailable = previous.networkAvailable, networkRefusal = previous.networkRefusal, profileFresh = snapshot.getBoolean("profileFresh"),
+            connection = previous.connection, networkRefusal = previous.networkRefusal, profileFresh = snapshot.getBoolean("profileFresh"),
             profileGeneration = generation, sessionGeneration = epoch,
             secureStorageProblem = problem,
             dataSyncMode = if (changedIdentity || changedProfile) resolveSync(current) else previous.dataSyncMode,

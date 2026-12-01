@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="personal-russian-words.dat" />
+        <include domain="file" path="personal-english-words.dat" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="personal-russian-words.dat" />
+        <include domain="file" path="personal-english-words.dat" />
+    </device-transfer>
+</data-extraction-rules>

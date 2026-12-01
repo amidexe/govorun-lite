@@ -10,6 +10,15 @@
   import { desktopBuild } from '../../build';
   import { useNativeSnapshot } from '../../shared/state/native-snapshot.svelte';
   let { platform = 'windows' }: { platform?: 'macos' | 'windows' } = $props();
+  import DebugOptions from './DebugOptions.svelte';
+  let debugOpen = $state(false);
+  let taps = 0, lastTap = 0;
+  function versionTap() {
+    const now = Date.now();
+    taps = (now - lastTap < 1800 ? taps : 0) + 1;
+    lastTap = now;
+    if (taps >= 5) { taps = 0; debugOpen = true; }
+  }
   const api = useDesktopApi();
   const info = useNativeSnapshot('about.snapshot', aboutSnapshot, 'about.changed');
   let licenses = $state(false),
@@ -47,11 +56,12 @@
   <Bird size={52} />
   <div>
     <h2>Говорун</h2>
-    <p>Версия {info.value?.version ?? desktopBuild.version}</p>
+    <button class="version" onclick={versionTap}>Версия {info.value?.version ?? desktopBuild.version}</button>
     <p class="secondary">Сборка {info.value?.buildID || desktopBuild.buildID}</p>
     <p class="secondary">Голосовой ввод без интернета</p>
   </div>
 </section>
+{#if debugOpen}<DebugOptions />{/if}
 <UpdateCard />
 {#if info.failed}<div class="notice" role="alert">
     Не удалось получить сведения о движке. <button onclick={info.refresh}>Повторить</button>
@@ -97,7 +107,7 @@
 </section>
 <section class="surface">
   <h2>Компоненты</h2>
-  <p>GigaAM v3 · transcribe.cpp · Silero VAD</p>
+  <p>GigaAM · Silero VAD</p>
   <p class="secondary">Модель и средства локального распознавания</p>
   <button
     disabled={!info.value}
@@ -138,6 +148,7 @@
 {/if}
 
 <style>
+  .version { margin:0; padding:0; border:0; box-shadow:none; background:transparent; color:inherit; font: inherit; }
   .surface + .surface {
     margin-top: 14px;
   }

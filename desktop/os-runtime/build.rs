@@ -1,12 +1,21 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=GOVORUN_SHERPA_RUNTIME");
-    if std::env::var_os("CARGO_FEATURE_INFERENCE").is_none()
+    if std::env::var_os("CARGO_FEATURE_ASR").is_none()
         || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos")
     {
         return;
     }
-    // Supplied by the private build/packaging gate; no model or native binary
-    // is committed or downloaded by this adapter.
+    if std::env::var_os("CARGO_FEATURE_GIGAAM_V4").is_some() {
+        cc::Build::new()
+            .file("src/gigaam_v4/coreml.m")
+            .flag("-fobjc-arc")
+            .compile("govorun_v4_coreml");
+        for framework in ["CoreML", "Metal", "Foundation"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+        println!("cargo:rerun-if-changed=src/gigaam_v4/coreml.m");
+    }
+    // The build supplies the verified native runtime directory.
     let runtime = std::path::PathBuf::from(
         std::env::var_os("GOVORUN_SHERPA_RUNTIME")
             .expect("pinned Sherpa runtime directory required"),

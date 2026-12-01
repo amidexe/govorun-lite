@@ -1,0 +1,789 @@
+{
+  "brand": "Говорун",
+  "vendor": {
+    "url": "https://github.com/Goudron/ru-spelling-dictionary/releases/tag/v1.0.9",
+    "license": "MPL-2.0",
+    "sha256": {
+      "ru_RU.aff": "aebb6f2d4f80c38f3ed559b74aa6f178564cd98704f61970168f5436375f8448",
+      "ru_RU.dic": "a76c323b7342de1a2c26f11713603604e4c9a7b7ef45631fab2960f10450fb2d"
+    }
+  },
+  "forms": [
+    {
+      "word": "автовоспроизведение",
+      "frequency": 1
+    },
+    {
+      "word": "автовоспроизведения",
+      "frequency": 1
+    },
+    {
+      "word": "автодополнение",
+      "frequency": 1
+    },
+    {
+      "word": "автозагрузка",
+      "frequency": 1
+    },
+    {
+      "word": "автозаполнение",
+      "frequency": 3
+    },
+    {
+      "word": "автозаполнении",
+      "frequency": 1
+    },
+    {
+      "word": "автозаполнения",
+      "frequency": 1
+    },
+    {
+      "word": "автообновление",
+      "frequency": 1
+    },
+    {
+      "word": "автообновления",
+      "frequency": 1
+    },
+    {
+      "word": "алерт",
+      "frequency": 37
+    },
+    {
+      "word": "алертами",
+      "frequency": 1
+    },
+    {
+      "word": "алертов",
+      "frequency": 1
+    },
+    {
+      "word": "алерты",
+      "frequency": 1
+    },
+    {
+      "word": "антифишинговый",
+      "frequency": 1
+    },
+    {
+      "word": "асинхронное",
+      "frequency": 1
+    },
+    {
+      "word": "асинхронной",
+      "frequency": 1
+    },
+    {
+      "word": "асинхронные",
+      "frequency": 1
+    },
+    {
+      "word": "асинхронными",
+      "frequency": 1
+    },
+    {
+      "word": "аудиодекодер",
+      "frequency": 1
+    },
+    {
+      "word": "бенчмарк",
+      "frequency": 1
+    },
+    {
+      "word": "бенчмарках",
+      "frequency": 1
+    },
+    {
+      "word": "бенчмарков",
+      "frequency": 1
+    },
+    {
+      "word": "битного",
+      "frequency": 1
+    },
+    {
+      "word": "битной",
+      "frequency": 1
+    },
+    {
+      "word": "блокировщик",
+      "frequency": 1
+    },
+    {
+      "word": "браузерами",
+      "frequency": 1
+    },
+    {
+      "word": "браузерах",
+      "frequency": 1
+    },
+    {
+      "word": "браузерную",
+      "frequency": 1
+    },
+    {
+      "word": "браузерные",
+      "frequency": 1
+    },
+    {
+      "word": "браузерный",
+      "frequency": 1
+    },
+    {
+      "word": "браузерных",
+      "frequency": 1
+    },
+    {
+      "word": "булев",
+      "frequency": 1
+    },
+    {
+      "word": "булевом",
+      "frequency": 1
+    },
+    {
+      "word": "булевому",
+      "frequency": 1
+    },
+    {
+      "word": "булевы",
+      "frequency": 1
+    },
+    {
+      "word": "бэкап",
+      "frequency": 7
+    },
+    {
+      "word": "бэкапа",
+      "frequency": 7
+    },
+    {
+      "word": "бэкапов",
+      "frequency": 2
+    },
+    {
+      "word": "бэкапу",
+      "frequency": 1
+    },
+    {
+      "word": "бэкапы",
+      "frequency": 10
+    },
+    {
+      "word": "бэкенд",
+      "frequency": 1
+    },
+    {
+      "word": "бэкенда",
+      "frequency": 1
+    },
+    {
+      "word": "веб-консоли",
+      "frequency": 1
+    },
+    {
+      "word": "веб-консоль",
+      "frequency": 1
+    },
+    {
+      "word": "веб-производительности",
+      "frequency": 1
+    },
+    {
+      "word": "веб-разработка",
+      "frequency": 1
+    },
+    {
+      "word": "веб-разработке",
+      "frequency": 1
+    },
+    {
+      "word": "веб-разработки",
+      "frequency": 1
+    },
+    {
+      "word": "веб-разработчика",
+      "frequency": 1
+    },
+    {
+      "word": "веб-совместимости",
+      "frequency": 1
+    },
+    {
+      "word": "веб-совместимость",
+      "frequency": 1
+    },
+    {
+      "word": "вебинар",
+      "frequency": 1
+    },
+    {
+      "word": "вебинаре",
+      "frequency": 1
+    },
+    {
+      "word": "вебинары",
+      "frequency": 1
+    },
+    {
+      "word": "вендора",
+      "frequency": 1
+    },
+    {
+      "word": "видеокартами",
+      "frequency": 1
+    },
+    {
+      "word": "видеокартах",
+      "frequency": 1
+    },
+    {
+      "word": "видеокарте",
+      "frequency": 1
+    },
+    {
+      "word": "видеокодек",
+      "frequency": 1
+    },
+    {
+      "word": "видеокодека",
+      "frequency": 1
+    },
+    {
+      "word": "видеокодеки",
+      "frequency": 1
+    },
+    {
+      "word": "виртуализации",
+      "frequency": 1
+    },
+    {
+      "word": "воркеров",
+      "frequency": 1
+    },
+    {
+      "word": "генеративного",
+      "frequency": 1
+    },
+    {
+      "word": "генеративные",
+      "frequency": 1
+    },
+    {
+      "word": "генеративных",
+      "frequency": 1
+    },
+    {
+      "word": "гипертекста",
+      "frequency": 1
+    },
+    {
+      "word": "дашборд",
+      "frequency": 1
+    },
+    {
+      "word": "двухфакторный",
+      "frequency": 1
+    },
+    {
+      "word": "декодировании",
+      "frequency": 1
+    },
+    {
+      "word": "деплой",
+      "frequency": 1
+    },
+    {
+      "word": "деплоя",
+      "frequency": 1
+    },
+    {
+      "word": "десериализации",
+      "frequency": 1
+    },
+    {
+      "word": "дескриптор",
+      "frequency": 1
+    },
+    {
+      "word": "идемпотентного",
+      "frequency": 1
+    },
+    {
+      "word": "идемпотентные",
+      "frequency": 1
+    },
+    {
+      "word": "идемпотентный",
+      "frequency": 1
+    },
+    {
+      "word": "идемпотентным",
+      "frequency": 1
+    },
+    {
+      "word": "идемпотентными",
+      "frequency": 1
+    },
+    {
+      "word": "идемпотентных",
+      "frequency": 1
+    },
+    {
+      "word": "ИИ-модели",
+      "frequency": 1
+    },
+    {
+      "word": "ИИ-модель",
+      "frequency": 1
+    },
+    {
+      "word": "ИИ-чат-бот",
+      "frequency": 1
+    },
+    {
+      "word": "ИИ-чат-боту",
+      "frequency": 1
+    },
+    {
+      "word": "инференс",
+      "frequency": 1
+    },
+    {
+      "word": "инференса",
+      "frequency": 1
+    },
+    {
+      "word": "инфраструктурную",
+      "frequency": 1
+    },
+    {
+      "word": "инфраструктурный",
+      "frequency": 1
+    },
+    {
+      "word": "инфраструктурных",
+      "frequency": 1
+    },
+    {
+      "word": "кешированные",
+      "frequency": 1
+    },
+    {
+      "word": "кешированных",
+      "frequency": 1
+    },
+    {
+      "word": "кешировано",
+      "frequency": 1
+    },
+    {
+      "word": "кибератака",
+      "frequency": 8
+    },
+    {
+      "word": "кибербезопасность",
+      "frequency": 6
+    },
+    {
+      "word": "кодеков",
+      "frequency": 1
+    },
+    {
+      "word": "криптомайнер",
+      "frequency": 1
+    },
+    {
+      "word": "криптомайнера",
+      "frequency": 1
+    },
+    {
+      "word": "криптомайнеров",
+      "frequency": 1
+    },
+    {
+      "word": "криптомайнеры",
+      "frequency": 1
+    },
+    {
+      "word": "кроссплатформенного",
+      "frequency": 1
+    },
+    {
+      "word": "кроссплатформенной",
+      "frequency": 1
+    },
+    {
+      "word": "кроссплатформенный",
+      "frequency": 1
+    },
+    {
+      "word": "логгирования",
+      "frequency": 1
+    },
+    {
+      "word": "логи",
+      "frequency": 62
+    },
+    {
+      "word": "майнеры",
+      "frequency": 1
+    },
+    {
+      "word": "маркетплейс",
+      "frequency": 1
+    },
+    {
+      "word": "маркетплейсов",
+      "frequency": 1
+    },
+    {
+      "word": "медиаресурса",
+      "frequency": 1
+    },
+    {
+      "word": "межсайтовая",
+      "frequency": 1
+    },
+    {
+      "word": "межсайтового",
+      "frequency": 1
+    },
+    {
+      "word": "межсайтовое",
+      "frequency": 1
+    },
+    {
+      "word": "межсайтовом",
+      "frequency": 1
+    },
+    {
+      "word": "межсайтовые",
+      "frequency": 1
+    },
+    {
+      "word": "межсайтовый",
+      "frequency": 1
+    },
+    {
+      "word": "межсайтовых",
+      "frequency": 1
+    },
+    {
+      "word": "мультипроцессного",
+      "frequency": 1
+    },
+    {
+      "word": "мультипроцессном",
+      "frequency": 1
+    },
+    {
+      "word": "мультипроцессный",
+      "frequency": 1
+    },
+    {
+      "word": "нейросетей",
+      "frequency": 1
+    },
+    {
+      "word": "нейросети",
+      "frequency": 7
+    },
+    {
+      "word": "нейросеть",
+      "frequency": 7
+    },
+    {
+      "word": "нейросетям",
+      "frequency": 1
+    },
+    {
+      "word": "нейросетями",
+      "frequency": 1
+    },
+    {
+      "word": "отладчика",
+      "frequency": 1
+    },
+    {
+      "word": "отладчике",
+      "frequency": 1
+    },
+    {
+      "word": "плагинами",
+      "frequency": 1
+    },
+    {
+      "word": "плагинов",
+      "frequency": 1
+    },
+    {
+      "word": "плагину",
+      "frequency": 1
+    },
+    {
+      "word": "плагины",
+      "frequency": 1
+    },
+    {
+      "word": "полноэкранного",
+      "frequency": 1
+    },
+    {
+      "word": "полноэкранном",
+      "frequency": 1
+    },
+    {
+      "word": "полноэкранный",
+      "frequency": 1
+    },
+    {
+      "word": "предпросмотр",
+      "frequency": 13
+    },
+    {
+      "word": "предпросмотра",
+      "frequency": 3
+    },
+    {
+      "word": "предпросмотре",
+      "frequency": 3
+    },
+    {
+      "word": "предпросмотру",
+      "frequency": 1
+    },
+    {
+      "word": "предустановка",
+      "frequency": 1
+    },
+    {
+      "word": "предустановленный",
+      "frequency": 1
+    },
+    {
+      "word": "прокси",
+      "frequency": 45
+    },
+    {
+      "word": "профайлер",
+      "frequency": 41
+    },
+    {
+      "word": "профайлера",
+      "frequency": 7
+    },
+    {
+      "word": "профайлере",
+      "frequency": 1
+    },
+    {
+      "word": "псевдокласс",
+      "frequency": 1
+    },
+    {
+      "word": "псевдокласса",
+      "frequency": 1
+    },
+    {
+      "word": "псевдоклассов",
+      "frequency": 1
+    },
+    {
+      "word": "псевдоклассы",
+      "frequency": 1
+    },
+    {
+      "word": "рендеринг",
+      "frequency": 4
+    },
+    {
+      "word": "рендеринга",
+      "frequency": 1
+    },
+    {
+      "word": "репозитории",
+      "frequency": 1
+    },
+    {
+      "word": "репозиторию",
+      "frequency": 1
+    },
+    {
+      "word": "репозитория",
+      "frequency": 1
+    },
+    {
+      "word": "репозиториях",
+      "frequency": 1
+    },
+    {
+      "word": "самоподписанные",
+      "frequency": 1
+    },
+    {
+      "word": "самоподписанный",
+      "frequency": 1
+    },
+    {
+      "word": "самоподписанным",
+      "frequency": 1
+    },
+    {
+      "word": "селектора",
+      "frequency": 1
+    },
+    {
+      "word": "селекторов",
+      "frequency": 1
+    },
+    {
+      "word": "селекторы",
+      "frequency": 1
+    },
+    {
+      "word": "сессионные",
+      "frequency": 1
+    },
+    {
+      "word": "скриншота",
+      "frequency": 1
+    },
+    {
+      "word": "скриптам",
+      "frequency": 1
+    },
+    {
+      "word": "скриптом",
+      "frequency": 1
+    },
+    {
+      "word": "сокета",
+      "frequency": 1
+    },
+    {
+      "word": "сокете",
+      "frequency": 1
+    },
+    {
+      "word": "сокеты",
+      "frequency": 1
+    },
+    {
+      "word": "стрима",
+      "frequency": 1
+    },
+    {
+      "word": "стримы",
+      "frequency": 1
+    },
+    {
+      "word": "токен",
+      "frequency": 129
+    },
+    {
+      "word": "токена",
+      "frequency": 19
+    },
+    {
+      "word": "токенам",
+      "frequency": 1
+    },
+    {
+      "word": "токене",
+      "frequency": 2
+    },
+    {
+      "word": "токенов",
+      "frequency": 1
+    },
+    {
+      "word": "токены",
+      "frequency": 1
+    },
+    {
+      "word": "троттлинг",
+      "frequency": 1
+    },
+    {
+      "word": "тулчейн",
+      "frequency": 1
+    },
+    {
+      "word": "фидбека",
+      "frequency": 1
+    },
+    {
+      "word": "фитнес-трекеры",
+      "frequency": 1
+    },
+    {
+      "word": "фокусируемые",
+      "frequency": 1
+    },
+    {
+      "word": "фокусируемый",
+      "frequency": 1
+    },
+    {
+      "word": "фокусируемыми",
+      "frequency": 1
+    },
+    {
+      "word": "фрейма",
+      "frequency": 1
+    },
+    {
+      "word": "фреймами",
+      "frequency": 1
+    },
+    {
+      "word": "фреймворках",
+      "frequency": 1
+    },
+    {
+      "word": "фреймворков",
+      "frequency": 1
+    },
+    {
+      "word": "хакнула",
+      "frequency": 27
+    },
+    {
+      "word": "хэшу",
+      "frequency": 2
+    },
+    {
+      "word": "чат-бот",
+      "frequency": 1
+    },
+    {
+      "word": "читерами",
+      "frequency": 1
+    },
+    {
+      "word": "читерство",
+      "frequency": 1
+    },
+    {
+      "word": "шардирование",
+      "frequency": 1
+    },
+    {
+      "word": "шейдер",
+      "frequency": 1
+    },
+    {
+      "word": "эндпоинт",
+      "frequency": 1
+    },
+    {
+      "word": "эндпоинта",
+      "frequency": 1
+    },
+    {
+      "word": "юзал",
+      "frequency": 1
+    }
+  ]
+}

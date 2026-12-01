@@ -1,6 +1,10 @@
 package com.product.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
+import android.view.WindowInsetsController
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -12,11 +16,13 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
@@ -24,9 +30,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
-// The default palette is Android 16's Monochrome wallpaper style as the system builds it, read on the Pixel 10
-// (light and dark). It goes through readableDynamic like any wallpaper palette, so without Dynamic Colors the app
-// looks exactly as it does with them on a monochrome phone.
+// Fixed fallback based on the Pixel monochrome palette for both appearances.
 private val MonochromeLight = lightColorScheme(
     primary = Color(0xFF5F5F5F),
     onPrimary = Color(0xFFF9F9F9),
@@ -112,24 +116,49 @@ private val ProductShapes = Shapes(
     small = RoundedCornerShape(ProductTokens.Radius.Sm),
     medium = RoundedCornerShape(ProductTokens.Radius.Md),
     large = RoundedCornerShape(ProductTokens.Radius.Card),
-    extraLarge = RoundedCornerShape(ProductTokens.Radius.Xl),
+    extraLarge = RoundedCornerShape(ProductTokens.Settings.SheetRadius),
+)
+
+private val ProductTypography = productTypography(
+    FontFamily(
+        Font(R.font.geist_variable, FontWeight.Normal),
+        Font(R.font.geist_variable, FontWeight.Medium),
+        Font(R.font.geist_variable, FontWeight.SemiBold),
+        Font(R.font.geist_variable, FontWeight.Bold),
+    ),
 )
 
 @Composable
 fun ProductTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
-    typography: Typography,
+    typography: Typography = ProductTypography,
     content: @Composable () -> Unit,
 ) {
-    val usesDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val colors = when {
-        usesDynamic && darkTheme -> readableDynamic(dynamicDarkColorScheme(LocalContext.current), true)
-        usesDynamic -> readableDynamic(dynamicLightColorScheme(LocalContext.current), false)
-        darkTheme -> readableDynamic(MonochromeDark, true)
-        else -> readableDynamic(MonochromeLight, false)
+    val view = LocalView.current
+    SideEffect {
+        val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        view.context.findActivity()?.window?.insetsController
+            ?.setSystemBarsAppearance(if (darkTheme) 0 else lightBars, lightBars)
     }
-    MaterialTheme(colors, ProductShapes, typography, content)
+    MaterialTheme(productColorScheme(LocalContext.current, darkTheme, dynamicColor), ProductShapes, typography, content)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+fun productColorScheme(context: Context, darkTheme: Boolean, dynamicColor: Boolean): ColorScheme {
+    val usesDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    return when {
+        usesDynamic && darkTheme -> dynamicDarkColorScheme(context)
+        usesDynamic -> dynamicLightColorScheme(context)
+        darkTheme -> MonochromeDark
+        else -> MonochromeLight
+    }
 }
 
 /** Approved Govorun scale. Ordinary UI stays regular; emphasis is an explicit local decision. */
@@ -170,34 +199,6 @@ private fun productTextStyle(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 
-private fun readableDynamic(dynamic: ColorScheme, dark: Boolean): ColorScheme =
-    if (dark) {
-        dynamic.copy(
-            error = Color(0xFFFF6A70),
-            errorContainer = Color(0xFF651114),
-            onErrorContainer = Color(0xFFFFE2E2),
-            onSurfaceVariant = lerp(dynamic.surface, dynamic.onSurface, 0.88f),
-            outline = lerp(dynamic.surface, dynamic.outline, 0.78f),
-            outlineVariant = lerp(dynamic.surface, dynamic.outlineVariant, 0.82f),
-            surfaceContainerLow = dynamic.surfaceContainer,
-            surfaceContainer = dynamic.surfaceContainerHigh,
-            surfaceContainerHigh = dynamic.surfaceContainerHighest,
-            surfaceContainerLowest = Color.Black,
-        )
-    } else {
-        dynamic.copy(
-            // Material 3 red and a darker quiet text: #E34A55 was 3.7:1 on the cards and the quiet text 4.4:1 on the
-            // grey background, now 6.1:1 and 5.0:1.
-            error = Color(0xFFBA1A1A),
-            errorContainer = Color(0xFFFFE2E2),
-            onErrorContainer = Color(0xFF4C0608),
-            onSurfaceVariant = lerp(dynamic.surface, dynamic.onSurface, 0.76f),
-            outline = lerp(dynamic.surface, dynamic.outline, 0.66f),
-            outlineVariant = lerp(dynamic.surface, dynamic.outlineVariant, 0.72f),
-            background = dynamic.surfaceContainerHigh,
-            surfaceContainerLowest = dynamic.surface,
-            surfaceContainerLow = dynamic.surface,
-            surfaceContainer = dynamic.surfaceContainerLow,
-            surfaceContainerHigh = dynamic.surfaceContainer,
-        )
-    }
+/** The page tint frames the brighter reading surfaces in both appearances. */
+val ColorScheme.pageBackdrop: Color get() = surfaceContainer
+val ColorScheme.pageCard: Color get() = surfaceBright

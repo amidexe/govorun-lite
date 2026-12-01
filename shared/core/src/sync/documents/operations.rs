@@ -14,10 +14,13 @@ impl DocumentsHost {
         self.admit()?;
         self.local.styles.resolve_dictation(application, identity).await
     }
-    pub async fn apply_dictionary(&self, text: &str) -> Result<String, &'static str> {
+    pub async fn apply_dictionary_variants(&self, text: &str, lexicon: Option<crate::features::dictionary::TermLexicon>, changes: Option<&mut Vec<(String,String)>>) -> Result<(String, Option<String>), &'static str> {
         let _gate = self.gate.lock().await;
         self.admit()?;
-        self.local.dictionary.apply_text(text).await
+        match lexicon {
+            None => self.local.dictionary.apply_text(text).await.map(|s| (s,None)),
+            Some(lookup) => self.local.dictionary.apply_variants(text, Some(lookup), changes).await,
+        }
     }
     pub(super) fn admit(&self) -> Result<(), &'static str> {
         if self.stopped.load(Ordering::SeqCst) {

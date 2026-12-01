@@ -28,16 +28,17 @@ internal object VadOpening {
     }
 
     /** The segment as 16-bit PCM with [opening] (from [range]) taken out of [tail], whose first byte is sample [tailStart]. */
-    fun pcm(opening: LongRange, tail: ByteArrayOutputStream, tailStart: Long, samples: FloatArray): ByteArray {
+    fun pcm(opening: LongRange, tail: ByteArrayOutputStream, tailStart: Long, samples: FloatArray, count: Int = samples.size): ByteArray {
         val openingBytes = if (opening.isEmpty()) 0 else ((opening.last - opening.first + 1) * 2).toInt()
-        val pcm = ByteArray(samples.size * 2 + openingBytes)
+        val pcm = ByteArray(count * 2 + openingBytes)
         if (openingBytes > 0) {
             val from = ((opening.first - tailStart) * 2).toInt()
             tail.toByteArray().copyInto(pcm, 0, from, from + openingBytes)
         }
         val buffer = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
         buffer.position(openingBytes)
-        for (sample in samples) buffer.putShort((sample * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+        // Silero received PCM16 divided by 32768. Preserve each recorded sample on the way back.
+        for (i in 0 until count) buffer.putShort((samples[i] * 32768f).toInt().coerceIn(-32768, 32767).toShort())
         return pcm
     }
 }

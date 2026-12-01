@@ -1,0 +1,14 @@
+Govorun Keyboard English swipe
+
+Powered by FUTO Swipe technology.
+Russian and English use the same unmodified honorable_sturgeon encoder under
+the FUTO Model Weights License 1.0. See licenses/swipe-ru/FUTO-model-LICENSE.txt.
+Source: https://huggingface.co/futo-org/futo-swipe
+Revision: 315d42583233b71d75665d076cfa2f2c7c6f43ad
+
+The English dictionary contains 53,625 word forms and counts derived from
+the training split of the FUTO gesture dataset.
+
+FUTO gesture data, copyright (c) 2025 FUTO, MIT license
+https://huggingface.co/datasets/futo-org/swipe.futo.org/tree/d71bf5fd7f45b3e7c2ed2d76a21b0dbd3b4ba566
+The license text is bundled as FUTO-DATA-LICENSE.txt.

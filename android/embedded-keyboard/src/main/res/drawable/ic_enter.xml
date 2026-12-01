@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phosphor Icons, MIT. Keyboard adaptation by Govorun: short stem and wider return rail.
+https://github.com/phosphor-icons/core/blob/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/regular/arrow-elbow-down-left.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp" android:height="26dp"
+    android:viewportWidth="256" android:viewportHeight="256">
+    <group android:translateX="-12" android:translateY="-48">
+        <path android:fillColor="#FF000000" android:pathData="M232,136V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H216V136a8,8,0,0,1,16,0Z" />
+    </group>
+</vector>

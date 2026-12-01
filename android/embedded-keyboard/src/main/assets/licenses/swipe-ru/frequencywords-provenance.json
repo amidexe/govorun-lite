@@ -1,0 +1,20 @@
+{
+  "revision": "f8a65e6ddc17e0baa2e366a909986798d8dbe55b",
+  "license": "CC-BY-SA-3.0",
+  "license_evidence": "Pinned README at the data commit; current master now says 4.0; we conservatively use the explicit historical 3.0 grant",
+  "original_source": "OpenSubtitles2018; see pinned README",
+  "files": [
+    {
+      "file": "FrequencyWords-ru_full.txt",
+      "url": "https://raw.githubusercontent.com/hermitdave/FrequencyWords/f8a65e6ddc17e0baa2e366a909986798d8dbe55b/content/2018/ru/ru_full.txt",
+      "sha256": "32dfd94138aea2667ec455dcc8512029e39bd4b8ea70b09410d569b69d511a30",
+      "bytes": 28999417
+    },
+    {
+      "file": "FrequencyWords-README.txt",
+      "url": "https://raw.githubusercontent.com/hermitdave/FrequencyWords/f8a65e6ddc17e0baa2e366a909986798d8dbe55b/README.md",
+      "sha256": "0e5ce5676d5bee8af01a8c39633a3b5957b9d946bcaa7d86bf57164f8d1989bf",
+      "bytes": 1183
+    }
+  ]
+}

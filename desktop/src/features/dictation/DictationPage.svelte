@@ -4,12 +4,10 @@
   import MicrophonePicker from './MicrophonePicker.svelte';
   import HotkeysPanel from '../hotkeys/HotkeysPanel.svelte';
   import ClipboardPreference from '../clipboard/ClipboardPreference.svelte';
-  import { gpuLabel } from '../benchmark/model';
   import type { DictationFields } from '../../ipc/actions';
   import { choice } from '../../shared/forms/choice';
   import { pauseChoices, unloadChoices } from './model';
   let {
-    platform,
     recordingBusy = false,
   }: { platform: 'macos' | 'windows'; recordingBusy?: boolean } = $props();
   const state = useDictation();
@@ -102,11 +100,9 @@
             'acceleration',
             choice(event.currentTarget.value, ['automatic', 'cpu', 'gpu'] as const),
           )}
-        ><option value="automatic">{gpuLabel(platform)}</option><option value="cpu"
+        ><option value="automatic">Автоматически</option><option value="cpu"
           >CPU · Процессор</option
-        >{#if settings.inputChannels !== undefined}<option value="gpu"
-            >GPU · Vulkan (принудительно)</option
-          >{/if}</select
+        ><option value="gpu">Видеокарта</option></select
       >
     </label>
     <label class="setting-row"

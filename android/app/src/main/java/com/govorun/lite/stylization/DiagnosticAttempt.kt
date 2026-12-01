@@ -30,15 +30,36 @@ internal class DiagnosticAttempt {
     @Synchronized fun finish(timeMillis: Long): LocalDiagnosticEntry? {
         if (closed) return null
         closed = true
-        if (state == null && timing == null) return null
-        val trace = deliveryTiming?.takeUnless { timing?.startsWith("self_hosted ") == true }?.let { full ->
-            val online = timing ?: "timing_v1 phase=local result=success deadline_ms=0 elapsed_ms=0 local_ms=0 start_ms=0 wait_ms=0 finalize_ms=0 starts=0 polls=0 transport_errors=0 transport_timeouts=0 http_errors=0"
-            "$online $full" + (sentCharacters?.let { " sent_chars=$it" } ?: "")
-        } ?: timing
-        return LocalDiagnosticEntry(timeMillis, state = state, timing = trace)
+        val request = timing
+        deliveryTiming?.let { full ->
+            val own = request?.takeIf { it.startsWith("self_hosted ") }?.let(SelfHostedDiagnostic::parse)
+            val online = request?.takeIf { own == null } ?: timingPrefix(own)
+            val trace = "$online $full" + (sentCharacters?.let { " sent_chars=$it" } ?: "")
+            try {
+                return LocalDiagnosticEntry(timeMillis, state = state, timing = trace)
+            } catch (_: IllegalArgumentException) {
+                // Preserve the original event when a combined trace exceeds the journal bounds.
+            }
+        }
+        if (state == null && request == null) return null
+        return LocalDiagnosticEntry(timeMillis, state = state, timing = request)
     }
 
     companion object {
+        private fun timingPrefix(own: SelfHostedDiagnostic?): String {
+            val phase = if (own == null) "local" else "finalize"
+            val result = when (val outcome = own?.result) {
+                null -> "success"
+                "unchanged" -> "no_change"
+                "failed" -> "server_error"
+                else -> outcome
+            }
+            return "timing_v1 phase=$phase result=$result deadline_ms=0 elapsed_ms=${own?.elapsedMs ?: 0}" +
+                " local_ms=0 start_ms=0 wait_ms=0 finalize_ms=0 starts=0 polls=0" +
+                " transport_errors=0 transport_timeouts=0 http_errors=0" +
+                if (own == null) "" else " self_hosted=1"
+        }
+
         private val scope = ThreadLocal<DiagnosticAttempt?>()
         val current: DiagnosticAttempt? get() = scope.get()
 

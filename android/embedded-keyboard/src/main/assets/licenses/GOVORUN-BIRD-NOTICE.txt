@@ -1,0 +1,3 @@
+Govorun bird icon: Copyright (c) 2025–2026 Dmitrii Kiselev (amidexe), MIT.
+Copied with owner instruction from Android res/drawable/ic_bird_24.xml. Theme attribute removed; the keyboard supplies tint.
+No Govorun overlay, Accessibility service or internal Kotlin implementation is included.

@@ -1,11 +1,16 @@
 package com.govorun.lite.ui.benchmark
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.Copy
+import com.adamglin.phosphoricons.regular.FileText
+import com.product.ui.FeedSectionHeader
+import com.product.ui.SettingsSection
+import com.product.ui.SettingsLinkRow
+import com.product.ui.ProductDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,14 +22,16 @@ import com.product.ui.ProductTokens
 @Composable
 internal fun BenchmarkReportBlock(state: BenchmarkUiState, onCopy: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(ProductTokens.Spacing.Sm)) {
-        TextButton(onClick = onCopy, enabled = !state.running && state.report.isNotEmpty()) {
-            Text("Скопировать отчёт")
+    SettingsSection {
+        FeedSectionHeader("Технический отчёт", icon = PhosphorIcons.Regular.FileText,
+            expanded = expanded, onToggle = { expanded = !expanded })
+        if (expanded) {
+            ProductDivider()
+            SettingsLinkRow(PhosphorIcons.Regular.Copy, "Скопировать отчёт",
+                enabled = !state.running && state.report.isNotEmpty(), onClick = onCopy)
+            ProductDivider()
+            Text(state.report, modifier = Modifier.padding(ProductTokens.Settings.RowInset),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = { expanded = !expanded }) {
-            Text(if (expanded) "Скрыть технический отчёт" else "Технический отчёт")
-        }
-        if (expanded) Text(state.report, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

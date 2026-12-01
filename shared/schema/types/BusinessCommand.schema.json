@@ -896,6 +896,33 @@
         {
           "additionalProperties": false,
           "properties": {
+            "input": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "addEntry"
+              ],
+              "type": "string"
+            },
+            "raw": {
+              "type": "string"
+            },
+            "term_section": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "input",
+            "kind",
+            "raw",
+            "term_section"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "kind": {
               "enum": [
                 "textMapping"

@@ -2,72 +2,65 @@ package com.govorun.lite.model
 
 import android.content.Context
 import java.io.File
+import java.io.RandomAccessFile
 
-/**
- * Hardcoded config for GigaAM v3 E2E RNNT (Sber, MIT license).
- * End-to-end Russian ASR with punctuation and capitalization. WER ~8.4%.
- *
- * Upstream source: github.com/salute-developers/GigaAM
- *
- * Model files ship inside the APK as assets (total ~310 MB). On first launch,
- * [ensureInstalled] copies them to [modelDir] under filesDir because
- * sherpa-onnx wants real file paths, not AssetManager descriptors. The
- * bundle-and-copy pattern replaced an earlier remote-download flow that
- * routinely timed out — GitHub now serves release assets via Azure Blob,
- * which is painfully slow from Russia, and RuStore moderators kept failing
- * the download step.
- */
+/** Offline GigaAM v4 RNN-T, with an INT8 encoder and a formatted RU/EN head. */
 object GigaAmModel {
-
-    const val ENCODER = "gigaam_v3_e2e_rnnt_encoder_int8.onnx"
-    const val DECODER = "gigaam_v3_e2e_rnnt_decoder.onnx"
-    const val JOINER  = "gigaam_v3_e2e_rnnt_joint.onnx"
-    const val TOKENS  = "gigaam_v3_e2e_rnnt_tokens.txt"
+    const val ENCODER = "encoder.int8.onnx"
+    const val DECODER = "decoder.onnx"
+    const val TOKENS = "tokens.txt"
+    private const val ASSETS_SUBDIR = "models/gigaam-v4"
 
     data class ModelFile(val name: String, val sizeBytes: Long)
 
-    private const val ASSETS_SUBDIR = "models/gigaam-v3"
-
     val FILES = listOf(
-        ModelFile(ENCODER, 318_995_997L),
-        ModelFile(DECODER, 4_600_058L),
-        ModelFile(JOINER,  2_712_896L),
-        ModelFile(TOKENS,  13_353L),
+        ModelFile(ENCODER, 242_986_632L),
+        ModelFile(DECODER, 6_417_298L),
+        ModelFile(TOKENS, 5_961L),
     )
+    val TOTAL_BYTES = FILES.sumOf { it.sizeBytes }
 
-    val TOTAL_BYTES: Long = FILES.sumOf { it.sizeBytes }
+    fun modelDir(context: Context) = File(context.filesDir, "models/gigaam-v4-e2e-rnnt")
 
-    fun modelDir(context: Context): File =
-        File(context.filesDir, "models/gigaam-v3-e2e-rnnt").also { it.mkdirs() }
+    fun isInstalled(context: Context) = FILES.all { file ->
+        File(modelDir(context), file.name).length() == file.sizeBytes
+    }
 
-    /** True when all expected files exist on disk with the expected sizes. */
-    fun isInstalled(context: Context): Boolean {
+    @Synchronized
+    fun ensureInstalled(context: Context) {
         val dir = modelDir(context)
-        return FILES.all {
-            val f = File(dir, it.name)
-            f.exists() && f.length() == it.sizeBytes
+        if (!isInstalled(context)) {
+            check(dir.isDirectory || dir.mkdirs()) { "Cannot create model directory" }
+            RandomAccessFile(File(dir, ".install.lock"), "rw").use { lock ->
+                lock.channel.lock().use {
+                    installMissing(context, dir)
+                }
+            }
+        }
+        // Only the app-owned model cache is obsolete. Personal dictionaries live elsewhere.
+        val previous = File(dir.parentFile, "gigaam-v3-e2e-rnnt")
+        if (previous.isDirectory) {
+            for (part in listOf("encoder_int8.onnx", "decoder.onnx", "joint.onnx", "tokens.txt")) {
+                File(previous, "gigaam_v3_e2e_rnnt_$part").delete()
+            }
+            previous.delete()
         }
     }
 
-    /**
-     * Copies bundled model files from APK assets to internal storage if
-     * they aren't there yet. Safe to call on any thread but blocks for the
-     * duration of the copy (~5-15s on first install, ~0ms afterwards).
-     *
-     * Copy errors are thrown to the caller so a background crash-report can
-     * surface the issue rather than silently leaving the model missing.
-     */
-    fun ensureInstalled(context: Context) {
-        if (isInstalled(context)) return
-        val dir = modelDir(context)
-        val assets = context.assets
+    private fun installMissing(context: Context, dir: File) {
         for (file in FILES) {
             val target = File(dir, file.name)
-            if (target.exists() && target.length() == file.sizeBytes) continue
-            assets.open("$ASSETS_SUBDIR/${file.name}").use { input ->
-                target.outputStream().use { output ->
-                    input.copyTo(output)
+            if (target.length() == file.sizeBytes) continue
+            val temporary = File(dir, file.name + ".partial")
+            try {
+                context.assets.open("$ASSETS_SUBDIR/${file.name}").use { input ->
+                    temporary.outputStream().use { output -> input.copyTo(output) }
                 }
+                check(temporary.length() == file.sizeBytes && temporary.renameTo(target)) {
+                    "Incomplete bundled model: ${file.name}"
+                }
+            } finally {
+                temporary.delete()
             }
         }
     }

@@ -302,11 +302,7 @@ pub fn capture(_owner: HWND) -> Result<Snapshot> {
     })
 }
 pub fn set_text(_owner: HWND, saved: &Snapshot, text: &str) -> Result<u32> {
-    let bytes: Vec<u8> = text
-        .encode_utf16()
-        .chain([0])
-        .flat_map(u16::to_ne_bytes)
-        .collect();
+    let bytes = super::windows_text::encode_unicode_text(text);
     let mut replacement = vec![Copy {
         format: 13,
         handle: memory(&bytes)?,

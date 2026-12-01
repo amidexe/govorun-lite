@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +33,9 @@ import com.adamglin.phosphoricons.regular.Copy
 import com.adamglin.phosphoricons.regular.Trash
 import com.adamglin.phosphoricons.regular.WarningCircle
 import com.product.ui.FeedSectionHeader
+import com.product.ui.SettingsSection
+import com.product.ui.SettingsLinkRow
+import com.adamglin.phosphoricons.regular.Gauge
 import com.product.ui.FeedCard
 import com.product.ui.ProductDivider
 import com.product.ui.ProductScaffold
@@ -60,24 +63,18 @@ internal fun JournalScreen(state: SettingsUiState, onBack: () -> Unit, onEvent: 
             verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
         ) {
             item {
-                FeedCard {
-                    Column(Modifier.padding(ProductTokens.Spacing.Section)) {
-                        Text("Проверка распознавания", style = MaterialTheme.typography.titleMedium)
-                        Text("Скорость и отчёт об устройстве. Без микрофона.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { onEvent(SettingsEvent.OpenBenchmark) }) {
-                            Text("Проверить устройство")
-                        }
-                    }
+                SettingsSection {
+                    SettingsLinkRow(PhosphorIcons.Regular.Gauge, "Проверить устройство",
+                        summary = "Измерить скорость распознавания на этом устройстве",
+                        onClick = { onEvent(SettingsEvent.OpenBenchmark) })
                 }
             }
             if (state.birdConnectionNeedsAttention) {
                 item {
                     FeedCard {
                         Column(Modifier.padding(ProductTokens.Spacing.Section), verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg)) {
-                            Text("Птичка не подключена", style = MaterialTheme.typography.titleMedium)
-                            Text("Разрешение включено, но Android не подключил службу Говоруна.",
+                            Text("Голосовой ввод не подключён", style = MaterialTheme.typography.titleMedium)
+                            Text("Выключите и снова включите «Говорун — голосовой ввод» в спецвозможностях Android.",
                                 style = MaterialTheme.typography.bodyMedium)
                             TextButton(onClick = { onEvent(SettingsEvent.OpenAccessibility) }) {
                                 Text("Проверить в настройках Android")
@@ -113,14 +110,14 @@ internal fun JournalScreen(state: SettingsUiState, onBack: () -> Unit, onEvent: 
         }
     }
     if (showInfo) {
-        AlertDialog(onDismissRequest = { showInfo = false }, title = { Text("О журнале") },
+        ProductAlertDialog(onDismissRequest = { showInfo = false }, title = { Text("О журнале") },
             text = { Text("Последние 200 событий хранятся только на этом устройстве. " +
                 "Тексты диктовок и данные аккаунта в журнал не попадают.\n\n" +
                 "Причины остановок появляются после следующего запуска, если их сообщает Android.") },
             confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Понятно") } })
     }
     if (confirmClear) {
-        AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("Очистить журнал?") },
+        ProductAlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("Очистить журнал?") },
             text = { Text("Записи будут удалены с этого устройства. Настройки и статистика сохранятся.") },
             confirmButton = { TextButton(onClick = {
                 confirmClear = false

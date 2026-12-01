@@ -28,7 +28,9 @@ internal class BufferedPcmCapture(
                     if (count <= 0) break
                     offset += count
                 }
-                if (offset > 0) frames.send(if (offset == frame.size) frame else frame.copyOf(offset))
+                if (offset > 0) {
+                    frames.send(if (offset == frame.size) frame else frame.copyOf(offset))
+                }
                 if (offset < frame.size) break
             }
         } finally { frames.close() }

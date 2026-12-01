@@ -1,8 +1,40 @@
 //! One dictionary writer over the existing storage port. No platform paths or I/O.
 #[path="dictionary_repository/codec.rs"]
 mod codec;
+pub use govorun_terms::CompactWordIndex;
 /// In-process dictation uses the same replacement owner as the wire contract.
 /// Neither text nor private dictionary comments need to cross an agent pipe.
+pub fn apply_spoken_rules<F: FnMut(&str) -> bool>(
+    raw: &str,
+    text: &str,
+    language: &str,
+    open_lexicon: impl FnOnce() -> Option<F>,
+) -> crate::Result<String> {
+    let (exact, phonetic) = apply_spoken_variants(raw, text, language, open_lexicon, |_, _| {})?;
+    Ok(phonetic.unwrap_or(exact))
+}
+
+pub(crate) fn apply_spoken_variants<F: FnMut(&str) -> bool>(
+    raw: &str,
+    text: &str,
+    language: &str,
+    open_lexicon: impl FnOnce() -> Option<F>,
+    mut on_change: impl FnMut(&str, &str),
+) -> crate::Result<(String, Option<String>)> {
+    use crate::dictionary_replacement::{apply_with, phonetic_matcher};
+    if !raw.trim().is_empty() && !text.trim().is_empty() {
+        if let Some(matcher) = phonetic_matcher(raw)? {
+            if let Some(mut is_common) = open_lexicon() {
+                let mut correct = |part: &str| matcher
+                    .correct_observed(language, part, &mut is_common, &mut on_change)
+                    .into_owned();
+                return apply_with(raw, text, true, Some(&mut correct));
+            }
+        }
+    }
+    apply_with(raw, text, true, None)
+}
+
 pub fn apply(raw: &str, text: &str, enabled: bool) -> crate::Result<String> {
     crate::dictionary_replacement::apply(raw, text, enabled)
 }

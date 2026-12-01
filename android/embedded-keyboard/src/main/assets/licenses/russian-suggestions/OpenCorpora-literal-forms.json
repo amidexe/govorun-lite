@@ -1,0 +1,13 @@
+{
+  "opencorpora_revision": 417150,
+  "forms": 2264724,
+  "four_letter_fragments": 81235,
+  "case_marked_forms": 4226,
+  "forms_in_rare_families": 2068,
+  "oblique_only_forms": 1836,
+  "two_letter_forms": 241,
+  "short_forms": 13669,
+  "dictionary_sha256": "aa49d3d5079d8541b76e9e1995e8c799c57b8a512d11a38bd1f1f79e93452e80",
+  "asset_sha256": "b2d840495294c2de49a649f298a5401bf1650d68fd03819469b3ee8838e65d04",
+  "bytes": 4477624
+}

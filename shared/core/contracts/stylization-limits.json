@@ -1,0 +1,11 @@
+{
+  "minimumCharacters": 60,
+  "maximumCharacters": 10000,
+  "charactersPerCredit": 1000,
+  "minimumBatchCredits": 12,
+  "reserveRequests": 3,
+  "lostReserveCopies": 2,
+  "digestMinimumCharacters": 200,
+  "digestMaximumCharacters": 60000,
+  "digestCharactersPerCredit": 5000
+}

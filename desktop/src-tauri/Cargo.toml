@@ -1,11 +1,15 @@
 [package]
 name = "govorun-desktop-host"
-version = "2.1.116"
+version = "2.2.13"
 edition = "2021"
 publish = false
 
 [features]
 packaged-native = []
+# Historical build tools supply the v3 model unless v4 is selected explicitly.
+default = ["gigaam-v3"]
+gigaam-v3 = ["govorun-os-runtime/benchmark"]
+gigaam-v4 = ["govorun-os-runtime/gigaam-v4", "govorun-os-runtime/benchmark-tools"]
 custom-protocol = ["tauri/custom-protocol"]
 private-fixtures = ["govorun-core/private-fixtures"]
 
@@ -18,8 +22,9 @@ uuid = { version = "=1.26.1", features = ["v4"] }
 tauri = { version = "=2.11.5", features = ["tray-icon"] }
 tauri-plugin-single-instance = "=2.4.3"
 govorun-core = { path = "../../shared/core" }
+miniz_oxide = "=0.8.9"
 govorun-core-http = { path = "../../shared/core-http" }
-govorun-os-runtime = { path = "../os-runtime", features = ["insertion", "capture", "keyboard", "inference", "applications", "network", "clipboard", "benchmark"] }
+govorun-os-runtime = { path = "../os-runtime", features = ["insertion", "capture", "keyboard", "applications", "network", "clipboard"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -37,7 +42,7 @@ core-foundation = "=0.10.1"
 security-framework-sys = "=2.17.0"
 tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "6e595d776e9ac594b73e5a180155800f4da6c87d" }
 objc2 = "=0.6.4"
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSAttributedString", "NSButton", "NSColor", "NSFont", "NSStatusBarButton", "NSStatusItem", "NSControl", "NSView", "NSHapticFeedback"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSApplication", "NSAttributedString", "NSButton", "NSColor", "NSFont", "NSStatusBarButton", "NSStatusItem", "NSControl", "NSView", "NSHapticFeedback"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSAttributedString", "NSDictionary", "NSString", "NSValue", "NSArray", "NSBundle", "NSData", "NSError", "NSJSONSerialization", "NSUserDefaults", "NSObject", "NSValue"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

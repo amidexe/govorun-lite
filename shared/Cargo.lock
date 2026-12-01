@@ -528,6 +528,7 @@ dependencies = [
  "blind-rsa-signatures",
  "chrono",
  "getrandom 0.3.4",
+ "govorun-terms",
  "regex",
  "schemars",
  "serde",
@@ -586,6 +587,10 @@ dependencies = [
  "url",
  "webpki-roots",
 ]
+
+[[package]]
+name = "govorun-terms"
+version = "0.1.0"
 
 [[package]]
 name = "hashbrown"

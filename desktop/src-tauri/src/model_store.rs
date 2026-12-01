@@ -2,13 +2,13 @@ use sha2::{Digest, Sha256};
 use std::{fs::{self, File, OpenOptions}, io::{Read, Write}, path::{Component, Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
-#[derive(Clone, Copy, serde::Serialize)]
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 pub struct ModelFile { pub name: &'static str, pub bytes: u64, pub sha256: &'static str }
 pub struct Specification { pub revision: &'static str, pub files: &'static [ModelFile] }
 
 // Model identity is independent of the application version. Updating the UI does
 // not invalidate these files. Each revision is verified before it can be used.
-pub const PRODUCTION: Specification = Specification {
+const GIGAAM_V3: Specification = Specification {
     revision: "gigaam-v3-q8-78d63b47-silero4-9e2449e1",
     files: &[
         ModelFile { name: "gigaam-v3-e2e-rnnt-Q8_0.gguf", bytes: 273_724_832,
@@ -17,6 +17,62 @@ pub const PRODUCTION: Specification = Specification {
             sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6" },
     ],
 };
+
+#[cfg(not(feature = "gigaam-v4"))]
+pub const PRODUCTION: Specification = GIGAAM_V3;
+
+#[cfg(feature = "gigaam-v4")]
+pub const PRODUCTION: Specification = Specification {
+    revision: "gigaam-v4-rnnt-int8-1af20471-silero63-59892301",
+    files: &[
+        ModelFile { name: "encoder.int8.onnx", bytes: 242_986_632,
+            sha256: "1af20471da2556a18af2438b0729c62a020475f72b2f4fce5e01b6fc8f4357c3" },
+        ModelFile { name: "decoder.onnx", bytes: 6_417_298,
+            sha256: "db691eda65d762e8aeab25b58ccbc6d23d535ff584823b25b8de59d4441df26c" },
+        ModelFile { name: "tokens.txt", bytes: 5_961,
+            sha256: "612c6364586d5f263bff74576767e4282729f1bc7ff89d112ac2300cead6f0d9" },
+        ModelFile { name: "silero_vad.onnx", bytes: 1_250_932,
+            sha256: "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b" },
+    ],
+};
+
+#[cfg(all(target_os = "macos", feature = "gigaam-v4"))]
+fn coreml() -> Specification {
+    static FILES: std::sync::OnceLock<Vec<ModelFile>> = std::sync::OnceLock::new();
+    let files = FILES.get_or_init(|| {
+        serde_json::from_str(include_str!("../../resources/gigaam-v4/coreml-manifest.json"))
+            .expect("reviewed Core ML resources")
+    });
+    Specification { revision: "GigaAM-GPU", files }
+}
+
+#[cfg(all(target_os = "macos", feature = "gigaam-v4"))]
+pub fn compact_mac_revision(base: &str) -> String {
+    format!("{:x}", Sha256::digest(format!("{base}:{}", coreml().identity())))
+}
+
+#[cfg(all(target_os = "macos", feature = "gigaam-v4"))]
+pub fn retain_coreml(resources: &Path, models: &Path) -> Result<(), &'static str> {
+    coreml().retain(&resources.join("GigaAM-GPU"), models).map(|_| ())
+}
+
+pub fn recognizer_model(directory: &Path) -> PathBuf {
+    directory.join(PRODUCTION.files[0].name)
+}
+
+pub fn recognizer_runtime(directory: &Path) -> PathBuf {
+    #[cfg(all(target_os = "macos", not(feature = "gigaam-v4")))]
+    let name = "CTranscribe.framework/CTranscribe";
+    #[cfg(all(target_os = "macos", feature = "gigaam-v4"))]
+    let name = "libonnxruntime.1.24.4.dylib";
+    #[cfg(all(target_os = "windows", not(feature = "gigaam-v4")))]
+    let name = "transcribe.dll";
+    #[cfg(all(target_os = "windows", feature = "gigaam-v4"))]
+    let name = if directory.join("runtimes/win-x64/native/onnxruntime.dll").is_file() {
+        "runtimes/win-x64/native/onnxruntime.dll"
+    } else { "onnxruntime.dll" };
+    directory.join(name)
+}
 
 // Never follow directory links into another profile during migration/cleanup.
 pub fn plain_path(path: &Path) -> Result<(), &'static str> {
@@ -42,6 +98,29 @@ pub fn plain_path(path: &Path) -> Result<(), &'static str> {
     Ok(())
 }
 
+impl ModelFile {
+    fn matches(&self, directory: &Path) -> bool {
+        let path = directory.join(self.name);
+        if self.name.contains('/') && plain_path(&path).is_err() { return false; }
+        let Ok(info) = fs::symlink_metadata(&path) else { return false; };
+        if !info.is_file() || info.len() != self.bytes { return false; }
+        #[cfg(windows)]
+        { use std::os::windows::fs::MetadataExt;
+          if info.file_attributes() & 0x400 != 0 { return false; } }
+        let Ok(mut file) = File::open(&path) else { return false; };
+        let mut hash = Sha256::new();
+        let mut buffer = [0u8; 65_536];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => hash.update(&buffer[..count]),
+                Err(_) => return false,
+            }
+        }
+        format!("{:x}", hash.finalize()) == self.sha256
+    }
+}
+
 impl Specification {
     pub fn bytes(&self) -> u64 { self.files.iter().map(|file| file.bytes).sum() }
 
@@ -54,25 +133,7 @@ impl Specification {
 
     pub fn verified(&self, directory: &Path) -> bool {
         if plain_path(directory).is_err() { return false; }
-        self.files.iter().all(|spec| {
-            let path = directory.join(spec.name);
-            let Ok(info) = fs::symlink_metadata(&path) else { return false; };
-            if !info.is_file() || info.len() != spec.bytes { return false; }
-            #[cfg(windows)]
-            { use std::os::windows::fs::MetadataExt;
-              if info.file_attributes() & 0x400 != 0 { return false; } }
-            let Ok(mut file) = File::open(&path) else { return false; };
-            let mut hash = Sha256::new();
-            let mut buffer = [0u8; 65_536];
-            loop {
-                match file.read(&mut buffer) {
-                    Ok(0) => break,
-                    Ok(count) => hash.update(&buffer[..count]),
-                    Err(_) => return false,
-                }
-            }
-            format!("{:x}", hash.finalize()) == spec.sha256
-        })
+        self.files.iter().all(|file| file.matches(directory))
     }
 
     /// Retain the reviewed model outside the app before updating or removing it.
@@ -105,6 +166,10 @@ impl Specification {
             for spec in self.files {
                 let source = bundled.join(spec.name);
                 let target = incoming.join(spec.name);
+                if spec.name.contains('/') {
+                    fs::create_dir_all(target.parent().ok_or("model_invalid_path")?)
+                        .map_err(|_| "model_storage_unavailable")?;
+                }
                 // Immutable hard links avoid another model-sized disk allocation
                 // on the same volume. Updates always replace files, never write
                 // into a retained inode. Cross-volume installs use a checked copy.
@@ -136,9 +201,47 @@ impl Specification {
         result
     }
 
+    #[cfg(feature = "gigaam-v4")]
+    fn retire_v3(root: &Path, bundled: &Path) {
+        let legacy = root.join(GIGAAM_V3.revision);
+        // NSIS can leave a removed resource in the installation directory.
+        // Only Windows installs store the reviewed model under native/Models.
+        let obsolete_install = cfg!(windows) && bundled.ends_with(Path::new("native").join("Models"))
+            && bundled.join(GIGAAM_V3.files[0].name).is_file();
+        if !legacy.is_dir() && !obsolete_install { return; }
+        let bundled = bundled.to_owned();
+        // Hashing the previous model can take time on HDDs. Keep it off the
+        // first dictation's startup path. A failed removal can retry next time.
+        let lock_path = root.join(".migration.lock");
+        let _ = std::thread::Builder::new().name("retire-gigaam-v3".into()).spawn(move || {
+            if plain_path(&legacy).is_err() || plain_path(&lock_path).is_err() { return; }
+            let Ok(lock) = OpenOptions::new().read(true).write(true).open(lock_path) else { return; };
+            if lock.try_lock().is_err() { return; }
+            if obsolete_install && plain_path(&bundled).is_ok() {
+                let encoder = &GIGAAM_V3.files[0];
+                if encoder.matches(&bundled) { let _ = fs::remove_file(bundled.join(encoder.name)); }
+            }
+            for file in GIGAAM_V3.files {
+                // An in-place installer can rewrite a shared hard link, leaving
+                // the new, verified VAD under its old revision's file name.
+                if file.matches(&legacy) || PRODUCTION.files.iter().any(|current| {
+                    current.name == file.name && current.matches(&legacy)
+                }) {
+                    let _ = fs::remove_file(legacy.join(file.name));
+                }
+            }
+            // Only remove an empty directory. Unrecognized files belong to the user.
+            let _ = fs::remove_dir(legacy);
+        });
+    }
+
     pub fn prepare(&self, bundled: &Path, root: &Path) -> Result<PathBuf, &'static str> {
         match self.retain(bundled, root) {
-            Ok(path) => Ok(path),
+            Ok(path) => {
+                #[cfg(feature = "gigaam-v4")]
+                if self.revision == PRODUCTION.revision { Self::retire_v3(root, bundled); }
+                Ok(path)
+            }
             // Failure to create a cache must not disable a complete offline app.
             // Maintenance will require retain() to succeed before removing it.
             Err(_) if plain_path(bundled).is_ok() && self.verified(bundled) => Ok(bundled.to_owned()),

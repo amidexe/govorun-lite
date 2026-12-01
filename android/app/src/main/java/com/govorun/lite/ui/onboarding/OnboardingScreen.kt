@@ -1,5 +1,6 @@
 package com.govorun.lite.ui.onboarding
 
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,71 +22,43 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CheckCircle
 import com.adamglin.phosphoricons.regular.Clock
-import com.adamglin.phosphoricons.regular.Microphone
 import com.adamglin.phosphoricons.regular.PersonArmsSpread
 import com.adamglin.phosphoricons.regular.XCircle
 import com.govorun.lite.R
-import com.govorun.lite.overlay.BubbleThemeColors
-import com.govorun.lite.overlay.BubbleView
-import com.govorun.lite.util.RecordingModePrefs
+import com.govorun.lite.util.DictationSurface
 import com.product.ui.FeedCard
 import com.product.ui.ProductDivider
 import com.product.ui.ProductTokens
 import com.product.ui.ProductWizardShell
 import com.product.ui.SettingsLinkRow
-
-data class OnboardingState(
-    val step: OnboardingStep = OnboardingStep.WELCOME,
-    val micGranted: Boolean = false,
-    val micDenied: Boolean = false,
-    val modelReady: Boolean = false,
-    val recording: Boolean = false,
-    val transcript: String = "",
-    val accessibilityReady: Boolean = false,
-    val batteryReady: Boolean = false,
-    val showModeChoice: Boolean = true,
-    val recordingMode: String = RecordingModePrefs.REPEAT_TAP,
-) {
-    val steps: List<OnboardingStep>
-        get() = OnboardingStep.entries.filter {
-            showModeChoice || it != OnboardingStep.RECORDING_MODE
-        }
-
-    val canContinue: Boolean
-        get() = when (step) {
-            OnboardingStep.WELCOME -> true
-            OnboardingStep.TRY_IT -> micGranted
-            OnboardingStep.ACCESSIBILITY -> accessibilityReady
-            OnboardingStep.BATTERY -> true
-            OnboardingStep.RECORDING_MODE -> true
-        }
-
-    val showMicrophoneTapCue: Boolean
-        get() = step == OnboardingStep.TRY_IT &&
-            modelReady &&
-            !recording &&
-            transcript.isBlank()
-}
 
 @Composable
 fun OnboardingScreen(
@@ -98,21 +70,100 @@ fun OnboardingScreen(
     onAccessibility: () -> Unit,
     onBattery: () -> Unit,
     onRecordingMode: (String) -> Unit,
+    onSurface: (DictationSurface) -> Unit,
+    onEnableKeyboard: () -> Unit,
+    onSelectKeyboard: () -> Unit,
+    onTryImprovement: (() -> Unit)? = null,
+    improvementAction: String = "Войти и попробовать",
 ) {
-    val index = state.steps.indexOf(state.step)
+    val surfaceStep = state.step == OnboardingStep.DICTATION_SURFACE
+    // Keep the entry page when Android changes the active IME during setup.
+    val first = rememberSaveable(state.step) {
+        if (state.directSetup) SurfacePage.SETUP else SurfacePage.CHOICE
+    }
+    var inputPage by rememberSaveable(state.step) { mutableStateOf(first) }
+    var visitedSetup by rememberSaveable(state.step) { mutableStateOf(false) }
+    val offer = onTryImprovement != null
+    val next = state.nextSurfaceSetup
+    val page = if (inputPage == SurfacePage.IMPROVEMENT && !offer) first else inputPage
+    LaunchedEffect(surfaceStep, page, next) {
+        if (surfaceStep && inputPage == SurfacePage.IMPROVEMENT && next != null) {
+            visitedSetup = true
+            inputPage = SurfacePage.SETUP
+        }
+    }
+    val includeSetup = first == SurfacePage.CHOICE && (next != null || state.surface == null || visitedSetup)
+    val steps = state.steps
+    val total = steps.size + if (OnboardingStep.DICTATION_SURFACE in steps) {
+        (if (includeSetup) 1 else 0) + (if (offer) 1 else 0)
+    } else 0
+    val index = when {
+        surfaceStep -> steps.indexOf(state.step) + 1 + when (page) {
+            SurfacePage.CHOICE -> 0
+            SurfacePage.SETUP -> if (first == SurfacePage.SETUP) 0 else 1
+            SurfacePage.IMPROVEMENT -> if (includeSetup) 2 else 1
+        }
+        state.keyboardInvitation -> total
+        else -> steps.indexOf(state.step) + 1
+    }
+    val back: () -> Unit = {
+        when {
+            !surfaceStep || page == first -> onBack()
+            page == SurfacePage.IMPROVEMENT && visitedSetup -> inputPage = SurfacePage.SETUP
+            else -> { inputPage = first; visitedSetup = false }
+        }
+    }
+    BackHandler(enabled = surfaceStep && page != first, onBack = back)
+    val permissionPage = state.step == OnboardingStep.TRY_IT && state.permissionOnly
+    val needsPermission = permissionPage && !state.micGranted
+    val systemAction = next.takeIf { surfaceStep && page == SurfacePage.SETUP }
+    val label = when {
+        needsPermission -> if (state.micDenied) "Открыть настройки" else "Разрешить"
+        systemAction != null -> systemAction.actionLabel
+        index == total -> stringResource(R.string.action_done)
+        else -> stringResource(R.string.action_next)
+    }
     ProductWizardShell(
-        step = index + 1,
-        totalSteps = state.steps.size,
-        canContinue = state.canContinue,
-        continueLabel = stringResource(
-            if (state.step == state.steps.last()) R.string.action_done else R.string.action_next,
-        ),
-        onBack = if (index > 0) onBack else null,
-        onContinue = onContinue,
+        step = index, totalSteps = total,
+        canContinue = when {
+            !surfaceStep -> needsPermission || state.canContinue
+            page == SurfacePage.IMPROVEMENT -> offer
+            else -> state.surface != null
+        },
+        continueLabel = label, onBack = back,
+        onContinue = {
+            when {
+                needsPermission -> if (state.micDenied) onAppSettings() else onTry()
+                !surfaceStep -> onContinue()
+                page == SurfacePage.IMPROVEMENT -> onContinue()
+                page == SurfacePage.CHOICE && next != null -> {
+                    visitedSetup = true
+                    inputPage = SurfacePage.SETUP
+                }
+                systemAction == SurfaceSetup.ACCESSIBILITY || systemAction == SurfaceSetup.RECONNECT_BIRD ||
+                    systemAction == SurfaceSetup.DISABLE_SHORTCUT -> onAccessibility()
+                systemAction == SurfaceSetup.ENABLE_OTHER || systemAction == SurfaceSetup.ENABLE_GOVORUN -> onEnableKeyboard()
+                systemAction != null -> onSelectKeyboard()
+                offer -> inputPage = SurfacePage.IMPROVEMENT
+                else -> onContinue()
+            }
+        },
+        secondaryAction = when {
+            surfaceStep && page == SurfacePage.SETUP && state.keyboardSelected &&
+                (next == SurfaceSetup.ENABLE_OTHER || next == SurfaceSetup.PICK_OTHER) -> ({
+                TextButton(onClick = { onSurface(DictationSurface.KEYBOARD) }) { Text("Вернуться к клавиатуре Говоруна") }
+            })
+            else -> null
+        },
     ) {
         when (state.step) {
             OnboardingStep.WELCOME -> WelcomeStep()
-            OnboardingStep.TRY_IT -> TryStep(state, onTry, onAppSettings)
+            OnboardingStep.TRY_IT -> if (permissionPage) OnboardingPage {
+                OnboardingHero("Доступ к микрофону", if (state.micGranted) "Доступ разрешён. Можно диктовать."
+                    else if (state.micDenied) "В настройках приложения откройте «Разрешения» и разрешите доступ к микрофону."
+                    else "Разрешите Говоруну использовать микрофон для диктовки.")
+            } else TryStep(state, onTry, onAppSettings)
+            OnboardingStep.DICTATION_SURFACE -> DictationSurfaceStep(page, state, onSurface, improvementAction, onTryImprovement)
             OnboardingStep.ACCESSIBILITY -> AccessibilityStep(state, onAccessibility)
             OnboardingStep.BATTERY -> BatteryStep(state, onBattery)
             OnboardingStep.RECORDING_MODE -> RecordingModeStep(state.recordingMode, onRecordingMode)
@@ -151,7 +202,7 @@ internal fun OnboardingHero(
             it()
             Spacer(Modifier.height(4.dp))
         }
-        Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         body?.let {
             Text(
                 it,
@@ -165,7 +216,7 @@ internal fun OnboardingHero(
 
 /** The app icon itself on the first step, as Echo shows its own: the white release tile with the bird, in debug too. */
 @Composable
-private fun GovorunArt() {
+internal fun GovorunArt() {
     val shape = RoundedCornerShape(24.dp)
     Box(
         Modifier
@@ -183,7 +234,6 @@ private fun GovorunArt() {
 @Composable
 private fun WelcomeStep() = OnboardingPage {
     OnboardingHero(stringResource(R.string.onb_welcome_title), stringResource(R.string.onb_welcome_body)) { GovorunArt() }
-    OnboardingNote(stringResource(R.string.onb_welcome_note), TextAlign.Center)
 }
 
 @Composable
@@ -193,70 +243,42 @@ private fun TryStep(
     onAppSettings: () -> Unit,
 ) = OnboardingPage {
     val status = when {
-        !state.modelReady -> stringResource(R.string.onb_try_preparing)
         state.recording -> stringResource(R.string.onb_try_tap_to_stop)
-        state.micGranted -> stringResource(R.string.onb_try_tap_to_start)
-        else -> stringResource(R.string.onb_try_tap_to_grant)
+        !state.micGranted && state.micDenied -> "Разрешите микрофон в настройках Android."
+        state.micGranted && !state.modelReady -> stringResource(R.string.onb_try_preparing)
+        state.transcript.isNotBlank() -> null
+        else -> "Нажмите на птичку и скажите фразу."
     }
-    OnboardingHero(stringResource(R.string.onb_try_title), status) { TryBubble(state, onTry) }
-    if (!state.micGranted && !state.micDenied) {
-        OnboardingNote(stringResource(R.string.onb_try_grant_hint), TextAlign.Center)
+    val colors = MaterialTheme.colorScheme
+    OnboardingHero(stringResource(R.string.onb_try_title), null)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md)) {
+        FilledIconButton(
+            onClick = if (!state.micGranted && state.micDenied) onAppSettings else onTry,
+            enabled = !state.micGranted || state.modelReady,
+            modifier = Modifier.size(80.dp),
+            colors = if (state.recording) IconButtonDefaults.filledIconButtonColors(
+                containerColor = colors.error, contentColor = colors.onError,
+            ) else IconButtonDefaults.filledIconButtonColors(),
+        ) {
+            Icon(ImageVector.vectorResource(R.drawable.ic_bird_24), when {
+                state.recording -> "Остановить запись"
+                !state.micGranted && state.micDenied -> "Открыть настройки микрофона"
+                else -> "Начать диктовку"
+            }, Modifier.size(40.dp))
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center) }
     }
-    FeedCard {
-        Text(
-            text = state.transcript.ifBlank { stringResource(R.string.onb_try_result_placeholder) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp).padding(ProductTokens.Spacing.Section),
+    com.product.ui.SettingsSection {
+        Text(state.transcript.ifBlank { stringResource(R.string.onb_try_result_placeholder) },
+            Modifier.fillMaxWidth().padding(ProductTokens.Settings.RowInset).heightIn(min = 112.dp),
             style = MaterialTheme.typography.bodyLarge,
-            color = if (state.transcript.isBlank()) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-        )
+            color = if (state.transcript.isBlank()) colors.onSurfaceVariant else colors.onSurface)
     }
     if (state.transcript.isNotBlank()) {
-        Text(
-            stringResource(R.string.onb_try_done),
-            modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.titleSmall,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Text("Отлично, получилось!", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center, color = colors.primary)
     }
-    if (state.micDenied) {
-        FeedCard {
-            SettingsLinkRow(PhosphorIcons.Regular.Microphone, "Разрешите микрофон", "Аудио остаётся на телефоне", onClick = onAppSettings)
-        }
-    }
-}
-
-@Composable
-private fun TryBubble(state: OnboardingState, onTry: () -> Unit) {
-    val bubbleColors = MaterialTheme.colorScheme
-    AndroidView(
-        factory = { context ->
-            BubbleView(context).apply { configureForOnboarding() }
-        },
-        update = { bubble ->
-            bubble.configureForOnboarding()
-            bubble.setThemeColors(
-                BubbleThemeColors(
-                    primary = bubbleColors.primary.toArgb(),
-                    onPrimary = bubbleColors.onPrimary.toArgb(),
-                    primaryContainer = bubbleColors.primaryContainer.toArgb(),
-                    onPrimaryContainer = bubbleColors.onPrimaryContainer.toArgb(),
-                    onSurface = bubbleColors.onSurface.toArgb(),
-                    surfaceContainerHigh = bubbleColors.surfaceContainerHigh.toArgb(),
-                    error = bubbleColors.error.toArgb(),
-                ),
-            )
-            bubble.setRecording(state.recording)
-            bubble.setIdlePulse(state.showMicrophoneTapCue)
-            bubble.isEnabled = state.modelReady
-            bubble.setOnClickListener { if (state.modelReady) onTry() }
-        },
-        modifier = Modifier.size(96.dp),
-    )
 }
 
 // Every step is a title over one card of the same rows as Settings and the home «Нужно настроить» card: the action
@@ -331,7 +353,7 @@ private fun OnboardingChecklistRow(
 }
 
 @Composable
-private fun OnboardingNote(
+internal fun OnboardingNote(
     value: String,
     textAlign: TextAlign,
 ) {

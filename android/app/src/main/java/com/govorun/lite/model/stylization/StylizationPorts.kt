@@ -11,9 +11,10 @@ data class OfficialStylizationSnapshot(
 
 data class StylizationSelection(
     val enabled: Boolean,
-    val style: TextStyle,
+    val style: StylizationRequestStyle,
     val instruction: String?,
     val options: StyleOptions,
+    val styleName: String? = null,
 )
 
 enum class StylizationSkipReason {

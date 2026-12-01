@@ -15,11 +15,27 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** One microphone and FIFO, handed from pointer admission to recognition. */
 class MicrophoneCapture internal constructor(
     internal val capture: BufferedPcmCapture,
+    internal val firstAcceptedPcm: Deferred<Unit>,
     private val reading: AtomicBoolean,
     private val stopDevice: () -> Unit,
     private val releaseDevice: () -> Unit,
 ) {
+    internal data class OpenedDevice(val record: AudioRecord, val alreadyOnPhone: Boolean)
+
     private val closed = AtomicBoolean(false)
+
+    init {
+        capture.job.invokeOnCompletion { firstAcceptedPcm.cancel() }
+    }
+
+    // Five 32 ms PCM windows allow speech crossing the release event to reach AudioRecord.
+    internal fun finishAfterRelease() {
+        CoroutineScope(capture.job + Dispatchers.IO).launch {
+            delay(160L)
+            stop()
+        }
+    }
+
     internal fun stop() {
         if (reading.getAndSet(false)) try { stopDevice() } catch (_: Exception) {}
     }
@@ -52,11 +68,11 @@ class MicrophoneCapture internal constructor(
                 stopDevice = { it.stop() }, releaseDevice = { it.release() },
             )
             return MicrophoneCapture(BufferedPcmCapture(scope, bytes, reading::get, reader::read),
-                reading, reader::stop, { try { reader.close() } finally { route.close() } })
+                reader.firstAcceptedPcm, reading, reader::stop, { try { reader.close() } finally { route.close() } })
         }
 
         @SuppressLint("MissingPermission")
-        internal fun openDevice(bytes: Int, input: AudioDeviceInfo): AudioRecord? {
+        internal fun openDevice(bytes: Int, input: AudioDeviceInfo): OpenedDevice? {
             val minimum = AudioRecord.getMinBufferSize(VadRecorder.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (minimum <= 0) return null
@@ -66,9 +82,16 @@ class MicrophoneCapture internal constructor(
                     minimum.coerceAtLeast(bytes * 8))
             } catch (_: RuntimeException) { return null }
             try {
-                if (device.state == AudioRecord.STATE_INITIALIZED && device.setPreferredDevice(input)) {
+                val phone = input.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
+                if (device.state == AudioRecord.STATE_INITIALIZED && (phone || device.setPreferredDevice(input))) {
                     device.startRecording()
-                    if (device.recordingState == AudioRecord.RECORDSTATE_RECORDING) return device
+                    if (device.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        // Re-requesting the active phone input can recreate its recording track.
+                        val alreadyOnPhone = phone && RecordingMicrophone.routedTo(device, input)
+                        if (!phone || alreadyOnPhone || device.setPreferredDevice(input)) {
+                            return OpenedDevice(device, alreadyOnPhone)
+                        }
+                    }
                 }
             } catch (_: RuntimeException) { /* Device disappeared or Android refused it. */ }
             device.release()

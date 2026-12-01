@@ -27,6 +27,9 @@ pub mod agent;
 mod persistence;
 mod account_host;
 #[cfg(any(target_os="macos",target_os="windows"))]
+#[path="features/dictation/term_lexicon.rs"]
+mod term_lexicon;
+mod dictation_debug;
 #[path="features/dictation/local.rs"]
 mod local_dictation;
 #[path="features/dictation/connection.rs"]
@@ -125,7 +128,7 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             #[cfg(target_os = "macos")]
             {
                 app.handle().plugin(tauri_nspanel::init())?;
-                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                tray::prepare_dock(app)?;
             }
             app.manage(appearance::Appearance::load(app.handle())?);
             app.manage(setup::store(app.handle())?);
@@ -170,7 +173,7 @@ pub fn lifecycle(app: &tauri::AppHandle, event: RunEvent) {
             for url in urls { callback::submit(app, url.as_str()); }
         }
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => { let _ = windows::navigate(app, "home"); }
+        RunEvent::Reopen { .. } => { let _ = windows::restore(app); }
         _ => {}
     }
 }
@@ -201,6 +204,11 @@ pub fn run() {
         }
         return;
     }
-    builder().build(context)
-        .expect("start Govorun desktop interface").run(lifecycle);
+    let app = builder().build(context).expect("start Govorun desktop interface");
+    // Tao sets its initial policy before Tauri setup can read the saved setting.
+    #[cfg(target_os = "macos")]
+    let mut app = app;
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    app.run(lifecycle);
 }

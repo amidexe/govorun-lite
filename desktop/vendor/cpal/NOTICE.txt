@@ -1,0 +1,2 @@
+CPAL 0.17.0, Apache-2.0. Govorun modifies WASAPI shared capture initialization, error reporting and silent packet handling. See LICENSE.
+Upstream: https://crates.io/crates/cpal/0.17.0

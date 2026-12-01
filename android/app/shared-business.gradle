@@ -3,6 +3,7 @@ def androidSource = rootProject.file('settings.gradle.kts').canonicalFile.parent
 def sharedSource = new File(androidSource.parentFile, 'shared')
 def builder = new File(androidSource, 'scripts/build-shared-core.py')
 def sharedInputs = files(new File(sharedSource, 'Cargo.toml'), new File(sharedSource, 'Cargo.lock'),
+    fileTree(new File(sharedSource, 'govorun-terms')) { include 'Cargo.toml', 'src/**/*.rs' },
     fileTree(new File(sharedSource, 'core')) { include 'Cargo.toml', 'src/**/*.rs', 'contracts/**/*.json' },
     fileTree(new File(sharedSource, 'document-store')) { include 'Cargo.toml', 'src/**/*.rs' },
     fileTree(new File(sharedSource, 'styles-http')) { include 'Cargo.toml', 'src/**/*.rs' },
@@ -44,7 +45,7 @@ android.applicationVariants.all { variant ->
         binding = [android: buildAndroid, host: buildHost, jni: jniOutput, jvm: hostOutput]
         configurations[id] = binding
     }
-    android.sourceSets.getByName(variant.name).jniLibs.srcDir(binding.jni)
+    android.sourceSets.getByName(variant.name).jniLibs.srcDir(binding.jni.get().asFile)
     def variantName = variant.name.capitalize()
     tasks.named('pre' + variantName + 'Build').configure { dependsOn(binding.android) }
     tasks.withType(Test).configureEach {

@@ -21,6 +21,12 @@ pub struct Timing {
 pub fn discover(runtime: &Path) -> Result<Vec<Device>, &'static str> {
     Session::devices(runtime).map_err(classify_runtime)
 }
+pub fn discover_with_model(runtime: &Path, _model: &Path) -> Result<Vec<Device>, &'static str> {
+    #[cfg(feature = "gigaam-v4")]
+    { Session::devices_with_model(runtime, Some(_model)).map_err(classify_runtime) }
+    #[cfg(not(feature = "gigaam-v4"))]
+    { discover(runtime) }
+}
 fn classify_runtime(code: &'static str) -> &'static str {
     if matches!(
         code,

@@ -1,0 +1,13 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="full/Setup.exe" product-name="Говорун�" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="update/Setup.exe" product-name="Говорун�" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

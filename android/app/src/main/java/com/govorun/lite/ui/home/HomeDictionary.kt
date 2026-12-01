@@ -1,18 +1,18 @@
 package com.govorun.lite.ui.home
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.BookOpenText
 import com.adamglin.phosphoricons.regular.CaretRight
+import com.govorun.lite.R
+import com.product.ui.FeedSectionHeader
 import com.product.ui.ProductTokens
 
 @Composable
@@ -20,16 +20,10 @@ internal fun DictionaryCard(
     state: DictionarySummaryState,
     onEvent: (HomeEvent) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.feedCard(),
-        shape = RoundedCornerShape(ProductTokens.Radius.Card),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
+    com.product.ui.SettingsSection {
         FeedSectionHeader(
             icon = PhosphorIcons.Regular.BookOpenText,
-            title = "Словарь",
+            title = stringResource(R.string.dict_title),
             trailingText = dictionaryStatusLabel(state),
             onToggle = { onEvent(HomeEvent.OpenDictionary) },
         ) {

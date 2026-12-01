@@ -21,6 +21,14 @@
         },
         "proxyURL": {
           "type": "string"
+        },
+        "reasoningEffort": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ReasoningEffort"
+            }
+          ],
+          "default": "default"
         }
       },
       "required": [
@@ -47,6 +55,15 @@
         "ollama",
         "openai",
         "gemini"
+      ],
+      "type": "string"
+    },
+    "ReasoningEffort": {
+      "enum": [
+        "default",
+        "none",
+        "low",
+        "high"
       ],
       "type": "string"
     }

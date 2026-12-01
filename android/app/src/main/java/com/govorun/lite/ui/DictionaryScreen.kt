@@ -8,17 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,12 +24,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Duotone
-import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.duotone.Info
-import com.adamglin.phosphoricons.regular.Microphone
 import com.govorun.lite.R
 import com.govorun.lite.transcriber.DictionaryRuleEditor
 import com.product.ui.ProductDivider
+import com.product.ui.ProductLongTextScreen
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
 import com.product.ui.ProductTopAction
@@ -45,58 +42,33 @@ internal fun DictionaryScreen(
     initialSavedText: String = initialText,
     initialEnabled: Boolean,
     initialShowOnHome: Boolean,
-    voiceState: DictionaryVoiceCaptureState,
     onBack: () -> Unit,
     onEnabled: (Boolean) -> Unit,
     onShowOnHome: (Boolean) -> Unit,
     onSave: (String) -> Unit,
-    onSaveVoice: (String) -> Boolean,
-    onOpenVoice: () -> Unit,
-    onVoiceCorrectText: (String) -> Unit,
-    onVoiceRecord: () -> Unit,
-    onVoiceStop: () -> Unit,
-    onVoiceRemove: (Int) -> Unit,
-    onVoiceDismiss: () -> Unit,
+    onQuickSave: (String, String) -> Boolean,
+    initialPhonetic: Boolean = false,
+    onPhonetic: (Boolean) -> Unit = {},
 ) {
     var value by rememberSaveable { mutableStateOf(initialText) }
     var savedValue by rememberSaveable { mutableStateOf(initialSavedText) }
     var enabled by rememberSaveable { mutableStateOf(initialEnabled) }
+    var phonetic by remember(initialPhonetic) { mutableStateOf(initialPhonetic) }
     var showOnHome by rememberSaveable { mutableStateOf(initialShowOnHome) }
     var helpVisible by rememberSaveable { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    if (voiceState.visible) {
-        BackHandler(onBack = onVoiceDismiss)
-        DictionaryVoicePanel(
-            state = voiceState,
-            onCorrectTextChange = onVoiceCorrectText,
-            onRecord = onVoiceRecord,
-            onStop = onVoiceStop,
-            onRemoveVariant = onVoiceRemove,
-            onApply = {
-                try {
-                    val nextSaved = DictionaryRuleEditor.upsertVoiceMappings(
-                        savedValue, voiceState.correctText, voiceState.variants,
-                    )
-                    val nextDraft = DictionaryRuleEditor.upsertVoiceMappings(
-                        value, voiceState.correctText, voiceState.variants,
-                    )
-                    if (onSaveVoice(nextSaved)) {
-                        savedValue = nextSaved
-                        value = nextDraft
-                        onVoiceDismiss()
-                    }
-                } catch (_: Exception) {
-                    android.widget.Toast.makeText(context, com.govorun.lite.R.string.dict_invalid,
-                        android.widget.Toast.LENGTH_LONG).show()
-                }
-            },
-            onDismiss = onVoiceDismiss,
+    val dictionaryScroll = rememberLazyListState()
+    if (helpVisible) {
+        BackHandler { helpVisible = false }
+        ProductLongTextScreen(
+            title = stringResource(R.string.dict_help_dialog_title),
+            body = stringResource(R.string.dict_help_dialog_body),
+            bodySectionTitle = null,
+            onBack = { helpVisible = false },
         )
         return
     }
-
     ProductScaffold(
-        title = "Словарь и автозамены",
+        title = stringResource(R.string.dict_title),
         onBack = onBack,
         actions = listOf(
             ProductTopAction(PhosphorIcons.Duotone.Info, "Как это работает") {
@@ -111,10 +83,24 @@ internal fun DictionaryScreen(
                 .imePadding(),
         ) {
             LazyColumn(
+                state = dictionaryScroll,
                 modifier = Modifier.weight(1f),
                 contentPadding = productScreenPadding(bottom = ProductTokens.Spacing.Md),
                 verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md),
             ) {
+                item {
+                    QuickDictionaryTerm { term ->
+                        val saved = DictionaryRuleEditor.addTerm(savedValue, term)
+                        val draft = if (savedValue == value) saved else DictionaryRuleEditor.addTerm(value, term)
+                        if (saved == savedValue && draft == value) return@QuickDictionaryTerm false
+                        if (saved != savedValue && !onQuickSave(savedValue, saved)) {
+                            error("Dictionary changed or could not be saved")
+                        }
+                        savedValue = saved
+                        value = draft
+                        true
+                    }
+                }
                 item {
                     SettingsSection("После распознавания") {
                         SettingsSwitchRow(
@@ -128,6 +114,14 @@ internal fun DictionaryScreen(
                         )
                         ProductDivider()
                         SettingsSwitchRow(
+                            title = "Узнавать названия на латинице по звучанию",
+                            summary = "Если в русской диктовке название записалось кириллицей, Говорун попробует подставить написание из вашего словаря.",
+                            checked = phonetic,
+                            enabled = enabled,
+                            onCheckedChange = { phonetic = it; onPhonetic(it) },
+                        )
+                        ProductDivider()
+                        SettingsSwitchRow(
                             title = "Показывать на главном экране",
                             summary = "Быстрый переход к словарю",
                             checked = showOnHome,
@@ -138,22 +132,10 @@ internal fun DictionaryScreen(
                         )
                         ProductDivider()
                         Text(
-                            "После входа словарь автоматически синхронизируется между вашими устройствами.",
+                            "После входа правила замен синхронизируются между вашими устройствами.",
                             modifier = Modifier.padding(ProductTokens.Spacing.Section),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                item {
-                    FilledTonalButton(
-                        onClick = onOpenVoice,
-                        modifier = Modifier.fillMaxWidth().testTag("dictionary_add_voice"),
-                    ) {
-                        Icon(PhosphorIcons.Regular.Microphone, contentDescription = null)
-                        Text(
-                            stringResource(R.string.dict_voice_title),
-                            modifier = Modifier.padding(start = ProductTokens.Spacing.Sm),
                         )
                     }
                 }
@@ -190,16 +172,5 @@ internal fun DictionaryScreen(
             }
         }
     }
-    if (helpVisible) {
-        AlertDialog(
-            onDismissRequest = { helpVisible = false },
-            title = { Text(stringResource(R.string.dict_help_dialog_title)) },
-            text = { Text(stringResource(R.string.dict_help_dialog_body)) },
-            confirmButton = {
-                TextButton(onClick = { helpVisible = false }) {
-                    Text(stringResource(R.string.dict_help_dialog_close))
-                }
-            },
-        )
-    }
+
 }

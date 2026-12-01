@@ -1,0 +1,5 @@
+<resources>
+    <string name="bird_body_path" translatable="false">M21.5,10.5 L17.5,9 C14.5,5.5 9,5.5 6,9.5 L3,8.5 L4,12.5 C5.5,15.5 9,17.5 13,17.5 C16,17.5 18,15.5 18,13 L21.5,11.5 Z</string>
+    <string name="bird_wing_path" translatable="false">M7.5,11.5 C9.5,13.5 12,14.5 15,14</string>
+    <string name="bird_eye_path" translatable="false">M15.2,9 m-0.7,0 a0.7,0.7 0 1,0 1.4,0 a0.7,0.7 0 1,0 -1.4,0 Z</string>
+</resources>

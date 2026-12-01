@@ -20,7 +20,8 @@ internal object RecordingModePrefs {
 
     fun read(context: Context): String {
         val raw = GovorunPreferences.of(context, StorageKeys.PREFS_FILE).getString(KEY, null)
-        return SettingsRules.recording("read", raw, Prefs.isStylizationEnabled(context)).getString("mode")
+        val mode = raw ?: REPEAT_TAP.takeIf { DictationSurfaceSettings.preferred(context) == DictationSurface.KEYBOARD }
+        return SettingsRules.recording("read", mode, Prefs.isStylizationEnabled(context)).getString("mode")
     }
 
     fun write(context: Context, value: String) {
@@ -32,12 +33,23 @@ internal object RecordingModePrefs {
         write(context, REPEAT_TAP)
     }
 
-    /** «Удержание — без улучшения текста»: a dictation held on the bubble or on «−» inserts what was recognized, for a quick message. */
-    fun isHoldPlain(context: Context): Boolean =
-        GovorunPreferences.of(context, StorageKeys.PREFS_FILE).getBoolean(StorageKeys.Key.HOLD_PLAIN, false)
-
-    fun setHoldPlain(context: Context, plain: Boolean) {
-        GovorunPreferences.of(context, StorageKeys.PREFS_FILE).edit().putBoolean(StorageKeys.Key.HOLD_PLAIN, plain).apply()
+    fun isHoldPlain(context: Context): Boolean {
+        val prefs = GovorunPreferences.of(context, StorageKeys.PREFS_FILE)
+        val button = StorageKeys.Key.BUTTON_HOLD_PLAIN
+        val volume = StorageKeys.Key.VOLUME_HOLD_PLAIN
+        val legacy = StorageKeys.Key.LEGACY_HOLD_PLAIN
+        if (!prefs.contains(button) && !prefs.contains(volume)) {
+            return prefs.getBoolean(legacy, true)
+        }
+        // Older versions allowed separate choices. Respect either request for plain speech.
+        val fallback = prefs.getBoolean(legacy, false)
+        return prefs.getBoolean(button, fallback) || prefs.getBoolean(volume, fallback)
     }
 
+    fun setHoldPlain(context: Context, plain: Boolean) {
+        GovorunPreferences.of(context, StorageKeys.PREFS_FILE).edit()
+            .putBoolean(StorageKeys.Key.BUTTON_HOLD_PLAIN, plain)
+            .putBoolean(StorageKeys.Key.VOLUME_HOLD_PLAIN, plain)
+            .apply()
+    }
 }

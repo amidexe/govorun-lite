@@ -1,6 +1,6 @@
 //! Codecs for the current physical stores. Unrelated fields are retained.
 use super::{
-    configuration::{Configuration, Provider},
+    configuration::{Configuration, Provider, ReasoningEffort},
     endpoint::StoredFormat,
     settings::{Settings, DEFAULT_PROMPT, WINDOWS_PROMPT},
 };
@@ -69,6 +69,10 @@ impl Stored {
                     &format!("llmModel_{}", provider.name()),
                     model,
                 )?;
+                self.settings.configuration.reasoning_effort = reasoning(
+                    self.values
+                        .get(&format!("llmReasoningEffort_{}", provider.name())),
+                );
             }
             StoredFormat::Windows => {
                 let current = &self.settings.configuration;
@@ -80,7 +84,7 @@ impl Stored {
                     .ok_or(StoreError::Invalid)?;
                 memory.insert(
                     current.provider.name().into(),
-                    json!({"endpoint":current.endpoint,"model":current.model}),
+                    json!({"endpoint":current.endpoint,"model":current.model,"reasoningEffort":current.reasoning_effort}),
                 );
                 let selected = memory
                     .get(provider.name())
@@ -90,6 +94,8 @@ impl Stored {
                     .as_str()
                     .ok_or(StoreError::Invalid)?
                     .into();
+                self.settings.configuration.reasoning_effort =
+                    reasoning(selected.get("reasoningEffort"));
                 self.settings.configuration.model = selected["model"]
                     .as_str()
                     .ok_or(StoreError::Invalid)?
@@ -139,6 +145,10 @@ impl Stored {
                     format!("llmModel_{}", config.provider.name()),
                     json!(config.model),
                 ),
+                (
+                    format!("llmReasoningEffort_{}", config.provider.name()),
+                    json!(config.reasoning_effort),
+                ),
                 ("llmSystemPrompt".into(), json!(config.prompt)),
                 ("llmProxyEnabled".into(), json!(config.proxy_enabled)),
                 ("llmProxyURL".into(), json!(config.proxy_url)),
@@ -161,6 +171,10 @@ impl Stored {
                 ("customServerEndpoint".into(), json!(config.endpoint)),
                 ("customServerModel".into(), json!(config.model)),
                 ("customServerPrompt".into(), json!(config.prompt)),
+                (
+                    "customServerReasoningEffort".into(),
+                    json!(config.reasoning_effort),
+                ),
                 (
                     "customServerProxyEnabled".into(),
                     json!(config.proxy_enabled),
@@ -207,6 +221,12 @@ fn flag(values: &Map<String, Value>, key: &str) -> StoreResult<bool> {
         Some(value) => value.as_bool().ok_or(StoreError::Invalid),
     }
 }
+fn reasoning(value: Option<&Value>) -> ReasoningEffort {
+    // Legacy and unrecognised persisted values use the server default.
+    value
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default()
+}
 fn provider(value: &str) -> StoreResult<Provider> {
     serde_json::from_value(json!(value)).map_err(|_| StoreError::Invalid)
 }
@@ -244,6 +264,7 @@ fn mac_settings(v: &Map<String, Value>) -> StoreResult<Settings> {
             endpoint: text(v, &format!("llmServerURL_{raw}"), endpoint)?,
             model: text(v, &format!("llmModel_{raw}"), model)?,
             prompt,
+            reasoning_effort: reasoning(v.get(&format!("llmReasoningEffort_{raw}"))),
             proxy_enabled: flag(v, "llmProxyEnabled")?,
             proxy_url: text(v, "llmProxyURL", "")?,
         },
@@ -260,6 +281,7 @@ fn windows_settings(v: &Map<String, Value>) -> StoreResult<Settings> {
             endpoint: text(v, "customServerEndpoint", "")?,
             model: text(v, "customServerModel", "")?,
             prompt: text(v, "customServerPrompt", WINDOWS_PROMPT)?,
+            reasoning_effort: reasoning(v.get("customServerReasoningEffort")),
             proxy_enabled: flag(v, "customServerProxyEnabled")?,
             proxy_url: text(v, "customServerProxyUrl", "")?,
         },

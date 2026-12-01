@@ -1,0 +1,180 @@
+Русский словарь подсказок — Говорун / Govorun.
+https://govorun.club
+CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0/
+
+Рекомендуем размещать подпись в разделе «О программе → Лицензии».
+
+Russian word completion and contextual suggestions, adapted by Govorun, 2026.
+
+Word frequencies: FrequencyWords by Hermit Dave, Russian OpenSubtitles2018,
+revision f8a65e6ddc17e0baa2e366a909986798d8dbe55b.
+https://github.com/hermitdave/FrequencyWords/tree/f8a65e6ddc17e0baa2e366a909986798d8dbe55b
+Original content licence: CC BY-SA 3.0 Unported. The upstream MIT licence
+covers its code, not the frequency data. The source README is included.
+
+Orthographic vocabulary: Alexander I. Lebedev, copyright 1997-2008,
+from LibreOffice/dictionaries revision eff9495b70722d8e590e97b1710cfc7c00f6ce72.
+Full permission, conditions and disclaimer: included README_ru_RU.txt.
+
+Published keyboard vocabulary and canonical spelling: The Android Open Source Project,
+LatinIME Russian dictionary, revision 127336e9f29d69607eab55982324b210279ae8c5.
+https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/
+Apache License 2.0; full notice included in licenses/keyboard-input/AOSP-NOTICE.txt.
+Changes: retain Cyrillic entries and canonical case in the completion vocabulary;
+prefer the common lowercase spelling for ambiguous names, and preserve conversational
+counts where available. Missing corpus frequencies use a ranking floor of 1.
+
+Context counts: WM Keyboard data, copyright 2026 Wasi Master and contributors,
+revision 2c05d4a419a983724ca2479c87f04e712bc5559d.
+https://github.com/wasi-master/wmkeyboard-data/tree/2c05d4a419a983724ca2479c87f04e712bc5559d
+Russian corpus sources documented there: Leipzig Corpora Collection,
+rus_web_2002_1M (weight 3), rus_news_2024_1M (weight 1), plus Russian Tatoeba
+conversational sentences (weight 3). The original source data retain their
+CC BY 4.0 and CC BY 2.0 France / CC0 terms and author credits.
+Leipzig Corpora Collection: https://wortschatz.uni-leipzig.de/en/download
+Tatoeba contributors: https://tatoeba.org/en/downloads
+https://creativecommons.org/licenses/by/4.0/
+
+Conversation opening counts: Tatoeba contributors in Tatoeba-conversation.json.
+Source: Russian detailed sentences export, 7 November 2026.
+https://tatoeba.org/en/downloads
+CC BY 2.0 France: https://creativecommons.org/licenses/by/2.0/fr/
+Changes: normalized Cyrillic text, deduplicated short utterances, weighted
+complete openings, and retained aggregate counts of word pairs and triples.
+
+Dialogue predictions: Tatoeba contributors in Tatoeba-dialogue-predictions.json.
+Source: Russian detailed sentences export, CC BY 2.0 France.
+https://tatoeba.org/en/downloads
+https://creativecommons.org/licenses/by/2.0/fr/
+Changes: normalize and deduplicate public translation examples, reserve an
+independent evaluation partition, estimate a four-gram language model with
+KenLM, and retain supported ranked word IDs. The app includes the prediction
+table and attribution. KenLM is used at generation time.
+https://kheafield.com/code/kenlm/
+
+Verb forms for the negative particle boundary rule: OpenCorpora morphological
+dictionary (based on AOT), revision 417150, from pymorphy3-dicts-ru
+2.4.417150.4580142. Copyright OpenCorpora contributors, CC BY-SA 3.0 Unported.
+https://opencorpora.org/?page=faq
+https://pypi.org/project/pymorphy3-dicts-ru/2.4.417150.4580142/
+https://creativecommons.org/licenses/by-sa/3.0/
+Adaptation: mark unambiguous verb forms in the existing ranker vocabulary
+and protect their attested spellings joined with the negative particle. The flag data
+are distributed under CC BY-SA 4.0. No analyzer code is included.
+
+
+Legacy keyboard suggestion exclusions (Russian and English): Shutterstock and
+contributors, List of Dirty, Naughty, Obscene, and Otherwise Bad Words (LDNOOBW).
+Revision 5faf2ba42d7b1c0977169ec3611df25a3c08eb13, files ru and en.
+https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/tree/5faf2ba42d7b1c0977169ec3611df25a3c08eb13
+CC BY 4.0 International: https://creativecommons.org/licenses/by/4.0/
+The two files are packaged unchanged as assets/suggestion-filter/ru.txt and
+assets/suggestion-filter/en.txt. The runtime combines them with the separate
+Russian list below and compares normalized word forms.
+
+Russian vulgar forms for the keyboard suggestion filter are manually selected
+lexemes (obscene roots, other coarse forms, and unambiguous insults) expanded
+with the same OpenCorpora morphological dictionary. We include the inflected forms and normalize ё to е; the generator is
+tools/build_russian_vulgar_forms.py. The supplemental list is CC BY-SA 3.0.
+See CC-BY-SA-3.0.html.
+
+The same OpenCorpora revision supplies exact morphological forms for the
+one-edit recovery guard. Cyrillic forms of length four through fourteen were
+normalized, deduplicated against the typing dictionary and packed as a
+membership filter. A separate exact bit index in the same asset records all
+normalized two-, three- and four-letter OpenCorpora forms, including those already
+in the typing dictionary. A sparse index marks short forms whose known analyses are all
+proper nouns or abbreviations. It also records whether their inflectional family has
+corpus support and whether all analyses use an oblique case.
+Counts and checksums are in OpenCorpora-literal-forms.json.
+The derived asset is CC BY-SA 3.0. See CC-BY-SA-3.0.html.
+
+Russian place spellings: GeoNames geographical database, CC BY 4.0.
+https://www.geonames.org/
+https://download.geonames.org/export/dump/RU.zip
+https://creativecommons.org/licenses/by/4.0/
+Changes: select Russian names of populated places, check them against
+OpenCorpora and the typing vocabulary, and generate unambiguous vowel
+substitutions. See tools/build_russian_place_spellings.py for the source checksum.
+https://creativecommons.org/licenses/by/2.0/fr/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Changes: select the top 300000 frequent Cyrillic words, validate spelling with Hunspell
+using the LibreOffice Russian dictionary, preserve counts, restore proper
+case, add existing unambiguous names, and compile a binary prefix index.
+A frequency floor of 1 for a missing name is not a measured corpus count.
+For context, discard words absent from the validated vocabulary, retain
+up to 32 continuations per bigram context and 16 per trigram context, and
+compile counts bound to the exact vocabulary checksum. No raw sentences
+or personal user text are included.
+
+The adapted data files are distributed under CC BY-SA 4.0 International:
+https://creativecommons.org/licenses/by-sa/4.0/
+See included CC-BY-SA-4.0.txt. The FrequencyWords CC BY-SA 3.0 grant permits
+a later licence version with the same licence elements, section 4(b)(iii).
+Original source notices and Lebedev terms are retained. No endorsement by
+upstream authors is implied. These data terms do not relicense app code.
+The Russian hyphen frequency table uses observed counts from the same pinned
+FrequencyWords corpus for listed spellings and productive families handled by
+the keyboard. It does not add new recognition spellings. Reproduce it with
+tools/build_russian_hyphen_frequencies.py.
+
+Hunspell is a build tool, not an added runtime dependency. Reproducible
+sources, checksums and compiler version are listed in provenance.json.
+
+Technical word forms checked against Goudron Russian Spelling Dictionary v1.0.9.
+Source and attribution: https://github.com/Goudron/ru-spelling-dictionary/releases/tag/v1.0.9
+The selected word forms and assigned frequencies are included in Goudron-forms.json.
+The Mozilla Public License 2.0 is included as Goudron-MPL-2.0.txt.
+
+
+Correction model training sources
+RUSpellRU and MultidomainGold, AI Forever spellcheck benchmark, Apache-2.0
+at revision 79c132b3c22913892088d62c948971a857d64ad1.
+https://huggingface.co/datasets/ai-forever/spellcheck_benchmark/tree/79c132b3c22913892088d62c948971a857d64ad1
+The Russian Tatoeba CC0-1.0 sentences were used to generate spelling errors.
+https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2
+Typing error statistics include Open access dataset for Spelling Correction
+in Russian by Kseniia Varlamova, Ildar Khabutdinov and Andrey Grabovoy.
+CC BY 4.0, DOI 10.17632/mpwdrr6y3v.1.
+https://data.mendeley.com/datasets/mpwdrr6y3v/1
+https://creativecommons.org/licenses/by/4.0/
+
+Standalone correction model (russian-standalone-correction.cws):
+The rankers learn from the AI Forever training data listed above and from
+synthetic keyboard errors generated on words from UD Russian Taiga r2.17.
+UD Russian Taiga, copyright its contributors, CC BY-SA 4.0 International.
+https://github.com/UniversalDependencies/UD_Russian-Taiga/tree/r2.17
+The model stores ranking weights and aggregate counts of characters and words.
+It uses the FrequencyWords and AOSP sources listed above.
+The bundled adaptation is distributed under CC BY-SA 4.0 International.
+
+
+Contextual and literal correction models:
+The missing-space table, word-boundary confidence, short-context fallback,
+repeat correction, standalone consensus and literal preservation models
+include aggregate statistics or ranking weights derived from UD Russian Taiga
+and the correction training sources listed above. The other RUSpellRU training
+revision used in contextual calibration and literal confidence is
+3395aa540689e4393c3e18d063e73a5b99d7f047 (MIT in the dataset card at that revision).
+https://huggingface.co/datasets/ai-forever/spellcheck_benchmark/tree/3395aa540689e4393c3e18d063e73a5b99d7f047
+The bundled adaptations are distributed under CC BY-SA 4.0 International.
+See included CC-BY-SA-4.0.txt.
+
+Russian case completions use case, agreement and lemma annotations from the
+same OpenCorpora dictionary (revision 417150, CC BY-SA 3.0). The derived
+russian-case-forms.bin index is licensed under CC BY-SA 4.0. It references
+the existing Russian typing vocabulary by numeric ID. Aggregate case preferences
+use the WM Keyboard and Tatoeba context counts credited above. The input and
+output digests are in OpenCorpora-case-forms.json.
+
+Public keyboard suggestions exclude abbreviations using the same OpenCorpora
+revision (417150) and canonical catalogue spellings. For colliding entries
+the prediction index retains the separately attested ordinary spelling.
+The derived russian-prediction-exclusions.tsv is licensed under CC BY-SA 4.0.
+Rebuild with tools/build_russian_prediction_vocabulary.py.
+
+The russian-initial-omissions.bin index uses canonical spellings from the
+packaged Russian vocabulary. Its sorted index records interior letter omissions
+accepted by the Russian correction model. The index is licensed under
+CC BY-SA 4.0 with the same source credits as the vocabulary above.

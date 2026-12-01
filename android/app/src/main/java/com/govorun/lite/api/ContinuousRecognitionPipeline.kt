@@ -36,6 +36,7 @@ internal class ContinuousRecognitionPipeline(
     private val hold: DictationHold? = null,
     /** A recording's phrases wait here while Govorun's dictation holds the engine; none of its audio is skipped. */
     private val yieldToDictation: DictationHold? = null,
+    private val fileSpeechFilter: Boolean = false,
 ) {
     private class Segment(val pcm: ByteArray, val startSample: Long)
 
@@ -49,63 +50,71 @@ internal class ContinuousRecognitionPipeline(
     suspend fun run() =
         withContext(Dispatchers.IO) {
             val vad = if (prepared) null else VadRecorder.createSessionVad(context, minimumSilenceSeconds)
-            val transcriber = OfflineTranscriber.getInstance(context)
             try {
-                vad?.reset()
-                onReady()
-                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
-                    coroutineScope {
-                        val segments = Channel<Segment>(SEGMENT_QUEUE_CAPACITY)
-                        val reader = launch {
-                            if (vad != null) readSegments(input, vad, segments) else try {
-                                FilePcmPasses.read(input) { pcm, start -> segments.send(Segment(pcm, start)) }
-                            } finally { segments.close() }
-                        }
-                        var sequence = 0L
-                        try {
-                            for (segment in segments) {
-                                hold?.awaitReleased()
-                                if (isRecording) yieldToDictation?.awaitReleased()
-                                val pcm = segment.pcm
-                                val startedAt = SystemClock.elapsedRealtime()
-                                val offsetMs = segment.startSample * 1_000L / SAMPLE_RATE
-                                val timed = onTimedResult != null
-                                val kind =
-                                    if (prepared || aheadOfRealTime) PhraseQueue.Kind.FILE else PhraseQueue.Kind.LIVE
-                                val (transcript, text) =
-                                    RecognitionSessionCoordinator.phrases.decode(kind) {
-                                        if (timed) {
-                                            val result =
-                                                transcriber.transcribeTimed(pcm, SAMPLE_RATE, BYTES_PER_SAMPLE, CHANNEL_COUNT)
-                                            result to result.text
-                                        } else {
-                                            null to
-                                                transcriber
-                                                    .transcribe(pcm, SAMPLE_RATE, BYTES_PER_SAMPLE, CHANNEL_COUNT)
-                                                    .trim()
+                OfflineTranscriber.withModelSession {
+                    val transcriber = OfflineTranscriber.getInstance(context)
+                    vad?.reset()
+                    onReady()
+                    ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                        coroutineScope {
+                            val segments = Channel<Segment>(SEGMENT_QUEUE_CAPACITY)
+                            val reader = launch {
+                                if (vad != null) readSegments(input, vad, segments) else try {
+                                    if (fileSpeechFilter) {
+                                        yieldToDictation?.awaitReleased()
+                                        FileSpeechPasses.read(input, { FileSpeechDetector.create(context) },
+                                            beforeBlock = { yieldToDictation?.awaitReleased() }) { pcm, start ->
+                                            segments.send(Segment(pcm, start))
+                                        }
+                                    } else FilePcmPasses.read(input) { pcm, start -> segments.send(Segment(pcm, start)) }
+                                } finally { segments.close() }
+                            }
+                            var sequence = 0L
+                            try {
+                                for (segment in segments) {
+                                    hold?.awaitReleased()
+                                    if (isRecording) yieldToDictation?.awaitReleased()
+                                    val pcm = segment.pcm
+                                    val startedAt = SystemClock.elapsedRealtime()
+                                    val offsetMs = segment.startSample * 1_000L / SAMPLE_RATE
+                                    val timed = onTimedResult != null
+                                    val kind =
+                                        if (prepared || aheadOfRealTime) PhraseQueue.Kind.FILE else PhraseQueue.Kind.LIVE
+                                    val (transcript, text) =
+                                        RecognitionSessionCoordinator.phrases.decode(kind) {
+                                            if (timed) {
+                                                val result =
+                                                    transcriber.transcribeTimed(pcm, SAMPLE_RATE, BYTES_PER_SAMPLE, CHANNEL_COUNT)
+                                                result to result.text
+                                            } else {
+                                                null to
+                                                    transcriber
+                                                        .transcribe(pcm, SAMPLE_RATE, BYTES_PER_SAMPLE, CHANNEL_COUNT)
+                                                        .trim()
+                                            }
+                                        }
+                                    Log.i(
+                                        TAG,
+                                        "Streaming segment ${pcm.size / BYTES_PER_MILLISECOND}ms " +
+                                            "transcribed in ${SystemClock.elapsedRealtime() - startedAt}ms (${text.length} chars)",
+                                    )
+                                    if (text.isNotEmpty()) {
+                                        sequence++
+                                        onResult(sequence, text)
+                                        if (transcript != null) {
+                                            onTimedResult?.invoke(
+                                                sequence,
+                                                text,
+                                                transcript.words.map {
+                                                    TimedWord(it.text, it.startMs + offsetMs, it.endMs + offsetMs)
+                                                },
+                                            )
                                         }
                                     }
-                                Log.i(
-                                    TAG,
-                                    "Streaming segment ${pcm.size / BYTES_PER_MILLISECOND}ms " +
-                                        "transcribed in ${SystemClock.elapsedRealtime() - startedAt}ms (${text.length} chars)",
-                                )
-                                if (text.isNotEmpty()) {
-                                    sequence++
-                                    onResult(sequence, text)
-                                    if (transcript != null) {
-                                        onTimedResult?.invoke(
-                                            sequence,
-                                            text,
-                                            transcript.words.map {
-                                                TimedWord(it.text, it.startMs + offsetMs, it.endMs + offsetMs)
-                                            },
-                                        )
-                                    }
                                 }
+                            } finally {
+                                reader.cancelAndJoin()
                             }
-                        } finally {
-                            reader.cancelAndJoin()
                         }
                     }
                 }

@@ -13,6 +13,8 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.io.OutputStream
 
+internal const val BENCHMARK_SHARE_BACKGROUND_ARGB: Long = 0xFFFBFAF7
+
 /** Runs at the Activity's IO boundary; the caller retains ownership of the capture. */
 internal class BenchmarkImageExport(private val context: Context) {
     fun shareIntent(bitmap: Bitmap, text: String): Intent {

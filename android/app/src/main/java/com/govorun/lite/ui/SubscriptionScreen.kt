@@ -8,11 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.material3.AlertDialog
+import com.product.ui.ProductAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,8 +109,9 @@ internal fun SubscriptionScreen(
     var confirmPlanCancellation by remember { mutableStateOf(false) }
     var demoPlan by remember { mutableStateOf<BillingPlan?>(null) }
     var promoEntry by remember { mutableStateOf(PromoCodeEntryState()) }
-    var managementDialogVisible by remember { mutableStateOf(false) }
-    var supportDialogVisible by remember { mutableStateOf(false) }
+    var managementVisible by rememberSaveable { mutableStateOf(false) }
+    var supportVisible by rememberSaveable { mutableStateOf(false) }
+    val overviewScroll = rememberLazyListState()
     var selectedOfferId by remember(
         state.catalog.plans.map(BillingPlan::offerId),
         initialSelectedPlanCode,
@@ -171,7 +174,7 @@ internal fun SubscriptionScreen(
         )
     }
     if (confirmPlanCancellation) {
-        AlertDialog(
+        ProductAlertDialog(
             onDismissRequest = { confirmPlanCancellation = false },
             title = { Text("Отменить смену тарифа?") },
             text = { Text("Смена тарифа будет отменена. Текущий тариф сохранится.") },
@@ -187,14 +190,13 @@ internal fun SubscriptionScreen(
         )
     }
     if (confirmCancellation) {
-        AlertDialog(
+        ProductAlertDialog(
             onDismissRequest = { confirmCancellation = false },
             title = { Text("Отключить подписку?") },
             text = { Text(subscriptionCancellationNotice(state.subscription)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmCancellation = false
-                    managementDialogVisible = true
                     onCancelRenewal()
                 }, enabled = !state.working && managementActions.cancelRenewal) { Text("Отключить") }
             },
@@ -208,47 +210,36 @@ internal fun SubscriptionScreen(
             enabled = !state.working && managementActions.removeCard,
             onConfirm = {
                 confirmCardRemoval = false
-                managementDialogVisible = true
                 onRemovePaymentMethod()
             },
-            onDismiss = {
-                confirmCardRemoval = false
-                managementDialogVisible = true
-            },
+            onDismiss = { confirmCardRemoval = false },
         )
     }
-    if (supportDialogVisible) {
+    if (supportVisible) {
         val details = subscriptionSupportDetails(state)
-        SubscriptionHelpDialog(
+        SubscriptionHelpScreen(
             details = details,
             onContactSupport = { onContactSupport(details) },
-            onDismiss = { supportDialogVisible = false },
+            onBack = { supportVisible = false },
         )
+        return
     }
-    if (managementDialogVisible) {
-        SubscriptionManagementDialog(
+    if (managementVisible) {
+        SubscriptionManagementScreen(
             subscription = state.subscription,
             actions = managementActions,
             working = state.working || state.loading,
             actionMessage = state.checkoutMessage.takeIf { state.managementStatusPending },
             statusAvailable = state.subscriptionDetailsAvailable,
             updating = state.subscriptionInformationUpdating,
-            onRemovePaymentMethod = {
-                managementDialogVisible = false
-                confirmCardRemoval = true
-            },
+            onRemovePaymentMethod = { confirmCardRemoval = true },
             onRefresh = onRetryBilling,
             onCancelPlanChange = { confirmPlanCancellation = true },
-            onCancel = {
-                managementDialogVisible = false
-                confirmCancellation = true
-            },
-            onContactSupport = {
-                managementDialogVisible = false
-                supportDialogVisible = true
-            },
-            onDismiss = { managementDialogVisible = false },
+            onCancel = { confirmCancellation = true },
+            onContactSupport = { supportVisible = true },
+            onBack = { managementVisible = false },
         )
+        return
     }
     val paidAccess = accessStage == SubscriptionAccessStage.PAID_ACTIVE
     val consentVisible = hasInlineStylizationConsent()
@@ -258,6 +249,7 @@ internal fun SubscriptionScreen(
                 modifier = Modifier.fillMaxSize().padding(innerPadding), contentPadding = productScreenPadding(),
             ) { item { InlineStylizationConsentCard() } }
         } else LazyColumn(
+            state = overviewScroll,
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentPadding = productScreenPadding(),
             verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Xxl),
@@ -291,7 +283,7 @@ internal fun SubscriptionScreen(
                 item {
                     SubscriptionPaymentAlertCard(
                         alert = alert,
-                        onContactSupport = { supportDialogVisible = true },
+                        onContactSupport = { supportVisible = true },
                     )
                 }
             }
@@ -422,7 +414,7 @@ internal fun SubscriptionScreen(
                         state.subscriptionDetailsAvailable, state.subscriptionInformationUpdating),
                     onRefresh = onRetryBilling.takeIf { !state.subscriptionDetailsAvailable && !state.loading && !state.working },
                     enabled = !state.working,
-                    onManage = { managementDialogVisible = true },
+                    onManage = { managementVisible = true },
                     paymentMethod = state.subscription.paymentMethod,
                     paymentStatusAvailable = state.subscriptionDetailsAvailable,
                     paymentUpdating = state.subscriptionInformationUpdating,
@@ -444,7 +436,7 @@ internal fun SubscriptionScreen(
                         }
                         SubscriptionManagementAction(
                             enabled = !state.working,
-                            onClick = { managementDialogVisible = true },
+                            onClick = { managementVisible = true },
                         )
                     }
                 }
