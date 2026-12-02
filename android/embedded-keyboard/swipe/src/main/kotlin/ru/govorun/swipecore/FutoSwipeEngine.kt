@@ -73,7 +73,7 @@ class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
     @JvmOverloads
     fun decodeWithContext(
         x: DoubleArray, y: DoubleArray, time: DoubleArray, boxes: DoubleArray, personalize: Boolean,
-        history: List<String>, compounds: Map<String, Int> = emptyMap(),
+        history: List<String>, compounds: Map<String, Int> = emptyMap(), explicitWords: List<String> = emptyList(),
     ): Result {
         check(!closed) { "Swipe engine closed" }
         val prepared = GestureInput.prepare(x, y, time, boxes)
@@ -85,7 +85,7 @@ class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
             base.add(SwipeCandidate(id, words.word(id), ranked[i + 1]))
         }
         val boosts = contextBoosts(history, base)
-        val rankedWords = personalRanker.rank(emissions, base, personalize, boosts)
+        val rankedWords = personalRanker.rank(emissions, base, personalize, boosts, explicitWords)
         return Result(rankCompounds(emissions, rankedWords, compounds), base.firstOrNull()?.word)
     }
 

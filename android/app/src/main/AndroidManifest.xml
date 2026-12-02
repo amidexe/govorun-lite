@@ -304,6 +304,17 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".service.DictionaryTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_dict_tile"
+            android:label="@string/dict_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service android:name="com.govorun.lite.keyboard.KeyboardEngineService" android:exported="false" />
         <provider android:name="com.govorun.lite.keyboard.KeyboardStyleCatalogProvider"
             android:authorities="${applicationId}.keyboardStyles" android:exported="false" />

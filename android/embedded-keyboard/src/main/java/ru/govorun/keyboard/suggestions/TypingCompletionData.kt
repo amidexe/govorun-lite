@@ -9,6 +9,8 @@ import java.io.IOException
 internal object TypingCompletionData {
     private val dictionaries = HashMap<String, TypedLexicon?>()
     private var russianHyphens: RussianHyphens? = null
+    private var russianLiteralForms: RussianLiteralForms? = null
+    private var literalFormsLoaded = false
     private var contextLoaded = false
     private var context: RussianWordContext? = null
     private var conversationLoaded = false
@@ -55,6 +57,15 @@ internal object TypingCompletionData {
         }
         if (dictionary != null) dictionaries[language] = dictionary
         return dictionary
+    }
+
+    @Synchronized fun literalForms(assets: AssetManager): RussianLiteralForms? {
+        if (!literalFormsLoaded) {
+            val lexicon = get(assets) ?: return null
+            russianLiteralForms = read(assets, "russian-literal-forms.bin") { RussianLiteralForms(it, lexicon) }
+            literalFormsLoaded = true
+        }
+        return russianLiteralForms
     }
 
     @Synchronized fun hyphens(assets: AssetManager): RussianHyphens {

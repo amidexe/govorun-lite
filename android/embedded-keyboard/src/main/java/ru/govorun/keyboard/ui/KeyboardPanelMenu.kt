@@ -60,7 +60,7 @@ internal class KeyboardPanelMenu(private val context: Context, private val selec
         val palette = colors.palette
         val metrics = context.resources.displayMetrics
         fun dp(value: Int) = (value * metrics.density).roundToInt()
-        val type = KeyboardTypography.typeface(context)
+        val type = KeyboardTypography.interfaceTypeface(context)
         val textMetrics = Paint().apply {
             typeface = type
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, metrics)
@@ -117,7 +117,7 @@ internal class KeyboardPanelMenu(private val context: Context, private val selec
         val maxWidth = minOf((ProductTokens.Size.TextEditMenuWidth.value * density).roundToInt(), frame.width())
         val width = if (title == null && subtitle.isEmpty() && items.isNotEmpty()) {
             val paint = Paint().apply {
-                typeface = KeyboardTypography.typeface(context)
+                typeface = KeyboardTypography.interfaceTypeface(context)
                 textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, context.resources.displayMetrics)
             }
             (ceil(items.maxOf { paint.measureText(it.label.toString()) }).toInt() + dp(64)).coerceAtMost(maxWidth)
@@ -125,7 +125,7 @@ internal class KeyboardPanelMenu(private val context: Context, private val selec
         if (width <= 0 || frame.height() <= 0) return false
         val content = productTextStyleMenu(
             context, title, subtitle, items,
-            palette.text, colors.supportingText, palette.pressed, KeyboardTypography.typeface(context),
+            palette.text, colors.supportingText, palette.pressed, KeyboardTypography.interfaceTypeface(context),
             checkIcon = { context.getDrawable(R.drawable.ic_done) },
         ) { item ->
             dismiss()

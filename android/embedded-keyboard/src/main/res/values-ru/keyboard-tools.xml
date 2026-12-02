@@ -107,4 +107,13 @@
     <string name="keyboard_style_offline">Включён офлайн-режим</string>
     <string name="keyboard_style_check_settings">Проверьте настройки улучшения текста</string>
     <string name="keyboard_style_unavailable_here">Улучшение сейчас недоступно</string>
+    <string name="keyboard_spell_checker_name">Орфография Говоруна</string>
+    <string name="keyboard_add_dictation_term">Добавить термин</string>
+    <string name="keyboard_dictation_term_added">Добавлено в словарь диктовки</string>
+    <string name="keyboard_dictation_term_exists">Уже в словаре диктовки</string>
+    <string name="keyboard_dictation_term_invalid">Выделите один термин без правила замены. Если для него уже есть замена, проверьте словарь.</string>
+    <string name="keyboard_dictation_term_failed">Не удалось добавить термин. Проверьте словарь диктовки.</string>
+    <string name="keyboard_dictionary_add_word">Добавить «%1$s» в личный словарь</string>
+    <string name="keyboard_dictionary_added">Слово добавлено в личный словарь</string>
+    <string name="keyboard_dictionary_add_failed">Не удалось сохранить слово в словаре Android</string>
 </resources>

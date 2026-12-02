@@ -16,6 +16,8 @@ object KeyboardGeometry {
         }
     }
     fun rowHeight(unit: Float, resources: Resources) = unit * if (landscape(resources)) 52.25f / 1.4f else 56f
+    internal fun dockedBottomReserve(unit: Float, resources: Resources) =
+        (if (landscape(resources)) 48f * resources.displayMetrics.density else 55f * unit).toInt()
     // In the 576 px portrait reference without a number row the three main rows have a 91–92 px pitch.
     fun typingRowHeight(row: Float, numberRow: Boolean, resources: Resources) =
         if (!numberRow && !landscape(resources) && resources.configuration.smallestScreenWidthDp < 600) row * (62.25f / 56f)

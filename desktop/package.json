@@ -15,13 +15,13 @@
     "check:format": "prettier --check src vite.config.ts tsconfig.json"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.11.1",
+    "@tauri-apps/api": "2.12.5",
     "qrcode": "1.5.4",
     "svelte": "5.57.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.0",
-    "@tauri-apps/cli": "2.11.4",
+    "@tauri-apps/cli": "2.12.6",
     "@types/node": "25.6.1",
     "prettier": "3.9.9",
     "prettier-plugin-svelte": "4.1.1",

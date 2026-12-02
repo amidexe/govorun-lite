@@ -26,6 +26,7 @@ import com.govorun.lite.shared.SharedDictationRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.govorun.keyboard.DictationInsertionKind
+import ru.govorun.keyboard.DictationTermResult
 import ru.govorun.keyboard.EmbeddedBird
 import ru.govorun.keyboard.EmbeddedKeyboardLayout
 import ru.govorun.keyboard.EmbeddedVoice
@@ -112,6 +113,9 @@ class EmbeddedKeyboardApp : LiteApp(), EmbeddedVoiceProvider, ru.govorun.keyboar
         return saved
     }
 
+
+    override fun addDictationTerm(term: String): DictationTermResult =
+        runCatching { KeyboardStyleCatalogProvider.addDictationTerm(this, term) }.getOrDefault(DictationTermResult.FAILED)
 
     override fun keyboardStatusTypeface(context: Context) = ResourcesCompat.getFont(context, com.product.ui.R.font.geist_variable)
 

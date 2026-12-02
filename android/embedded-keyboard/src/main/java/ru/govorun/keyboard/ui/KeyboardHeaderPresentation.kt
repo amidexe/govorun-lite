@@ -46,7 +46,7 @@ internal fun KeyboardHeader.layoutHeaderChildren(changed: Boolean, l: Int, t: In
             bird.view.top + bird.view.height / 2f)
         recordingBar.setLightBounds(0, rowHeight, 0f, extendHalo = true)
     }
-    place(candidateScroll, middle)
+    place(candidateStrip, middle)
     place(commandBar, middle)
     place(aliasSuggestion, middle)
     place(inlineAutofill, middle, if (compactMode) compactTop() / u else 0f)
@@ -86,8 +86,8 @@ private fun KeyboardHeader.layoutCompactControls(top: Int, row: Int, vertical: B
 internal fun KeyboardHeader.acceptsSwipeOrigin(x: Float, y: Float): Boolean =
     !compactMode && !active && !overInlineAutofill(x, y) && x >= 0 && x < width && y >= 0 && y < height &&
         !(x >= collapseButton.left && x < collapseButton.right && y >= collapseButton.top && y < collapseButton.bottom) &&
-        !((commandBar.visibility == VISIBLE || candidateScroll.visibility == VISIBLE) &&
-            x >= candidateScroll.left && x < candidateScroll.right) &&
+        !((commandBar.visibility == VISIBLE || candidateStrip.visibility == VISIBLE) &&
+            x >= candidateStrip.left && x < candidateStrip.right) &&
         !(aliasSuggestion.visibility == VISIBLE && x >= aliasSuggestion.left && x < aliasSuggestion.right) &&
         !(restoreButton.visibility == VISIBLE && x >= restoreButton.left && x < restoreButton.right) &&
         !(x >= microphone.left && x < microphone.right && y >= microphone.top && y < microphone.bottom)
@@ -95,7 +95,7 @@ internal fun KeyboardHeader.acceptsSwipeOrigin(x: Float, y: Float): Boolean =
 internal fun KeyboardHeader.overInlineAutofill(x: Float, y: Float) = inlineAutofill.visibility == VISIBLE &&
     x >= inlineAutofill.left && x < inlineAutofill.right && y >= inlineAutofill.top && y < inlineAutofill.bottom
 
-internal fun KeyboardHeader.renderPanel(p: Palette,words: List<String>,status: String,phase: VoicePhase,blocked: Boolean,recovery: Boolean,compact: Boolean,alternateSpelling: String?=null,recommendation: String?=null,swipeWhileFinishing: Boolean=false, gestureAlternatives: List<String> = emptyList()) {
+internal fun KeyboardHeader.renderPanel(p: Palette,words: List<String>,status: String,phase: VoicePhase,blocked: Boolean,recovery: Boolean,compact: Boolean,alternateSpelling: String?=null,recommendation: String?=null,swipeWhileFinishing: Boolean=false, gestureAlternatives: List<String> = emptyList(), dictionaryWord: String? = null, showAddWord: Boolean = false) {
     if (compactPanel.mode(compact)) { buttonStyle = null; requestLayout(); (parent as? View)?.requestApplyInsets() }
     val gradientEnd = keyboardTheme(context)?.gradientEnd(p.background)
     val prefs = Appearance.prefs(context)
@@ -139,7 +139,7 @@ internal fun KeyboardHeader.renderPanel(p: Palette,words: List<String>,status: S
         editorActionButton.contentDescription = action.label
     }
     KeyboardIcons.tintHeaderButton(restoreButton, if (compact || floating) compactInk else iconColor)
-    dictationButton.typeface = KeyboardTypography.typeface(context)
+    dictationButton.typeface = KeyboardTypography.interfaceTypeface(context)
     captionInk = if (compact || floating) dock.onAccent else if (canConfirm() || !active) p.text else p.muted
     if (buttonStyle != (p to compact)) {
         buttonStyle = p to compact
@@ -163,7 +163,7 @@ internal fun KeyboardHeader.renderPanel(p: Palette,words: List<String>,status: S
     recordingBar.render(phase)
     bird.view.alpha = if (blocked) 0.38f else 1f
     suggestions.render(words, alternateSpelling, gestureAlternatives, recommendation, recovery,
-        active || compact || editMode == KeyboardContextualEdit.SELECTED, p, u)
+        active || compact || editMode == KeyboardContextualEdit.SELECTED, p, u, dictionaryWord, showAddWord)
     updateVoiceControls()
     if (floating) {
         dictationButton.background = null

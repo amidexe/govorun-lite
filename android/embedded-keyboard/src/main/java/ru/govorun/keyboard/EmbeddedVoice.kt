@@ -33,10 +33,14 @@ interface EmbeddedVoiceProvider {
     val keyboardUsesOwnServer: Boolean get() = keyboardEditStyles().firstOrNull()?.selfHosted == true
     suspend fun keyboardToolbarSettings() = KeyboardToolbarSnapshot(keyboardEditStyles(), keyboardControlsOnLeft, keyboardUsesOwnServer)
     suspend fun setKeyboardControlsOnLeft(onLeft: Boolean): Boolean
+    /** Called off the IME thread with an explicitly selected term. */
+    fun addDictationTerm(term: String): DictationTermResult = DictationTermResult.FAILED
     fun keyboardStatusTypeface(context: Context): Typeface?
     @Composable
     fun KeyboardSettingsTheme(content: @Composable () -> Unit)
 }
+
+enum class DictationTermResult { ADDED, ALREADY_PRESENT, INVALID, FAILED }
 
 /** Callbacks into the current IME editor; the application never has to inspect keyboard views. */
 interface KeyboardVoiceEditor {

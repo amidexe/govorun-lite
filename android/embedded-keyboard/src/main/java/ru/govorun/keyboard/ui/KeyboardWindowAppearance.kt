@@ -112,7 +112,7 @@ internal fun applyKeyboardWindowLayout(root: View, surface: View?, header: View?
     val unit = KeyboardGeometry.unit(width, root.resources)
     val bottom = if (floating) maxOf(nav.bottom, cutout.bottom)
     else if (compact) compactDockBottom(root, insets)
-    else maxOf(nav.bottom, ((if (landscape) 48f * density else 55f * unit)).toInt())
+    else maxOf(nav.bottom, KeyboardGeometry.dockedBottomReserve(unit, root.resources))
     val top = if (floating) maxOf(insets.getInsets(WindowInsets.Type.statusBars()).top, cutout.top)
     else if (capsule) (24 * density).toInt() else keyboardHaloReserve(root.resources, compact)
     root.setPadding(left, top, right, bottom)
@@ -156,6 +156,8 @@ internal fun keyboardWindowInsets(root: View, out: InputMethodService.Insets, co
 /** The opaque input view supplies the navigation background on edge-to-edge Android. */
 @Suppress("DEPRECATION")
 internal fun configureKeyboardWindow(window: Window, background: Int, floating: Boolean = false) {
+    val samsungNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+        Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     if (initializedKeyboardWindows.put(window, Unit) == null) {
         window.setBackgroundDrawableResource(android.R.color.transparent)
         if (Build.VERSION.SDK_INT >= 30) {
@@ -164,12 +166,18 @@ internal fun configureKeyboardWindow(window: Window, background: Int, floating: 
             attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             window.attributes = attrs
         }
+        if (samsungNavigation) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+        }
     }
     val height = if (floating) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
     if (window.attributes.height != height) window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height)
     val bottom = keyboardTheme(window.context)?.gradientEnd(background) ?: background
-    if (Build.VERSION.SDK_INT < 35) window.navigationBarColor = if (floating) Color.TRANSPARENT else bottom
     window.isNavigationBarContrastEnforced = false
+    // On One UI, the default bar can be opaque even when the IME has already drawn behind it.
+    if (samsungNavigation) window.navigationBarColor = Color.TRANSPARENT
+    else if (Build.VERSION.SDK_INT < 35) window.navigationBarColor = if (floating) Color.TRANSPARENT else bottom
     window.insetsController?.setSystemBarsAppearance(
         if (Color.luminance(bottom) > 0.5f) APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
         APPEARANCE_LIGHT_NAVIGATION_BARS,

@@ -5,6 +5,8 @@ import ru.govorun.keyboard.SymbolVariants
 
 /** Alternatives on the primary Russian and English layouts, in visual row order. */
 internal object KeyboardLetterAlternates {
+    private const val RUSSIAN_DIGIT_KEYS = "йцукенгшщз"
+    private const val ENGLISH_DIGIT_KEYS = "qwertyuiop"
     private val punctuation = SymbolVariants(
         listOf(listOf("&", "%", "+", "\"", "-", ":", "'", "@"), listOf(";", "/", "(", ")", "#", "!", ",", "?")), ","
     )
@@ -13,7 +15,7 @@ internal object KeyboardLetterAlternates {
         SymbolVariants(rows.map { it.split(' ') }, default)
 
     private val russian = mapOf(
-        "у" to menu("3", "3 у́"), "е" to menu("5", "е́ 5 ё"),
+        "у" to menu("3", "3 у́"), "е" to menu("5", "е́ 5 ё"), "х" to menu("[", "[ ]"),
         "ф" to menu("@", "@"), "ы" to menu("#", "# ы́"), "в" to menu("₽", "₽ $"),
         "а" to menu("%", "% а́"), "п" to menu("&", "&"), "р" to menu("-", "- ₽"),
         "о" to menu("+", "+ о́"), "л" to menu("(", "("), "д" to menu(")", ")"),
@@ -41,11 +43,11 @@ internal object KeyboardLetterAlternates {
 
     private fun layout(isRussian: Boolean, digits: Boolean): Map<String, SymbolVariants> = buildMap {
         putAll(if (isRussian) russian else english)
-        val top = if (isRussian) "йцукенгшщз" else "qwertyuiop"
-        top.forEach { letter ->
+        val top = if (isRussian) RUSSIAN_DIGIT_KEYS else ENGLISH_DIGIT_KEYS
+        top.forEachIndexed { index, letter ->
             val key = letter.toString()
             if (digits) {
-                val digit = requireNotNull(KeyboardDigitHints.digit(key, isRussian))
+                val digit = "1234567890"[index].toString()
                 putIfAbsent(key, menu(digit, digit))
             } else {
                 remove(key)
@@ -54,12 +56,21 @@ internal object KeyboardLetterAlternates {
         }
     }
 
-    private val layouts = listOf(false, true).flatMap { ru ->
-        listOf(false, true).map { digits -> (ru to digits) to layout(ru, digits) }
-    }.toMap()
+    private val russianLayouts = layout(true, true) to layout(true, false)
+    private val englishLayouts = layout(false, true) to layout(false, false)
 
-    fun find(key: String, russian: Boolean, digits: Boolean): SymbolVariants? = when {
-        key == "." -> punctuation
-        else -> layouts.getValue(russian to digits)[key]
+    fun find(key: String, russian: Boolean, digits: Boolean): SymbolVariants? {
+        if (key == ".") return punctuation
+        val layouts = if (russian) russianLayouts else englishLayouts
+        return (if (digits) layouts.first else layouts.second)[key]
+    }
+
+    fun hint(key: String, russian: Boolean, digits: Boolean, showDigits: Boolean, showSymbols: Boolean): String? {
+        val letter = key.singleOrNull()?.takeIf(Char::isLetter) ?: return null
+        val digitKeys = if (russian) RUSSIAN_DIGIT_KEYS else ENGLISH_DIGIT_KEYS
+        if (letter in digitKeys) return find(key, russian, digits)?.default?.takeIf { showDigits && digits }
+        // Х keeps its brackets in the hold menu without printing a corner label.
+        if (!showSymbols || russian && letter == 'х') return null
+        return find(key, russian, digits)?.default
     }
 }

@@ -16,9 +16,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.BookOpenText
@@ -38,8 +41,10 @@ import com.product.ui.SettingsDestination
 import com.product.ui.SettingsDestinationList
 import com.product.ui.SettingsLinkRow
 import com.product.ui.SettingsSection
+import com.product.ui.SettingsSliderRow
 import com.product.ui.SettingsSwitchRow
 import com.product.ui.productSettingsPadding
+import kotlin.math.roundToInt
 import ru.govorun.keyboard.suggestions.KEY_AUTO_CORRECT
 import ru.govorun.keyboard.ui.*
 
@@ -60,12 +65,12 @@ class SetupActivity : ComponentActivity() {
         val vibration: Boolean, val dictationVibration: Boolean, val vibrationBlock: KeyboardVibrationBlock?,
         val learning: Boolean, val wordSwipe: Boolean, val trail: TrailStyle,
         val height: Int, val font: Int, val weight: Int, val cursor: Boolean, val gestureDelete: Boolean, val autoCaps: Boolean,
-        val doubleSpacePeriod: Boolean, val longPressDigits: Boolean, val digitHints: Boolean, val sound: Boolean,
+        val doubleSpacePeriod: Boolean, val longPressDigits: Boolean, val digitHints: Boolean, val symbolHints: Boolean, val sound: Boolean,
         val suggestions: Boolean, val typedSuggestions: Boolean, val autoCorrect: Boolean,
         val profanity: Boolean, val haze: RecordingHaze,
         val panelGestures: Boolean, val floatingLandscape: Boolean, val emojiKey: Boolean, val inlineAutofill: Boolean,
         val hardwareKeyboardMode: HardwareKeyboardMode, val compactInLandscape: Boolean, val deleteAcceleration: Boolean,
-        val clipboardHistory: Boolean, val autoCollapseFloating: Boolean, val symbolHoldMs: Int)
+        val clipboardHistory: Boolean, val autoCollapseFloating: Boolean, val symbolHoldMs: Int, val systemUserDictionary: Boolean)
 
     private lateinit var options: MutableState<Options>
     private val provider get() = applicationContext as EmbeddedVoiceProvider
@@ -119,11 +124,11 @@ class SetupActivity : ComponentActivity() {
         prefs.getBoolean("learn_words", true),
         prefs.getBoolean(KeyboardPreferences.WORD_SWIPE, true),
         TrailStyle.from(prefs.getString(TrailStyle.PREF, null)),
-        prefs.getInt(KeyboardPreferences.HEIGHT, 100), prefs.getInt(KeyboardPreferences.FONT, 0),
+        KeyboardPreferences.height(prefs), prefs.getInt(KeyboardPreferences.FONT, 0),
         KeyboardTypography.weight(this),
         prefs.spaceCursorEnabled(), prefs.getBoolean(KeyboardPreferences.GESTURE_DELETE, true),
         prefs.getBoolean(KeyboardPreferences.CAPITALS, true), KeyboardPreferences.doubleSpacePeriod(prefs),
-        prefs.getBoolean(KeyboardPreferences.LONG_PRESS_DIGITS, true), KeyboardDigitHints.enabled(prefs),
+        prefs.getBoolean(KeyboardPreferences.LONG_PRESS_DIGITS, true), KeyboardPreferences.digitHints(prefs), KeyboardPreferences.symbolHints(prefs),
         prefs.getBoolean(KeyboardPreferences.SOUND, false),
         prefs.getBoolean(KeyboardPreferences.SUGGESTIONS, true), prefs.getBoolean(KeyboardPreferences.TYPED_SUGGESTIONS, true),
         prefs.getBoolean(KEY_AUTO_CORRECT, true),
@@ -134,7 +139,8 @@ class SetupActivity : ComponentActivity() {
         prefs.getBoolean(EMOJI_KEY_IN_LETTERS, false), prefs.getBoolean(INLINE_AUTOFILL, false),
         HardwareKeyboardMode.read(prefs), prefs.getBoolean(COMPACT_IN_LANDSCAPE, true),
         prefs.backspaceAccelerationEnabled(), prefs.getBoolean(CLIPBOARD_HISTORY, false),
-        prefs.getBoolean(FLOATING_AUTO_COLLAPSE, true), KeyboardPreferences.symbolHoldMs(prefs))
+        prefs.getBoolean(FLOATING_AUTO_COLLAPSE, true), KeyboardPreferences.symbolHoldMs(prefs),
+        KeyboardPreferences.systemUserDictionaryEnabled(prefs))
     private fun save(change: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(change).apply()
         options.value = readOptions()
@@ -178,20 +184,32 @@ class SetupActivity : ComponentActivity() {
                 if (section == Section.BLOCKED_WORDS) {
                     KeyboardBlockedWordsSettings(Modifier.fillMaxSize().padding(insets))
                 } else key(section) {
-                    Column(
-                        Modifier.fillMaxSize().padding(insets).imePadding()
-                            .verticalScroll(rememberScrollState()).padding(productSettingsPadding()),
-                        verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap),
-                    ) {
-                        when (section) {
-                            null -> settingsHome { route = it.name }
-                            Section.SOUND -> KeyboardSoundSettings(
-                                values.sound, values.vibration, values.dictationVibration, values.vibrationBlock, ::save,
-                            )
-                            Section.TOOLBAR -> toolbar(values) { editedShortcut = it }
-                            Section.THEME -> KeyboardThemePicker(values.mode, values.color, values.borders,
-                                values.haze, provider.keyboardControlsOnLeft, ::save)
-                            else -> input(values, section, { showingGestures = true }) { route = it.name }
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(insets).imePadding()) {
+                        val showPreview = section == Section.APPEARANCE
+                        val pinPreview = showPreview && maxHeight >= 500.dp
+                        val preview: @Composable () -> Unit = {
+                            KeyboardAppearancePreview(values.mode, values.color, values.borders,
+                                values.height, values.font, values.weight)
+                        }
+                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                                    .padding(productSettingsPadding()),
+                                verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap),
+                            ) {
+                                when (section) {
+                                    null -> settingsHome { route = it.name }
+                                    Section.SOUND -> KeyboardSoundSettings(
+                                        values.sound, values.vibration, values.dictationVibration, values.vibrationBlock, ::save,
+                                    )
+                                    Section.TOOLBAR -> toolbar(values) { editedShortcut = it }
+                                    Section.THEME -> KeyboardThemePicker(values.mode, values.color, values.borders,
+                                        values.haze, provider.keyboardControlsOnLeft, ::save)
+                                    else -> input(values, section, { showingGestures = true }) { route = it.name }
+                                }
+                                if (showPreview && !pinPreview) preview()
+                            }
+                            if (pinPreview) preview()
                         }
                     }
                 }
@@ -259,21 +277,51 @@ class SetupActivity : ComponentActivity() {
     @Composable
     private fun input(values: Options, section: Section, openGestures: () -> Unit, open: (Section) -> Unit) {
         var choosingTrail by remember { mutableStateOf(false) }
-        var choosingHeight by remember { mutableStateOf(false) }
-        var choosingFont by remember { mutableStateOf(false) }
         var choosingWeight by remember { mutableStateOf(false) }
         var choosingUtilityKey by remember { mutableStateOf(false) }
         var choosingHardwareKeyboard by remember { mutableStateOf(false) }
         var clearing by remember { mutableStateOf(false) }
-        val fontLabel = { size: Int -> if (size == 0) "Как в системе" else "$size%" }
         if (section == Section.APPEARANCE) {
             group("Оформление") {
                 row("Тема", keyboardThemeName(values.color)) { open(Section.THEME) }
             }
             group("Размеры и шрифт") {
-                row("Высота клавиатуры", "${values.height}%") { choosingHeight = true }
+                val heights = KeyboardHeight.percentages
+                SettingsSliderRow(
+                    title = "Высота клавиатуры",
+                    valueText = "${values.height}%",
+                    value = values.height.toFloat(),
+                    range = heights.first.toFloat()..heights.last.toFloat(),
+                    steps = (heights.last - heights.first) / KeyboardHeight.STEP - 1,
+                ) { height -> save { putInt(KeyboardPreferences.HEIGHT, height.roundToInt()) } }
                 divider()
-                row("Размер шрифта", fontLabel(values.font)) { choosingFont = true }
+                val fonts = KeyboardPreferences.fontChoices
+                val manualFont = values.font.takeIf { it != 0 }?.coerceIn(KeyboardPreferences.fontPercentages)
+                val shownPercent = manualFont ?: (LocalConfiguration.current.fontScale * 100f).roundToInt()
+                val fontPosition = fonts.indices.minBy { kotlin.math.abs(fonts[it] - shownPercent) }
+                SettingsSliderRow(
+                    title = "Размер шрифта клавиш",
+                    valueText = manualFont?.let { "$it%" } ?: "Как на устройстве",
+                    value = fontPosition.toFloat(),
+                    range = 0f..fonts.lastIndex.toFloat(),
+                    steps = fonts.size - 2,
+                    onValueChangeFinished = {
+                        if (prefs.getInt(KeyboardPreferences.FONT, 0) == 0) {
+                            save { putInt(KeyboardPreferences.FONT, fonts[fontPosition]) }
+                        }
+                    },
+                ) { position -> save { putInt(KeyboardPreferences.FONT, fonts[position.roundToInt()]) } }
+                OutlinedButton(
+                    onClick = { save { remove(KeyboardPreferences.FONT) } },
+                    enabled = manualFont != null,
+                    modifier = Modifier.fillMaxWidth().padding(
+                        start = ProductTokens.Settings.RowInset,
+                        end = ProductTokens.Settings.RowInset,
+                        bottom = ProductTokens.Spacing.Md,
+                    ),
+                ) {
+                    Text("Размер текста с устройства")
+                }
                 divider()
                 row("Толщина шрифта", KeyboardTypography.weightLabel(values.weight)) { choosingWeight = true }
             }
@@ -291,8 +339,13 @@ class SetupActivity : ComponentActivity() {
                 SettingsSwitchRow(title = "Цифры на буквенных клавишах",
                     summary = if (values.longPressDigits) "Показывать цифры в углу букв верхнего ряда"
                         else "Включите «Цифры долгим нажатием»",
-                    checked = values.digitHints, enabled = values.longPressDigits,
-                    onCheckedChange = { save { putBoolean(KeyboardDigitHints.PREF, it) } })
+                    checked = values.digitHints && values.longPressDigits, enabled = values.longPressDigits,
+                    onCheckedChange = { save { putBoolean(KeyboardPreferences.DIGIT_HINTS, it) } })
+                divider()
+                toggle("Подписи дополнительных символов", values.symbolHints,
+                    summary = "Показывать знаки и дополнительные буквы в углу клавиш") {
+                    save { putBoolean(KeyboardPreferences.SYMBOL_HINTS, it) }
+                }
                 divider()
                 emojiSettings()
             }
@@ -354,6 +407,20 @@ class SetupActivity : ComponentActivity() {
             group("Дополнительно") { sectionRow(Section.PERSONAL, open) }
         }
         if (section == Section.PERSONAL) {
+            group("Личный словарь Android") {
+                toggle("Использовать в клавиатуре", values.systemUserDictionary,
+                    summary = "Слова и сокращения из системного словаря в подсказках клавиатуры") {
+                    save { putBoolean(KeyboardPreferences.SYSTEM_USER_DICTIONARY, it) }
+                }
+                divider()
+                row("Открыть личный словарь Android") {
+                    try {
+                        startActivity(Intent(android.provider.Settings.ACTION_USER_DICTIONARY_SETTINGS))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(this, "Личный словарь недоступен на этом устройстве", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             group("Личные подсказки клавиатуры") {
                 toggle("Фильтр нецензурных слов", values.profanity) { save { putBoolean(KeyboardPreferences.PROFANITY, it) } }
                 divider()
@@ -384,14 +451,6 @@ class SetupActivity : ComponentActivity() {
             values.hardwareKeyboardMode.ordinal,
             onDismiss = { choosingHardwareKeyboard = false },
         ) { save { putString(HardwareKeyboardMode.PREF, HardwareKeyboardMode.entries[it].name) } }
-        if (choosingHeight) choices("Высота клавиатуры", KeyboardPreferences.heights.map { "$it%" },
-            KeyboardPreferences.heights.indexOf(values.height), onDismiss = { choosingHeight = false }) {
-            save { putInt(KeyboardPreferences.HEIGHT, KeyboardPreferences.heights[it]) }
-        }
-        if (choosingFont) choices("Размер шрифта", KeyboardPreferences.fonts.map(fontLabel),
-            KeyboardPreferences.fonts.indexOf(values.font), onDismiss = { choosingFont = false }) {
-            save { putInt(KeyboardPreferences.FONT, KeyboardPreferences.fonts[it]) }
-        }
         if (choosingWeight) choices("Толщина шрифта", KeyboardTypography.weights.map(KeyboardTypography::weightLabel),
             KeyboardTypography.weights.indexOf(values.weight), onDismiss = { choosingWeight = false }) {
             save { putInt(KeyboardTypography.WEIGHT, KeyboardTypography.weights[it]) }

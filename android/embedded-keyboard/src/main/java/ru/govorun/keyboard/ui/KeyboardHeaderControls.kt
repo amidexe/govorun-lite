@@ -43,7 +43,7 @@ internal fun KeyboardHeader.updateVoiceControls() {
     val showCommands = full && commandBar.open && hasCommands
     noticeWindow.update(noticeMessage) {
         val colors = buttonStyle?.first ?: Appearance.palette(context)
-        ProductNotice.Style(colors.special, colors.text, KeyboardTypography.typeface(context))
+        ProductNotice.Style(colors.special, colors.text, KeyboardTypography.interfaceTypeface(context))
     }
     val showAutofill = !floating && !rail && !recovering && !showCommands && inlineAutofill.populated
     inlineAutofill.visibility = if (showAutofill) VISIBLE else GONE
@@ -60,12 +60,13 @@ internal fun KeyboardHeader.updateVoiceControls() {
     compactEditButton.visibility = if (showEdit) VISIBLE else GONE
     commandBar.visibility = if (showCommands) VISIBLE else GONE
     buttonStyle?.first?.let { commandBar.update(full && !rail, it) }
-    candidateScroll.visibility = when {
+    candidateStrip.visibility = when {
         !full || rail || showAutofill || showCommands || showAlias || showRestore || showSelectedEdit -> GONE
         suggestions.populated -> VISIBLE
         else -> INVISIBLE
     }
-    candidatesContainer.visibility = candidateScroll.visibility
+    candidateScroll.visibility = candidateStrip.visibility
+    candidatesContainer.visibility = candidateStrip.visibility
     val panelAction = context.getString(when {
         compactMode -> R.string.keyboard_expand_action
         showCommands -> R.string.keyboard_close_commands

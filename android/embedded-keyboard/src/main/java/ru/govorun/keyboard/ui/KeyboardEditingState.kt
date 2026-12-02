@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard.ui
 
+import ru.govorun.keyboard.suggestions.canUseSystemDictionary
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.SurroundingText
@@ -100,8 +101,20 @@ internal fun KeyboardService.refreshBar() {
     header.setLocalAction(editorAction)
     header.editMode = contextualEdit()
     header.inlineAutofill.show(inlineAutofillSuggestions)
-    header.render(p,if (show) suggestions.offer.words else emptyList(),if(privateMode && status=="Готово") "Приватное поле" else status,
-        voice.phase,password || surface.numeric,(RecoveryText.text.isNotEmpty() || canRestoreDictation()) && !password,surface.compact,suggestions.offer.alternateSpelling,suggestions.offer.recommendation,canSwipeWhileFinishing(),suggestions.offer.swipeAlternatives)
+    val recovery = (RecoveryText.text.isNotEmpty() || canRestoreDictation()) && !password
+    val canShowDictionaryAction = show && visible && !surface.compact && !surface.numeric && !surface.emoji &&
+        canUseSystemDictionary() && !voice.active && !recovery && header.editMode != KeyboardContextualEdit.SELECTED
+    val dictionaryWord = suggestions.offer.dictionaryWord?.takeIf { canShowDictionaryAction && it.revision == revision }
+    if (canShowDictionaryAction &&
+        Appearance.prefs(this).getBoolean(KeyboardPreferences.TYPED_SUGGESTIONS, true) &&
+        backspace.supportsWords(currentInputEditorInfo, password)) {
+        inlineSpellingLanguage = if (surface.russian) "ru" else "en"
+    } else inlineSpellingLanguage = null
+    header.render(p, if (show) suggestions.offer.words else emptyList(),
+        if (privateMode && status == "Готово") "Приватное поле" else status, voice.phase, password || surface.numeric,
+        recovery, surface.compact, suggestions.offer.alternateSpelling, suggestions.offer.recommendation,
+        canSwipeWhileFinishing(), suggestions.offer.swipeAlternatives,
+        dictionaryWord = dictionaryWord?.text, showAddWord = dictionaryWord?.showDirectly == true)
     voice.updateVolumeAvailability(header.canStartVolumeHold())
     window.window?.let { w ->
         configureKeyboardWindow(w, p.background, header.floating)

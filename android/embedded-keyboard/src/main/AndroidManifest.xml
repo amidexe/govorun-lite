@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.VIBRATE" />
+    <queries><provider android:authorities="user_dictionary" /></queries>
     <application>
         <activity android:name="ru.govorun.keyboard.KeyboardTemplateActivity"
             android:process=":ime" android:exported="false" android:excludeFromRecents="true"
@@ -14,6 +15,12 @@
             android:exported="true">
             <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/input_method" />
+        </service>
+        <service android:name="ru.govorun.keyboard.suggestions.KeyboardSpellChecker"
+            android:process=":ime" android:label="@string/keyboard_spell_checker_name"
+            android:permission="android.permission.BIND_TEXT_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.service.textservice.SpellCheckerService" /></intent-filter>
+            <meta-data android:name="android.view.textservice.scs" android:resource="@xml/keyboard_spell_checker" />
         </service>
     </application>
 </manifest>

@@ -162,8 +162,8 @@ internal class TypedSuggestionWorker(
 
     fun request(language: String, prefix: String, textContext: KeyboardTextContext.Context, type: Int, personalize: Boolean,
         profanity: Boolean, capitals: Boolean, taps: List<List<TypedLexicon.TapOption>>,
-        correctionInput: BackspaceEditing.TypedEvidence?,
-        deliver: (List<String>, List<String>, String?, Boolean) -> Unit) {
+        correctionInput: BackspaceEditing.TypedEvidence?, checkDictionaryWord: Boolean,
+        deliver: (List<String>, List<String>, String?, Boolean, Boolean) -> Unit) {
         cancel()
         val request = generation.get()
         val personal = if (personalize && textContext.allowsPersonalContinuations)
@@ -262,10 +262,11 @@ internal class TypedSuggestionWorker(
             else emptyList()
             val combined = if (exact.isEmpty()) null else (exact + formatted).zip(exact + words)
                 .distinctBy { it.first }.take(MAX_KEYBOARD_SUGGESTIONS)
+            val unknownWord = checkDictionaryWord && isUnlistedWord(context.assets, language, prefix)
             main.post {
                 if (generation.get() == request && personal?.generation() == personalGeneration)
                     deliver(combined?.map { it.first } ?: formatted, combined?.map { it.second } ?: words,
-                        planned?.let { formatted.getOrNull(words.indexOf(it)) }, first != null)
+                        planned?.let { formatted.getOrNull(words.indexOf(it)) }, first != null, unknownWord)
             }
         }
         main.postDelayed(submit, 25)

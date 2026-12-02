@@ -44,7 +44,9 @@ class EnglishSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
     fun decode(x: DoubleArray, y: DoubleArray, time: DoubleArray, bounds: DoubleArray): List<String> =
         decodeResult(x, y, time, bounds, true).words
 
-    fun decodeResult(x: DoubleArray, y: DoubleArray, time: DoubleArray, bounds: DoubleArray, personalize: Boolean): Result {
+    @JvmOverloads
+    fun decodeResult(x: DoubleArray, y: DoubleArray, time: DoubleArray, bounds: DoubleArray, personalize: Boolean,
+        explicitWords: List<String> = emptyList()): Result {
         check(!closed) { "Swipe engine closed" }
         val gesture = GestureInput.prepareEnglish(x, y, time, bounds)
         val emissions = encoder.emissions(gesture, GestureInput.ENGLISH_ALPHABET.length)
@@ -56,7 +58,8 @@ class EnglishSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
             val id = ranked[i].toInt()
             base.add(SwipeCandidate(id, words.word(id), ranked[i + 1]))
         }
-        val candidates = if (useMemory) personalRanker.rank(emissions, base, true) else base
+        val candidates = if (useMemory || explicitWords.isNotEmpty())
+            personalRanker.rank(emissions, base, personalize, explicitWords = explicitWords) else base
         return Result(List(minOf(3, candidates.size)) { candidates[it].word }, base.firstOrNull()?.word)
     }
 

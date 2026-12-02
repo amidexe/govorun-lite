@@ -21,6 +21,8 @@ class KeyboardToolActions internal constructor(
     internal val editState: () -> KeyboardEditState = { KeyboardEditState.UNAVAILABLE },
     internal val clipboardAvailable: () -> Boolean = { false },
     internal val clipboard: () -> Unit = {},
+    internal val canAddDictationTerm: () -> Boolean = { false },
+    internal val addDictationTerm: () -> Unit = {},
     internal val defaultEditAvailable: () -> Boolean = { false },
     internal val selfHostedEdits: () -> Boolean = { false },
     internal val shortcuts: () -> List<KeyboardStyleShortcut> = { emptyList() },
@@ -41,7 +43,8 @@ internal enum class KeyboardCommand(val label: Int, val icon: Int) {
     IMPROVE(R.string.keyboard_improve, com.product.ui.R.drawable.ic_keyboard_text_official),
     CLIPBOARD(R.string.keyboard_clipboard, R.drawable.ic_keyboard_clipboard),
     COMPACT(R.string.keyboard_compact_panel, R.drawable.ic_keyboard),
-    SETTINGS(R.string.keyboard_command_settings, R.drawable.ic_keyboard_settings);
+    SETTINGS(R.string.keyboard_command_settings, R.drawable.ic_keyboard_settings),
+    DICTATION_DICTIONARY(R.string.keyboard_add_dictation_term, com.product.ui.R.drawable.ic_dict_tile);
 
     companion object {
         const val ORDER = "keyboard_command_order"
@@ -97,7 +100,7 @@ internal data class KeyboardCommandLayout(
         private fun scoped(key: String, selfHosted: Boolean) = if (selfHosted) key + OWN_SUFFIX else key
         fun isPreference(key: String?) = key in keys || key?.removeSuffix(OWN_SUFFIX) in keys
         fun defaults() = KeyboardCommandLayout(KeyboardCommand.entries.map(KeyboardCommand::name),
-            emptySet(), KeyboardCommandPosition.CENTER)
+            setOf(KeyboardCommand.DICTATION_DICTIONARY.name), KeyboardCommandPosition.CENTER)
 
         // The previous version saved both layouts together. Snapshot that layout
         // before either panel can be edited, keeping the original Govorun keys.
@@ -139,9 +142,12 @@ internal data class KeyboardCommandLayout(
         }
 
         private fun readHidden(prefs: SharedPreferences, selfHosted: Boolean, savedOrder: String?): Set<String> {
-            val hidden = prefs.getStringSet(scoped(HIDDEN, selfHosted), null).orEmpty()
+            val savedKeys = savedOrder?.split(',').orEmpty()
+            val command = KeyboardCommand.DICTATION_DICTIONARY.name
+            val storedHidden = prefs.getStringSet(scoped(HIDDEN, selfHosted), null).orEmpty()
+            val hidden = if (command in savedKeys) storedHidden else storedHidden + command
             // When the two old buttons were configured separately, preserve either visible action.
-            return if ("EDIT" !in hidden && "EDIT" in savedOrder?.split(',').orEmpty()) {
+            return if ("EDIT" !in hidden && "EDIT" in savedKeys) {
                 hidden - KeyboardCommand.IMPROVE.name
             } else hidden - "EDIT"
         }
@@ -180,11 +186,14 @@ internal class KeyboardCommandBar(
     }
     private val settingsButton = KeyboardIcons.headerButton(context, KeyboardCommand.SETTINGS.icon,
         context.getString(R.string.keyboard_command_settings), settings)
+    private val dictionaryButton = KeyboardIcons.headerButton(context, KeyboardCommand.DICTATION_DICTIONARY.icon,
+        context.getString(R.string.keyboard_add_dictation_term), actions.addDictationTerm).apply { tooltipText = contentDescription }
     private val buttons = mapOf(
         KeyboardCommand.IMPROVE to improveButton,
         KeyboardCommand.CLIPBOARD to clipboardButton,
         KeyboardCommand.COMPACT to collapseButton,
         KeyboardCommand.SETTINGS to settingsButton,
+        KeyboardCommand.DICTATION_DICTIONARY to dictionaryButton,
     )
     private var commandLayout: KeyboardCommandLayout? = null
     private val prefs = Appearance.prefs(context)
@@ -241,6 +250,9 @@ internal class KeyboardCommandBar(
         refreshOrder(retint)
         clipboardButton.isEnabled = clipboardAllowed
         clipboardButton.alpha = if (clipboardAllowed) 1f else .38f
+        val dictionaryAllowed = actions.canAddDictationTerm()
+        dictionaryButton.isEnabled = dictionaryAllowed
+        dictionaryButton.alpha = if (dictionaryAllowed) 1f else .38f
         val state = if (available) actions.editState() else KeyboardEditState.UNAVAILABLE
         val busy = state == KeyboardEditState.WORKING
         if (!busy) runningItem = null

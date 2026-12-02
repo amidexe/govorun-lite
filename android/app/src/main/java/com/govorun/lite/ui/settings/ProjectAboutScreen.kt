@@ -98,8 +98,7 @@ internal fun ProjectAboutScreen(
                 SettingsInfoRow(
                     PhosphorIcons.Regular.Code,
                     "Открытые проекты",
-                    "GigaAM, Silero VAD и sherpa-onnx" +
-                        ", а также AOSP LatinIME и FUTO Swipe.",
+                    "GigaAM v4, Silero VAD и sherpa-onnx, а также AOSP LatinIME и FUTO Swipe.",
                 )
                 ProductDivider()
                 SettingsInfoRow(

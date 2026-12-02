@@ -7,8 +7,10 @@ import java.io.IOException
 import java.io.InputStream
 
 /** The correction ranker and its optional feature tables all bind to the same typed vocabulary. */
+@JvmOverloads
 internal fun loadRussianCorrectionModel(dictionary: TypedLexicon, context: RussianWordContext,
-    conversation: RussianWordContext?, open: (String) -> InputStream): RussianCorrectionRanker {
+    conversation: RussianWordContext?, literalForms: RussianLiteralForms? = null,
+    open: (String) -> InputStream): RussianCorrectionRanker {
     fun <T> optional(name: String, load: (InputStream) -> T?): T? = try { open(name).use(load) }
         catch (_: IOException) { null }
         catch (_: IllegalArgumentException) { null }
@@ -21,7 +23,7 @@ internal fun loadRussianCorrectionModel(dictionary: TypedLexicon, context: Russi
         optional("short-context-fallback.bin") { ShortContextFallback.load(it, dictionary) },
         optional("contextual-repeat.bin") { ContextualRepeatCorrection.load(it, dictionary) },
         optional("literal-preservation.bin") { LiteralPreservation.load(it, dictionary) },
-        optional("literal-forms.bin") { RussianLiteralForms(it.readBytes(), dictionary) },
+        literalForms ?: optional("literal-forms.bin") { RussianLiteralForms(it.readBytes(), dictionary) },
         optional("place-spellings.tsv", RussianPlaceSpellings::load))
 }
 

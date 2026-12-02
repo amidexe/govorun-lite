@@ -108,4 +108,13 @@
     <string name="keyboard_style_offline">Offline mode is on</string>
     <string name="keyboard_style_check_settings">Check text improvement in Govorun settings</string>
     <string name="keyboard_style_unavailable_here">Text improvement is unavailable here</string>
+    <string name="keyboard_spell_checker_name">Govorun spell checker</string>
+    <string name="keyboard_add_dictation_term">Add term</string>
+    <string name="keyboard_dictation_term_added">Added to the dictation dictionary</string>
+    <string name="keyboard_dictation_term_exists">Already in the dictation dictionary</string>
+    <string name="keyboard_dictation_term_invalid">Select one term without rule syntax. Check the dictionary if the term already has a replacement.</string>
+    <string name="keyboard_dictation_term_failed">Could not add the term. Check the dictation dictionary.</string>
+    <string name="keyboard_dictionary_add_word">Add “%1$s” to the personal dictionary</string>
+    <string name="keyboard_dictionary_added">Word added to the personal dictionary</string>
+    <string name="keyboard_dictionary_add_failed">Could not save word to the Android dictionary</string>
 </resources>

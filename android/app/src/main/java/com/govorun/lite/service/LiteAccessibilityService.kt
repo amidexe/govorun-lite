@@ -31,6 +31,7 @@ import com.govorun.lite.util.AccessibilityFrameworkCrashGuard
 import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.AppLog
 import com.govorun.lite.util.Haptics
+import com.govorun.lite.settings.BirdClipboardPreferences
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.util.RecordingModePrefs
 import kotlinx.coroutines.CoroutineScope
@@ -168,6 +169,8 @@ class LiteAccessibilityService : AccessibilityService() {
             paste = { value, target -> attemptTextInsertion(insert = { textInserter.insert(value, target) },
                 reportFailure = { Log.w(TAG, "Paste: editor operation failed (${it.javaClass.simpleName})") }) },
             fallback = { bubbleOverlay?.showStylizationFallback() },
+            clipboard = if (BirdClipboardPreferences.isEnabled(this))
+                BirdClipboardDelivery(this, inputMethodBridge::activeStatisticsEditor) else null,
         ).also { birdSession = it }
     }
     private fun currentEditorInfo() = resolveCurrentEditorInfo(this, inputMethodBridge)

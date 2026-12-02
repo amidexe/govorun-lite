@@ -79,21 +79,25 @@ object EditorOps {
         }
         return if (start == 0 && before.length == WORD_LOOKBACK) before.length else start
     }
-    data class CursorMove(val from: Pair<Int, Int>, val to: Pair<Int, Int>)
+    data class CursorMove(val anchor: Pair<Int, Int>, val to: Pair<Int, Int>)
     fun move(ic: InputConnection, steps: Int, expected: Pair<Int, Int>?): CursorMove? {
         val e = ru.govorun.input.EditorCommands.surrounding(ic, 4096, 4096) ?: return null
         val text = e.text.toString()
         val from = (e.selectionStart + e.offset) to (e.selectionEnd + e.offset)
         if (expected != null && expected != from) return null
-        var pos = if (steps < 0) minOf(e.selectionStart, e.selectionEnd) else maxOf(e.selectionStart, e.selectionEnd)
-        if (pos !in 0..text.length) return null
+        val start = minOf(e.selectionStart, e.selectionEnd)
+        val end = maxOf(e.selectionStart, e.selectionEnd)
+        if (start < 0 || end > text.length) return null
         val iterator = BreakIterator.getCharacterInstance(Locale.ROOT); iterator.setText(text)
+        val middle = start + (end - start) / 2
+        var pos = if (iterator.isBoundary(middle)) middle else iterator.preceding(middle)
+        val anchor = pos + e.offset
         repeat(kotlin.math.abs(steps).coerceAtMost(64)) {
             val next = if (steps < 0) iterator.preceding(pos) else iterator.following(pos)
             if (next != BreakIterator.DONE) pos = next
         }
         val absolute = pos + e.offset
         val to = absolute to absolute
-        return if (to == from || ic.setSelection(absolute, absolute)) CursorMove(from, to) else null
+        return if (to == from || ic.setSelection(absolute, absolute)) CursorMove(anchor to anchor, to) else null
     }
 }

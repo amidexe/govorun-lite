@@ -30,7 +30,7 @@ internal class EditorGestures {
         val active = cursor
         if (active != null && (active.connection !== ic || active.editor != epoch)) return false
         val move = EditorOps.move(ic, steps, active?.selected) ?: return false
-        if (active == null) cursor = CursorDrag(epoch, ic, move.from, move.to) else active.selected = move.to
+        if (active == null) cursor = CursorDrag(epoch, ic, move.anchor, move.to) else active.selected = move.to
         return true
     }
 

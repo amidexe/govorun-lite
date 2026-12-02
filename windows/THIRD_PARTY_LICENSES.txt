@@ -1,7 +1,11 @@
-Говорун для Windows 2.1.88 — сторонние компоненты фактического Tauri-пакета.
+Говорун для Windows — сторонние компоненты.
 Этот файл и каталог LICENSES поставляются с native runtime. Полные уведомления
 Rust/npm, включая Tauri, cpal и handy-keys, — desktop/THIRD_PARTY_LICENSES.txt
 (в пакете также THIRD_PARTY_LICENSES.txt верхнего уровня).
+
+Версия GigaAM для этой сборки указана в разделе «Компоненты».
+В сборках с GigaAM v4 уведомления для весов, декодера и словаря приведены
+в разделе «GigaAM v4 RNN-T» файла LICENSES/bundled-models.txt.
 
 Geist Variable Font 1.7.2
 Источник: https://github.com/vercel/geist-font
@@ -11,7 +15,7 @@ Copyright 2024 The Geist Project Authors
 
 ===============================================================================
 
-GigaAM v3 E2E RNN-T, GGUF Q8_0
+Уведомление для сборок с GigaAM v3 E2E RNN-T, GGUF Q8_0
 Исходная модель: https://huggingface.co/ai-sage/GigaAM-v3
 Проверенная конверсия: https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf
 Исходный проект: https://github.com/salute-developers/GigaAM
@@ -22,7 +26,7 @@ Copyright (c) 2024 GigaChat Team
 
 ===============================================================================
 
-transcribe.cpp 0.2.1, включая ggml и miniz
+transcribe.cpp 0.2.1, включая ggml и miniz (только в сборках с GigaAM v3)
 Источник: https://github.com/handy-computer/transcribe.cpp
 Релиз: transcribe-native-0.2.1-windows-x86_64-cpu-vulkan.tar.gz
 SHA-256 архива: 241bd33754c6816af4ddfaa34d7f8781977d2f1854515b57843a3640edff492d
@@ -55,14 +59,15 @@ LICENSES/ONNX-Runtime-THIRD-PARTY-NOTICES.txt
 
 Silero VAD model
 Источник: https://github.com/snakers4/silero-vad
-SHA-256 модели: 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6
+SHA-256 в сборках с GigaAM v3: 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6
+SHA-256 в сборках с GigaAM v4: 59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b
 Лицензия: MIT
 Copyright (c) 2020-present Silero Team
 Полный текст: LICENSES/Silero-VAD-MIT.txt
 
 ===============================================================================
 
-OpenBLAS 0.3.34, Windows x64 (LP64), включая LAPACK
+OpenBLAS 0.3.34, Windows x64 (LP64), включая LAPACK (только в сборках с GigaAM v3)
 Источник: https://github.com/OpenMathLib/OpenBLAS/releases/tag/v0.3.34
 Архив: OpenBLAS-0.3.34-x64.zip
 SHA-256: e9cb6134541f36c27346d5fc5995652f060fba227cebbbabcbda5a5a44d7c76b

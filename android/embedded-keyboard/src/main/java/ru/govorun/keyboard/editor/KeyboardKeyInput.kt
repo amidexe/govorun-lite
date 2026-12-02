@@ -174,14 +174,28 @@ private fun KeyboardService.correctTypedWord(value: String, ic: InputConnection,
         ".", ",", "!", "?", ";", ":" -> if (queryOrAddress) return null else value
         else -> return null
     }
-    if (!typedCorrectionEnabled()) return null
     val language = if (surface.russian) "ru" else "en"
+    if (value == "Пробел" && beforeEdit != null && !queryOrAddress && !surface.compact &&
+        wordEdit.replacement == null && canUseSystemDictionary() &&
+        KeyboardTextContext.allowsTypedCorrection(editor.inputType)) {
+        val dictionary = systemWords(language)
+        val before = beforeEdit.text.subSequence(0, beforeEdit.selectionEnd).toString()
+        val shortcut = dictionary.shortcutAtEnd(before)
+        val expansion = shortcut?.let(dictionary::shortcutExpansion)
+        if (shortcut != null && expansion != null && expansion != shortcut) {
+            return backspace.correct(ic, delimiter, shortcut.length..shortcut.length, beforeEdit) { input ->
+                expansion.takeIf { input.word == shortcut }
+            }
+        }
+    }
+    if (!typedCorrectionEnabled()) return null
     val personalize = learningAllowed()
     val profanity = Appearance.prefs(this).getBoolean(KeyboardPreferences.PROFANITY, true)
     return backspace.correct(ic, delimiter, correctionLengths(language), beforeEdit, rangeAllowed = { text, start, end ->
         !queryOrAddress || KeyboardTextContext.isQueryWord(text, start, end)
     }) { input ->
-        val replacement = typedSuggestions.commitBoundary(language, input, personalize, profanity)
+        val replacement = if (systemWords(language).protects(input.word)) null
+            else typedSuggestions.commitBoundary(language, input, personalize, profanity)
         replacement?.takeUnless { personalize && KeyboardLearning.ignored(this, it) }
     }
 }
@@ -190,6 +204,7 @@ internal fun KeyboardService.prepareTypedBoundary(ic: InputConnection) {
     if (!typedCorrectionEnabled()) { typedSuggestions.discardBoundary(); return }
     val language = if (surface.russian) "ru" else "en"
     val input = backspace.typedEvidence(ic) ?: run { typedSuggestions.discardBoundary(); return }
+    if (systemWords(language).protects(input.word)) { typedSuggestions.discardBoundary(); return }
     if (input.word.length !in correctionLengths(language)) { typedSuggestions.discardBoundary(); return }
     typedSuggestions.prepareBoundary(language, if (language == "ru") input else input.copy(history = emptyList()),
         learningAllowed(),

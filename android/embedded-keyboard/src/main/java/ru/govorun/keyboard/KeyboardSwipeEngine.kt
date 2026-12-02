@@ -11,6 +11,7 @@ import ru.govorun.swipecore.FutoSwipeEngine
 import ru.govorun.swipecore.GestureInput
 import ru.govorun.swipecore.RuntimeAssets
 import ru.govorun.swipecore.SwipeEncoder
+import ru.govorun.swipecore.WordIndex
 
 data class TracePoint(val x: Double, val y: Double, val time: Double)
 
@@ -80,6 +81,11 @@ class KeyboardSwipeEngine @JvmOverloads constructor(
         return decodeResult(points,bounds,personalize).words
     }
     fun decodeResult(points: List<TracePoint>,bounds: Map<Char,FloatArray>,personalize: Boolean=true,history: List<String> = emptyList()): Result {
+        return decodeResult(points, bounds, personalize, history, emptyList())
+    }
+
+    internal fun decodeResult(points: List<TracePoint>, bounds: Map<Char, FloatArray>, personalize: Boolean,
+        history: List<String>, explicitWords: List<String>): Result {
         val boxes = alphabet.flatMap { ch ->
             val b = bounds[ch] ?: throw IllegalArgumentException("Missing letter bounds")
             require(b.size==4); b.map(Float::toDouble)
@@ -88,24 +94,24 @@ class KeyboardSwipeEngine @JvmOverloads constructor(
         val y = DoubleArray(points.size) { points[it].y }
         val time = DoubleArray(points.size) { points[it].time }
         english?.let {
-            val result = it.decodeResult(x, y, time, boxes, personalize)
+            val result = it.decodeResult(x, y, time, boxes, personalize, explicitWords)
             val visible = result.words.filterNot { KeyboardLearning.ignored(context, it) }
             val words = if (personalize) keepSwipeEnding(visible, result.baseline, points, bounds) { prefix ->
                 memory.available() && memory.entries().any { it.key == prefix }
             } else visible
             return Result(words, result.baseline)
         }
-        fun endpoint(point: TracePoint?) = if (point == null) emptySet() else
-            bounds.filterValues { insideSwipeKey(point, it, inset = -.15) }.keys
-        val compounds = hyphens?.swipeCandidates(endpoint(points.firstOrNull()), endpoint(points.lastOrNull())).orEmpty()
-        val result = russian!!.decodeWithContext(x, y, time, boxes, personalize, history, compounds)
-        fun spelling(word: String) = hyphens?.correction(word) ?: word
+        val compounds = hyphens?.swipeCandidates(swipeEndpointKeys(points.firstOrNull(), bounds),
+            swipeEndpointKeys(points.lastOrNull(), bounds)).orEmpty()
+        val result = russian!!.decodeWithContext(x, y, time, boxes, personalize, history, compounds, explicitWords)
+        val explicitKeys = explicitWords.mapTo(HashSet(), WordIndex::fold)
+        fun spelling(word: String) = if (word in explicitWords) word else hyphens?.correction(word) ?: word
         val learned = if (personalize && memory.available()) personal.learnedKeys() else emptySet()
         fun eligible(word: String) = !KeyboardLearning.ignored(context, word) &&
-            (TypedLexicon.key(word) in learned || vocabulary?.predictions?.allows(word) != false)
+            (TypedLexicon.key(word) in learned || WordIndex.fold(word) in explicitKeys || vocabulary?.predictions?.allows(word) != false)
         val visible = result.candidates.asSequence().map { spelling(it.word) }.filterIndexed { index, word ->
             eligible(word) && (index == 0 || word in compounds ||
-                vocabulary?.id(word) != null || TypedLexicon.key(word) in learned)
+                vocabulary?.id(word) != null || TypedLexicon.key(word) in learned || WordIndex.fold(word) in explicitKeys)
         }.distinct().take(3).toList()
         val baseline = result.baselineWord?.let(::spelling)?.takeIf(::eligible)
         val words = if (learned.isEmpty()) visible else
@@ -138,6 +144,53 @@ internal inline fun <T> withSwipeDecoder(action: () -> T): T? = try {
 } catch (error: LinkageError) {
     android.util.Log.w("GovorunSwipe", "Swipe runtime unavailable (${error.javaClass.simpleName})")
     null
+}
+
+internal fun swipeEndpointKeys(point: TracePoint?, bounds: Map<Char, FloatArray>): Set<Char> =
+    if (point == null) emptySet() else bounds.filterValues { insideSwipeKey(point, it, inset = -.15) }.keys
+
+/** Resolve a deliberate shortcut path only when its endpoints and at least one turn hit key centers. */
+internal fun swipeAnchorWord(points: List<TracePoint>, bounds: Map<Char, FloatArray>): String? {
+    if (points.size < 3) return null
+    val size = bounds.values.firstOrNull() ?: return null
+    val width = (size[2] - size[0]).toDouble()
+    val height = (size[3] - size[1]).toDouble()
+    if (width <= 0 || height <= 0) return null
+    val anchors = mutableListOf(points.first())
+
+    fun collect(start: Int, end: Int): Boolean {
+        if (anchors.size == 32) return false
+        val from = points[start]
+        val to = points[end]
+        val dx = (to.x - from.x) / width
+        val dy = (to.y - from.y) / height
+        val length = dx * dx + dy * dy
+        var farthest = -1
+        var deviation = .35 * .35
+        for (index in start + 1 until end) {
+            val px = (points[index].x - from.x) / width
+            val py = (points[index].y - from.y) / height
+            val position = if (length == 0.0) 0.0 else ((px * dx + py * dy) / length).coerceIn(0.0, 1.0)
+            val x = px - position * dx
+            val y = py - position * dy
+            val distance = x * x + y * y
+            if (distance > deviation) {
+                farthest = index
+                deviation = distance
+            }
+        }
+        if (farthest >= 0) return collect(start, farthest) && collect(farthest, end)
+        anchors.add(to)
+        return true
+    }
+
+    if (!collect(0, points.lastIndex) || anchors.size < 3) return null
+    val word = StringBuilder()
+    for (point in anchors) {
+        val key = bounds.entries.singleOrNull { insideSwipeKey(point, it.value, inset = .25) }?.key ?: return null
+        if (word.lastOrNull() != key) word.append(key)
+    }
+    return word.toString().takeIf { it.length >= 3 }
 }
 
 /** A learned prefix can stay selectable when the base decoder and the gesture agree on another key. */

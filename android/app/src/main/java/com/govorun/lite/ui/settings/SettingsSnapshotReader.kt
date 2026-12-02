@@ -10,6 +10,7 @@ import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.DictationSurfaceSettings.KeyboardSelection
 import com.govorun.lite.util.KeyboardInputPrefs
 import com.govorun.lite.util.ModelUnloadPrefs
+import com.govorun.lite.settings.BirdClipboardPreferences
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.util.VolumeKeyPrefs
 import com.govorun.lite.util.RecordingModePrefs
@@ -60,6 +61,7 @@ class SettingsSnapshotReader(context: Context) {
             birdSelectionEdit = Prefs.showsBirdSelectionEdit(appContext),
             appFilterSummary = appFilterSummary(),
             keepScreenOn = Prefs.isKeepScreenOnEnabled(appContext),
+            copyBirdDictationOnFailure = BirdClipboardPreferences.isEnabled(appContext),
             rememberLastDictation = com.govorun.lite.service.LastDictation.isEnabled(appContext),
             noNetworkInRoaming = network?.noNetworkInRoaming ?: true,
             offline = network?.offline == true,

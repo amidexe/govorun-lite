@@ -43,6 +43,7 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
             is SettingsChange.SetHideInSearch -> Prefs.setHideInSearchEnabled(context, change.enabled)
             is SettingsChange.SetBirdSelectionEdit -> Prefs.setBirdSelectionEdit(context, change.enabled)
             is SettingsChange.SetKeepScreenOn -> Prefs.setKeepScreenOnEnabled(context, change.enabled)
+            is SettingsChange.SetCopyBirdDictationOnFailure -> BirdClipboardPreferences.setEnabled(context, change.enabled)
             is SettingsChange.SetRememberLastDictation ->
                 com.govorun.lite.service.LastDictation.setEnabled(context, change.enabled)
             is SettingsChange.SetModelUnloadMinutes -> OfflineTranscriber.setModelUnloadMinutes(context, change.minutes)
@@ -75,6 +76,7 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
             HomePreferences.DEFAULT_SHOW_DICTIONARY_ON_HOME,
         )
         Prefs.setKeepScreenOnEnabled(context, false)
+        BirdClipboardPreferences.setEnabled(context, false)
         com.govorun.lite.service.LastDictation.setEnabled(context, false)
         Prefs.setAutoStopMinutes(context, Prefs.AUTO_STOP_DEFAULT)
         OfflineTranscriber.setModelUnloadMinutes(context, 0)

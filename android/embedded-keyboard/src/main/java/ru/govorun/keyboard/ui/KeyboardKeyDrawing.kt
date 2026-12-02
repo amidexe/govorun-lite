@@ -9,6 +9,9 @@ import kotlin.math.*
 import ru.govorun.keyboard.*
 import ru.govorun.keyboard.R
 
+private val keyHintTypeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
+private const val MAX_MANUAL_SYMBOL_SCALE = 1.15f
+
 internal fun KeyboardSurface.drawKeyboardKeys(canvas: Canvas) {
     if (emoji) {
         val palette = Appearance.palette(context)
@@ -20,14 +23,31 @@ internal fun KeyboardSurface.drawKeyboardKeys(canvas: Canvas) {
     if (themePreview == null && keyboardTheme(context)?.gradientEnd(p.background) == null) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint.apply { color = p.background })
     }
-    val borders = themePreview?.second ?: Appearance.prefs(context).getBoolean("borders", true)
-    val showDigitHints = !numeric && !emoji && page == KeyboardPage.LETTERS && !numberRow && KeyboardDigitHints.enabled(Appearance.prefs(context))
-    val fontUnit = keyFontSize(26f) / 26f
+    val prefs = Appearance.prefs(context)
+    val borders = themePreview?.second ?: prefs.getBoolean("borders", true)
+    val showKeyHints = !numeric && page == KeyboardPage.LETTERS && KeyboardPreferences.symbolHoldMs(prefs) > 0
+    val holdDigits = showKeyHints && letterHoldDigits(prefs)
+    val showDigitHints = holdDigits && KeyboardPreferences.digitHints(prefs)
+    val showSymbolHints = showKeyHints && KeyboardPreferences.symbolHints(prefs)
+    val baseLetterSize = keyFontSize(27.5f, scale = 1f)
+    val fontUnit = keyFontSize(26f, maximumManualScale = MAX_MANUAL_SYMBOL_SCALE) / 26f
+    val hintUnit = keyFontSize(26f, maximumManualScale = 1f) / 26f
     keyTypeface = KeyboardTypography.typeface(context)
     paint.typeface = keyTypeface
     paint.fontFeatureSettings = "'tnum', 'lnum'"
-    val letterSize = KeyboardTypography.letters(paint, keys, upper, keyFontSize(26f), d, KeyboardGeometry.landscape(resources))
-    val digitRequested = if (page == KeyboardPage.LETTERS && !numeric && !emoji) letterSize else keyFontSize(if (page == KeyboardPage.NUMBER_PAD && !numeric) 28f else 26f)
+    val landscape = KeyboardGeometry.landscape(resources)
+    val letterSize = if (KeyboardPreferences.height(prefs) != KeyboardHeight.DEFAULT && page == KeyboardPage.LETTERS && !numeric) {
+        // Scale the text as it appears at 100%, after it has fitted the key width.
+        val standardRow = KeyboardGeometry.rowHeight(d, resources)
+        val standardLetterRow = KeyboardGeometry.typingRowHeight(standardRow, numberRow, resources)
+        KeyboardTypography.letters(paint, keys, upper, baseLetterSize, d, landscape, standardLetterRow) * keyLabelScale
+    } else {
+        KeyboardTypography.letters(paint, keys, upper, baseLetterSize * keyLabelScale, d, landscape)
+    }
+    val digitRequested = keyFontSize(
+        if (page == KeyboardPage.NUMBER_PAD && !numeric) 28f else 26f,
+        maximumManualScale = MAX_MANUAL_SYMBOL_SCALE,
+    )
     val digitSize = KeyboardTypography.digits(paint, keys, digitRequested, d)
     val preview = previewedLetter()
     val numberField = numericKeyboard == NumericKeyboard.NUMBER
@@ -69,6 +89,10 @@ internal fun KeyboardSurface.drawKeyboardKeys(canvas: Canvas) {
             val radius = if (pill || (!borders && space && !numeric)) rowHeight / 2 else 6 * d
             canvas.drawRoundRect(r, radius, radius, paint)
         }
+        if (cursorFeedback) {
+            if (key.operator && rail != null) canvas.restore()
+            continue
+        }
         val label = when {
             symbolSpace -> "␣"
             numberField && key.value == "-" -> "−"
@@ -92,7 +116,7 @@ internal fun KeyboardSurface.drawKeyboardKeys(canvas: Canvas) {
             val y = if (key.operator) key.labelY else r.centerY()
             if (key.value == "Цифры") {
                 paint.typeface = keyTypeface
-                paint.textSize = 12 * fontUnit
+                paint.textSize = 12 * hintUnit
                 canvas.drawText("1 2", x, y - .9f * d, paint)
                 canvas.drawText("3 4", x, y + 12 * d, paint)
             } else {
@@ -119,13 +143,16 @@ internal fun KeyboardSurface.drawKeyboardKeys(canvas: Canvas) {
             }
         }
         if (key.operator && rail != null) canvas.restore()
-        if (showDigitHints) KeyboardDigitHints.digit(key.value, russian)?.let { digit ->
-            paint.textSize = minOf(10.7f * fontUnit, letterSize * .46f, r.height() * .25f)
+        val hint = if (showDigitHints || showSymbolHints) {
+            KeyboardLetterAlternates.hint(key.value, russian, holdDigits, showDigitHints, showSymbolHints)
+        } else null
+        if (hint != null) {
+            paint.textSize = minOf(10.7f * hintUnit, letterSize * .46f, r.height() * .25f)
             paint.color = Appearance.mix(p.text, p.muted, .65f)
             paint.textAlign = Paint.Align.CENTER
-            paint.typeface = KeyboardDigitHints.typeface
+            paint.typeface = keyHintTypeface
             val inset = minOf(7.5f * d, key.rect.width() * .22f)
-            canvas.drawText(digit, key.rect.right - inset,
+            canvas.drawText(if (upper) hint.uppercase() else hint, key.rect.right - inset,
                 r.top + minOf(3.6f * d, r.height() * .09f) - paint.ascent() * .78f, paint)
             paint.typeface = keyTypeface
         }
@@ -136,9 +163,11 @@ internal fun KeyboardSurface.drawKeyboardKeys(canvas: Canvas) {
     }
 }
 
-internal fun KeyboardSurface.keyFontSize(size: Float) = KeyboardPreferences.fontPixels(
-    size, d, resources, Appearance.prefs(context).getInt(KeyboardPreferences.FONT, 0)
-)
+internal fun KeyboardSurface.keyFontSize(
+    size: Float, scale: Float = keyLabelScale, maximumManualScale: Float = Float.POSITIVE_INFINITY,
+) = fontSize.pixels(
+    size, d, Appearance.prefs(context).getInt(KeyboardPreferences.FONT, 0), maximumManualScale,
+) * scale
 
 private fun KeyboardSurface.previewedLetter(): KeyArea? =
     down?.takeIf { wordSwipeLayout && !privateField && !swiping && !held && isLetter(it) &&

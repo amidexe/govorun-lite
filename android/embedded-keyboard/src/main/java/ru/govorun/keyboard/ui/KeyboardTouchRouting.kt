@@ -23,6 +23,10 @@ internal fun KeyboardSurface.routeKeyboardTouch(e: MotionEvent): Boolean {
         }
         MotionEvent.ACTION_CANCEL -> {
             typingPointer = -1
+            if (movedSpace) {
+                finishCursor(false)
+                movedSpace = false
+            }
             cancelTouch()
             return true
         }
@@ -97,7 +101,7 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
         MotionEvent.ACTION_DOWN -> {
             cancelTouch(); down = hitKey(e.x, e.y)
             pressSounds.down(down?.value)
-            downX = e.x; downY = e.y; lastSpaceX = e.x
+            downX = e.x; downY = e.y
             operatorDownScroll = operatorScroll
             edgeStart = acceptsWordSwipes && ((e.y < letterTop && down?.let(::isLetter) != true) || e.y >= letterBottom)
             beginBottomGesture(e)
@@ -112,7 +116,8 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
                     holdsEmoji(key.value) -> KeyboardPreferences.symbolHoldMs(Appearance.prefs(context)).let {
                         if (it > 0) it else KeyboardPreferences.DEFAULT_SYMBOL_HOLD_MS
                     }
-                    emoji || key.value == "⇧" || holdsLanguage(key.value) -> 500
+                    holdsLanguage(key.value) -> if (cursorEnabledForTouch) 0 else SpaceCursorGesture.LANGUAGE_HOLD_MS
+                    emoji || key.value == "⇧" -> 500
                     numeric -> 0
                     else -> KeyboardPreferences.symbolHoldMs(Appearance.prefs(context))
                 }
@@ -124,6 +129,14 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
             if (repeatDelete.move(e.x, e.y)) return true
             if (emoji) trackEmojiTouch(e.x, e.y)
             if (symbolPopup.isShowing) { symbolPopup.move(e.x, e.y); return true }
+            if (!swiping && !held && down?.value == "Пробел" && !numeric && page != KeyboardPage.NUMBER_PAD) {
+                val showingCursorFeedback = cursorFeedback
+                moveOnSpace(e)
+                if (movedSpace) {
+                    if (showingCursorFeedback != cursorFeedback) invalidate()
+                    return true
+                }
+            }
             if (seamSpace != null) routeBottomDrag(e)
             if (edgeStart) recordMove(e)
             if (edgeStart && swiping) {
@@ -140,8 +153,6 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
                     operatorScroll = (operatorDownScroll + (downY - e.y) / step).coerceIn(0f, 2f)
                     updateOperators()
                 }
-            } else if (down?.value == "Пробел" && !numeric && page != KeyboardPage.NUMBER_PAD) {
-                moveOnSpace(e)
             } else if (wordSwipeLayout && isLetter(down)) {
                 val canSwipe = acceptsWordSwipes
                 if (!swiping && movedIntoAnotherLetter(down!!, e.x, e.y)) {
@@ -170,12 +181,16 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
                 draggingDelete = false
                 finishDelete(wordsToDelete > 0)
             } else if (!held && !movedSpace) down?.let { key ->
-                if (canReleaseTap(key, e)) {
+                if (cursorEnabledForTouch && !spaceAbandoned && holdsLanguage(key.value) &&
+                    e.eventTime - e.downTime >= SpaceCursorGesture.LANGUAGE_HOLD_MS && spaceTap(key, e.x, e.y)) {
+                    holdSpaceLanguage()
+                } else if (canReleaseTap(key, e)) {
                     keepShortTapPreview()
-                    activateTap(key, e.x, e.y)
+                    activateTap(key, e.x, e.y, e.eventTime)
                 }
             }
             if (movedSpace) {
+                moveOnSpace(e)
                 finishCursor(false)
                 movedSpace = false
             }
@@ -203,6 +218,7 @@ private fun KeyboardSurface.updateDeleteDrag(x: Float, y: Float) {
 }
 
 internal fun KeyboardSurface.cancelEditorGesture() {
+    lastLetterReleaseTime = null
     if (down?.value == "⌫" || down?.value == "Пробел") {
         typingPointer = -1
         cancelTouch()

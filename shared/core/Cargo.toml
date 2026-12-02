@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [features]
+gigaam-v4 = []
 schema = ["dep:schemars"]
 private-fixtures = []
 

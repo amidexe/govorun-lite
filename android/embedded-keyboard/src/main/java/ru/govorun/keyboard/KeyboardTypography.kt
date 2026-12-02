@@ -16,8 +16,11 @@ object KeyboardTypography {
     fun weight(context: Context) = Appearance.prefs(context).getInt(WEIGHT, 400).takeIf { it in weights } ?: 400
     fun weightLabel(weight: Int) = when (weight) { 500 -> "Среднее"; 600 -> "Полужирное"; else -> "Обычное" }
 
+    fun interfaceTypeface(context: Context): Typeface =
+        (context.applicationContext as? EmbeddedVoiceProvider)?.keyboardStatusTypeface(context) ?: Typeface.DEFAULT
+
     @Synchronized fun typeface(context: Context): Typeface {
-        val base = (context.applicationContext as? EmbeddedVoiceProvider)?.keyboardStatusTypeface(context) ?: Typeface.DEFAULT
+        val base = interfaceTypeface(context)
         if (family != base) { family = base; faces.clear() }
         val selected = weight(context)
         return faces.getOrPut(selected) { Typeface.create(base, selected, false) }
@@ -59,11 +62,13 @@ object KeyboardTypography {
     }
 
     fun letters(paint: Paint, keys: List<KeyArea>, upper: Boolean, requested: Float, unit: Float,
-        landscape: Boolean = false): Float {
+        landscape: Boolean = false, referenceRowHeight: Float? = null): Float {
         val letters = keys.filter { it.value.singleOrNull()?.isLetter() == true }
         if (letters.isEmpty()) return requested
+        val height = referenceRowHeight ?: letters.minOf { it.rect.height() }
+        // The key face has a 2.5-unit inset on either side. Leave room inside it for large labels.
         return fit(paint, letters.map { if (upper) it.value.uppercase() else it.value }, requested,
-            letters.minOf { it.rect.width() } - 9f * unit,
-            letters.minOf { it.rect.height() } - (if (landscape) 7f else 12f) * unit)
+            letters.minOf { it.rect.width() } - 6f * unit,
+            height - (if (landscape) 7f else 12f) * unit)
     }
 }

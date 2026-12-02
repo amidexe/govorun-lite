@@ -6,7 +6,7 @@
         android:scaleX="0.103125" android:scaleY="0.103125">
         <path android:fillColor="#FF000000" android:pathData="M87.24,52.59a8,8,0,0,0-14.48,0l-64,136a8,8,0,1,0,14.48,6.81L39.9,160h80.2l16.66,35.4a8,8,0,1,0,14.48-6.81ZM47.43,144,80,74.79,112.57,144Z" />
     </group>
-    <group android:scaleX="0.03344" android:scaleY="0.03344" android:translateX="15.87" android:translateY="2.60">
+    <group android:scaleX="0.036" android:scaleY="0.036" android:translateX="15.45" android:translateY="2.0">
         <path android:fillColor="#FF000000" android:strokeColor="#FF000000" android:strokeWidth="23.47"
             android:strokeLineJoin="round" android:pathData="@string/improvement_ghost_path" />
     </group>

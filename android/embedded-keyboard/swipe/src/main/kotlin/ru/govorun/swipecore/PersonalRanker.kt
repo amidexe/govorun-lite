@@ -18,6 +18,7 @@ internal class PersonalRanker(
         val text: String,
         val frequency: Double,
         val entry: PersonalWords.Entry? = null,
+        val explicit: Boolean = false,
     ) {
         val key = WordIndex.fold(text)
         val labels = IntArray(key.length) { alphabet.indexOf(key[it]) }
@@ -59,19 +60,19 @@ internal class PersonalRanker(
         return Word(id, canonical?.takeIf { it.equals(text, ignoreCase = true) } ?: text, frequency, entry)
     }
 
-    fun rank(emissions: FloatArray, base: List<SwipeCandidate>, allowed: Boolean, boosts: Map<String, Double> = emptyMap()): List<SwipeCandidate> {
+    fun rank(emissions: FloatArray, base: List<SwipeCandidate>, allowed: Boolean, boosts: Map<String, Double> = emptyMap(),
+        explicitWords: List<String> = emptyList()): List<SwipeCandidate> {
         val entries = if (allowed && memory != null && memory.available()) memory.entries() else emptyList()
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() && explicitWords.isEmpty()) {
             snapshot = null
             prepared = emptyMap()
             if (boosts.isEmpty()) return base
             return base.map { SwipeCandidate(it.id, it.word, it.score + (boosts[it.word] ?: 0.0)) }.sortedByDescending { it.score }
         }
 
-        val memory = checkNotNull(memory)
         val baseline = base.firstOrNull()?.let { WordIndex.fold(it.word) }.orEmpty()
         val learned = personalWords(entries)
-        val union = LinkedHashMap<String, Word>(learned.size + base.size)
+        val union = LinkedHashMap<String, Word>(learned.size + base.size + explicitWords.size)
         val baseBoosts = HashMap<String, Double>()
         val baseFrequencies = decoder.wordFrequencies(IntArray(base.size) { base[it].id })
         for ((i, candidate) in base.withIndex()) {
@@ -80,6 +81,13 @@ internal class PersonalRanker(
             if (boosts.isNotEmpty()) baseBoosts[word.key] = boosts[candidate.word] ?: 0.0
         }
         for (word in learned) union[word.entry!!.key] = word
+        for (text in explicitWords) {
+            val key = WordIndex.fold(text)
+            if (key.isEmpty() || key.any { it !in alphabet }) continue
+            val old = union[key]
+            if (old?.explicit == true) continue
+            union[key] = Word(old?.id ?: -1, text, old?.frequency ?: 0.0, old?.entry, explicit = true)
+        }
 
         val words = union.values.toList()
         val offsets = IntArray(words.size + 1)
@@ -87,7 +95,7 @@ internal class PersonalRanker(
         val labels = IntArray(offsets.last())
         for (i in words.indices) words[i].labels.copyInto(labels, offsets[i])
         val raw = ExactCtc.scores(emissions, labels, offsets)
-        val time = memory.now()
+        val time = memory?.now() ?: 0L
         val baselineIndex = words.indexOfFirst { it.key == baseline }
         val baselineEvidence = if (baselineIndex < 0) Double.NaN else raw[baselineIndex] / words[baselineIndex].key.length
         var preferred: Word? = null
@@ -98,13 +106,15 @@ internal class PersonalRanker(
             val word = words[i]
             val length = word.key.length
             val evidence = raw[i] / length
+            if (word.explicit && baselineEvidence.isFinite() && evidence < baselineEvidence - 0.75) continue
             val comparable = !baselineEvidence.isFinite() || evidence >= baselineEvidence - 1.0
             if (baseline.isNotEmpty() && word.entry?.previousKey == baseline && (evidence > preferredEvidence ||
                         (evidence == preferredEvidence && word.entry.sequence > (preferred?.entry?.sequence ?: -1L)))) {
                 preferred = word
                 preferredEvidence = evidence
             }
-            val bonus = if (comparable) minOf(6.0, 2.5 * Math.log1p(word.entry?.weightAt(time) ?: 0.0)) else 0.0
+            val bonus = if (comparable) maxOf(if (word.explicit) 2.5 else 0.0,
+                minOf(6.0, 2.5 * Math.log1p(word.entry?.weightAt(time) ?: 0.0))) else 0.0
             val score = raw[i] / word.divisor + lengthWeight * length +
                     word.frequencyScore + bonus + (baseBoosts[word.entry?.key ?: word.key] ?: 0.0)
             result.add(SwipeCandidate(word.id, word.text, score))

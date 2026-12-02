@@ -15,6 +15,8 @@ internal data class SuggestionOffer(
     val alternateSpelling: String? = null,
     val learningWords: Map<String, String> = emptyMap(),
     val continuation: ContinuationChoice? = null,
+    val systemWords: Set<String> = emptySet(),
+    val dictionaryWord: DictionaryWord? = null,
 )
 
 internal class SuggestionState {
@@ -23,14 +25,18 @@ internal class SuggestionState {
     var accepted: AcceptedCandidate? = null
 
     fun clear(keepWords: Boolean) {
-        val words = if (keepWords) offer.words else emptyList()
+        val words = when {
+            !keepWords -> emptyList()
+            offer.systemWords.isEmpty() -> offer.words
+            else -> offer.words.filterNot { it in offer.systemWords }
+        }
         if (wordsOnly.words !== words) wordsOnly = SuggestionOffer(words = words)
         offer = wordsOnly
         accepted = null
     }
 
     fun clearWords() {
-        offer = offer.copy(words = emptyList())
+        offer = offer.copy(words = emptyList(), dictionaryWord = null)
     }
 
     fun hideContinuation(word: String) {

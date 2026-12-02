@@ -34,9 +34,16 @@ dto!(AboutSnapshot {
 });
 dto!(AboutOpenLink { id: String });
 
-#[derive(Deserialize, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Model {
+    V3,
+    V4,
+}
+
+#[derive(Deserialize)]
 struct License {
+    model: Option<Model>,
     #[serde(flatten)]
     info: ApplicationLicense,
     url: String,
@@ -44,7 +51,14 @@ struct License {
 fn catalog(platform: &str) -> Result<Vec<License>, &'static str> {
     let mut catalogs: BTreeMap<String, Vec<License>> =
         serde_json::from_str(include_str!("licenses.json")).map_err(|_| "invalid_about")?;
-    catalogs.remove(platform).ok_or("invalid_about")
+    let mut licenses = catalogs.remove(platform).ok_or("invalid_about")?;
+    let model = if env!("GOVORUN_BUNDLED_GIGAAM") == "4" {
+        Model::V4
+    } else {
+        Model::V3
+    };
+    licenses.retain(|license| license.model.as_ref().is_none_or(|value| *value == model));
+    Ok(licenses)
 }
 
 pub fn snapshot(

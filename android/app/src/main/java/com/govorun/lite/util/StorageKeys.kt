@@ -33,6 +33,7 @@ internal object StorageKeys {
         const val PAUSE_LENGTH = "pause_length"
         const val PAUSE_CHOICE = "pause_choice"
         const val KEEP_SCREEN_ON = "keep_screen_on"
+        const val COPY_BIRD_DICTATION_ON_FAILURE = "copy_bird_dictation_on_failure"
         const val REMEMBER_LAST_DICTATION = "remember_last_dictation"
         const val MODEL_UNLOAD_MINUTES = "model_unload_minutes"
         const val AUTO_STOP_MINUTES = "auto_stop_minutes"

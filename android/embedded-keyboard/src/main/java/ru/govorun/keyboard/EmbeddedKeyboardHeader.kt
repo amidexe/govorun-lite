@@ -51,11 +51,13 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     canSwipeDelete: () -> Boolean = { false },
     previewWords: (Int) -> Unit = {},
     finishWords: (Boolean) -> Unit = {},
+    addDictionaryWord: () -> Unit = {},
 ) : FrameLayout(context) {
     val candidatesContainer=LinearLayout(context).apply { gravity=Gravity.CENTER_VERTICAL }
     internal val inlineAutofill = KeyboardInlineAutofill(context, dismissAutofill, ::updateVoiceControls)
-    internal val suggestions = KeyboardCandidateRow(context, candidatesContainer, choose, restore, forget)
-    val candidateScroll get() = suggestions.viewport
+    internal val suggestions = KeyboardCandidateRow(context, candidatesContainer, choose, restore, forget, addDictionaryWord)
+    val candidateScroll get() = suggestions.scroll
+    internal val candidateStrip get() = suggestions.view
     internal val panelMenu = KeyboardPanelMenu(context, ::selectPanelMode, ::scheduleFloatingCollapse)
     internal val noticeWindow = ProductNotice(this)
     internal val commandBar = KeyboardCommandBar(context, tools, settings, ::togglePanelMode, ::showPanelModeMenu,
@@ -64,7 +66,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     internal var localAction: KeyboardLocalAction? = null
     internal val aliasSuggestion = TextView(context).apply {
         textSize = 14f
-        typeface = KeyboardTypography.typeface(context)
+        typeface = KeyboardTypography.interfaceTypeface(context)
         gravity = Gravity.CENTER
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -237,7 +239,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     init {
         clipChildren = false; clipToPadding = false; outlineProvider = null
         isMotionEventSplittingEnabled = true
-        listOf(recordingBar, collapseButton, deleteButton, editorActionButton, dictationButton, candidateScroll, commandBar,
+        listOf(recordingBar, collapseButton, deleteButton, editorActionButton, dictationButton, candidateStrip, commandBar,
             inlineAutofill, aliasSuggestion, bird.view, microphone,
             compactEdit.view, compactProgress, cancelButton).forEach { addView(it) }
         candidateScroll.id = R.id.keyboard_suggestions
@@ -448,7 +450,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         val middle = (width - 2 * ((compactEdge + birdSlot) * u).roundToInt()) / u - headerActionWidth
         size(microphone, if (compactMode) controlWidth else widthUnits - birdX(widthUnits))
         size(dictationButton, middle - headerActionWidth)
-        size(candidateScroll, middle)
+        size(candidateStrip, middle)
         size(commandBar, commandBar.viewportWidth(middle, headerActionWidth))
         val suggestionInset = (8 * u).roundToInt()
         aliasSuggestion.setPadding(suggestionInset, 0, suggestionInset, 0)
@@ -463,7 +465,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
 
     fun allowsSwipeStart(x: Float, y: Float): Boolean = acceptsSwipeOrigin(x, y)
 
-    fun render(p: Palette,words: List<String>,status: String,phase: VoicePhase,blocked: Boolean,recovery: Boolean,compact: Boolean,alternateSpelling: String?=null,recommendation: String?=null,swipeWhileFinishing: Boolean=false, gestureAlternatives: List<String> = emptyList()): Unit = renderPanel(p, words, status, phase, blocked, recovery, compact, alternateSpelling, recommendation, swipeWhileFinishing, gestureAlternatives)
+    fun render(p: Palette,words: List<String>,status: String,phase: VoicePhase,blocked: Boolean,recovery: Boolean,compact: Boolean,alternateSpelling: String?=null,recommendation: String?=null,swipeWhileFinishing: Boolean=false, gestureAlternatives: List<String> = emptyList(), dictionaryWord: String? = null, showAddWord: Boolean = false): Unit = renderPanel(p, words, status, phase, blocked, recovery, compact, alternateSpelling, recommendation, swipeWhileFinishing, gestureAlternatives, dictionaryWord, showAddWord)
 
     internal var floatingPalette: Pair<Palette, Int?>? = null
 }

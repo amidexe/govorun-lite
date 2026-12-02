@@ -20,7 +20,7 @@ internal fun KeyboardService.recordingEditAvailable() =
 
 internal fun KeyboardService.canUseClipboard(): Boolean = canUseTextTools() && !surface.compact
 
-private fun KeyboardService.canUseTextTools(): Boolean =
+internal fun KeyboardService.canUseTextTools(): Boolean =
     visible && surfaceInitialized && !surface.numeric && !surface.emoji &&
         !privateMode && !voice.active && currentInputEditorInfo?.inputType?.and(InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
 

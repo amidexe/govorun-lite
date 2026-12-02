@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard.ui
 
-import android.util.TypedValue
 import android.widget.Button
 import android.widget.TextView
 
 internal object KeyboardCandidateTypography {
-    const val SIZE_SP = 17f
-    fun apply(button: Button, percent: Int) {
-        val resources = button.resources
+    const val SIZE_SP = 16f
+
+    fun apply(button: Button) {
         button.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
-        button.setTextSize(TypedValue.COMPLEX_UNIT_PX,
-            KeyboardPreferences.fontPixels(SIZE_SP, resources.displayMetrics.density, resources, percent))
+        button.textSize = SIZE_SP
         button.textScaleX = 1f
     }
 

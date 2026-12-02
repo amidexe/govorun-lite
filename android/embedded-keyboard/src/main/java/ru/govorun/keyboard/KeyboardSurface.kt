@@ -6,6 +6,7 @@ import android.graphics.*
 import android.os.*
 import android.view.*
 import android.view.accessibility.*
+import com.product.ui.ProductTokens
 import kotlin.math.*
 import ru.govorun.keyboard.editor.SpaceCursorGesture
 import ru.govorun.keyboard.editor.compactEditorAction
@@ -76,13 +77,14 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     val keys = ArrayList<KeyArea>()
     internal val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     internal var keyTypeface = KeyboardTypography.typeface(context)
+    internal val fontSize = KeyboardFontSize(context)
     internal val icons = KeyboardIcons(context)
     internal val handler = Handler(Looper.getMainLooper())
     internal val symbolPopup = KeyboardSymbolPopup(this) { value -> try { activate(value) } finally { cancelTouch() } }
     internal val trace = ArrayList<TracePoint>()
     internal var down: KeyArea? = null
     internal var releasedPreview: ReleasedLetterPreview? = null
-    internal var downX = 0f; internal var downY = 0f; internal var lastSpaceX = 0f
+    internal var downX = 0f; internal var downY = 0f
     internal var swiping = false; internal var movedSpace = false; internal var held = false
     internal var letterTop = 0f; internal var letterBottom = 0f
     internal var d = resources.displayMetrics.density
@@ -98,6 +100,7 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     }
     internal var spaceAbandoned=false
     internal var spaceCursorBlocked = false
+    internal val cursorFeedback get() = movedSpace && !spaceCursorBlocked
     internal var pendingDelete = false
     internal var draggingDelete = false
     internal var wordsToDelete = 0
@@ -107,11 +110,19 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     internal var practiceWordSwipes = false
     internal val acceptsWordSwipes: Boolean
         get() = wordSwipeLayout && !privateField && (practiceWordSwipes || Appearance.prefs(context).getBoolean(KeyboardPreferences.WORD_SWIPE, true))
-    internal val rowHeight get() = KeyboardGeometry.rowHeight(d, resources) * Appearance.prefs(context)
-        .getInt(KeyboardPreferences.HEIGHT, 100).coerceIn(70, 140) / 100f
+    private var rowScale = 1f
+    private var rowGeometryChanged = false
+    private var measuredLetterRows: KeyboardHeight.Rows? = null
+    internal var keyLabelScale = 1f
+        private set
+    internal val rowHeight get() = KeyboardGeometry.rowHeight(d, resources) * rowScale
     internal val numberRow get() = Appearance.prefs(context).getBoolean("numbers", false)
-    internal val typingRowHeight get() = KeyboardGeometry.typingRowHeight(rowHeight, numberRow, resources)
-    internal val mainRowsHeight get() = typingRowHeight * 3f + (if (numberRow) KeyboardGeometry.numberHeight(rowHeight, resources) else 0f)
+    internal val typingRows: KeyboardHeight.Rows
+        get() {
+            measuredLetterRows?.let { return it }
+            val pitch = KeyboardGeometry.typingRowHeight(rowHeight, numberRow, resources)
+            return KeyboardHeight.Rows(pitch, pitch, pitch, KeyboardGeometry.bottomHeight(rowHeight, resources))
+        }
     internal val repeatDelete = BackspaceRepeat(handler, startDeleteRepeat, canClearAll) { held = true }
     internal val emojiKey get() = Appearance.prefs(context).getBoolean(EMOJI_KEY_IN_LETTERS, false)
     internal val alternate = Runnable {
@@ -135,13 +146,54 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     }
     init { isFocusable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
     override fun onMeasure(w: Int, h: Int) {
-        d=KeyboardGeometry.unit(MeasureSpec.getSize(w),resources)
-        if(compact) { setMeasuredDimension(MeasureSpec.getSize(w),0);return }
-        val height = mainRowsHeight + rowHeight + KeyboardGeometry.extraHeight(d, resources) +
+        val width = MeasureSpec.getSize(w)
+        d = KeyboardGeometry.unit(width, resources)
+        if (compact) {
+            setMeasuredDimension(width, 0)
+            return
+        }
+        val hasNumbers = numberRow
+        val baseRow = KeyboardGeometry.rowHeight(d, resources)
+        val baseTypingRow = KeyboardGeometry.typingRowHeight(baseRow, hasNumbers, resources)
+        val baseRows = baseTypingRow * 3f + baseRow +
+            (if (hasNumbers) KeyboardGeometry.numberHeight(baseRow, resources) else 0f)
+        val fixedInside = KeyboardGeometry.extraHeight(d, resources) +
             (KeyboardGeometry.firstRowInset(d, resources) - KeyboardGeometry.startY(d, resources))
-        setMeasuredDimension(MeasureSpec.getSize(w), height.toInt())
+        val density = resources.displayMetrics.density
+        val footer = (48f * density).roundToInt()
+        val bottomReserve = KeyboardGeometry.dockedBottomReserve(d, resources)
+        val toolbar = (ProductTokens.Size.Row.value * density).roundToInt()
+        val measuredPortrait = !hasNumbers && !KeyboardGeometry.landscape(resources) &&
+            resources.configuration.smallestScreenWidthDp < 600
+        // The difference between the two 100% layouts defines the common
+        // resizing reference. It is not applied as an offset to Govorun.
+        val adjustment = if (measuredPortrait) (d * 3.275f).roundToInt() else 0
+        val percent = KeyboardPreferences.height(Appearance.prefs(context))
+        val baseSurface = (baseRows + fixedInside).toInt()
+        val target = KeyboardHeight.surfacePixels(
+            baseSurface, toolbar, bottomReserve, footer, adjustment, percent,
+        )
+        val atDefault = percent == KeyboardHeight.DEFAULT
+        val height = if (atDefault) target else resolveSize(target, h)
+        val availableRows = (height - fixedInside).coerceAtLeast(0f)
+        val letterRows = if (measuredPortrait && !atDefault && height == target) {
+            val bottom = KeyboardGeometry.bottomHeight(baseRow, resources)
+            KeyboardHeight.portraitLetterRows(baseTypingRow, bottom, height - baseSurface, percent)
+        } else null
+        val scale = if (atDefault) 1f else availableRows / baseRows
+        val labelScale = KeyboardHeight.keyLabelScale(percent)
+        if (scale != rowScale || letterRows != measuredLetterRows || labelScale != keyLabelScale) rowGeometryChanged = true
+        rowScale = scale
+        measuredLetterRows = letterRows
+        keyLabelScale = labelScale
+        setMeasuredDimension(width, height)
     }
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = rebuild()
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (changed || rowGeometryChanged) {
+            rowGeometryChanged = false
+            rebuild()
+        }
+    }
     fun rebuild() {
         cancelTouch()
         if (emoji) emojiPanel.refresh()
@@ -175,6 +227,10 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     internal var typingDownTime = 0L
     internal val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     internal var recentLetterAtDown = false
+    internal var lastLetterReleaseTime: Long? = null
+    internal val spaceFollowsLetter get() = lastLetterReleaseTime?.let {
+        typingDownTime - it in 0L until SpaceCursorGesture.TYPING_GUARD_MS
+    } == true
     internal var cursorEnabledForTouch = false
     internal val spaceCursor = SpaceCursorGesture(android.util.DisplayMetrics.DENSITY_DEVICE_STABLE)
     internal var spaceTraceCeiling = Float.POSITIVE_INFINITY

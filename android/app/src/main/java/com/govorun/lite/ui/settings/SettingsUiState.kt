@@ -42,6 +42,7 @@ data class SettingsUiState(
     val edgeMarginMax: Int = Prefs.BUBBLE_EDGE_MARGIN_MAX,
     val legacyVoiceMarker: Boolean = false,
     val modelUnloadMinutes: Int = 0,
+    val copyBirdDictationOnFailure: Boolean = false,
     val rememberLastDictation: Boolean = true,
     val noNetworkInRoaming: Boolean = true,
     val offline: Boolean = false,

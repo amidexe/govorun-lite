@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from BookOpen and Plus, Phosphor Icons Regular, MIT.
+     https://github.com/phosphor-icons/core/tree/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/regular -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:pathData="M128,88C128,70 112,56 92,56H24V200H92C112,200 128,214 128,232
+            M128,232V88C128,70 144,56 164,56H232V124
+            M128,232C128,216 140,200 152,200
+            M208,156V220
+            M176,188H240"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="16" />
+</vector>

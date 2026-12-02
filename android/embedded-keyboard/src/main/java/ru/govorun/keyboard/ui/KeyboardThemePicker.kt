@@ -214,7 +214,7 @@ private fun ThemeSwatch(id: String, palette: Palette, active: Boolean, modifier:
     }
 }
 
-private fun themeBrush(id: String, palette: Palette): Brush {
+internal fun themeBrush(id: String, palette: Palette): Brush {
     val start = Color(palette.background)
     val end = KeyboardStarterTheme.find(id)?.gradientEnd(palette.background)
     return if (end == null) androidx.compose.ui.graphics.SolidColor(start)

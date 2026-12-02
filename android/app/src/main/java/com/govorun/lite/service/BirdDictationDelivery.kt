@@ -25,6 +25,7 @@ internal class BirdDictationDelivery(
     private val scope: CoroutineScope,
     private val paste: (String, BirdInsertionTarget) -> Boolean,
     fallback: () -> Unit,
+    private val clipboard: BirdClipboardDelivery? = null,
 ) {
     private val held = mode == BubbleOverlayController.RecordingUiMode.HOLD
     private val sourceInfo = currentTarget()?.takeIf { it.allowsProcessing }?.info
@@ -36,7 +37,9 @@ internal class BirdDictationDelivery(
     private var releaseTime: Long? = null
     private var targetFailureReported = false
     private val marker = StreamingVoiceMarker(VoiceMarkerPrefs.deliveryMarker(service))
-    private val transcript = TranscriptDeliverySession(mode != BubbleOverlayController.RecordingUiMode.LEGACY || style?.enabled == true)
+    private val transcript = TranscriptDeliverySession(
+        mode != BubbleOverlayController.RecordingUiMode.LEGACY || style?.enabled == true,
+    )
     val deferred get() = transcript.deferred
     private val prefix = StringBuilder()
     private var finalCaret: Pair<Int, Int>? = null
@@ -101,28 +104,35 @@ internal class BirdDictationDelivery(
         }
     }
 
-    private fun insertStream(chunk: String): Boolean {
-        if (discarded || chunk.isEmpty()) return false
+    private fun insertStream(chunk: String, recoverOnFailure: Boolean = true) {
+        if (discarded || chunk.isEmpty()) return
         val current = currentTarget()
-        val inserted = current != null && !current.password && !invalid &&
+        // Once a fragment is missing, keep the rest together so later pauses
+        // cannot insert text ahead of the part waiting in the clipboard.
+        val recovering = clipboard?.hasPending == true
+        val inserted = !recovering && current != null && !current.password && !invalid &&
             (releaseTime == null || destination?.matches(current) == true) && paste(chunk, current)
         if (canRemember() && current?.allowsProcessing != false) {
             if (prefix.isNotEmpty()) prefix.append(' ')
             prefix.append(chunk)
             LastDictation.remember(service, prefix.toString())
         }
-        if (!inserted) failedTarget()
-        return inserted
+        if (!inserted) {
+            failedTarget()
+            if (recoverOnFailure || recovering) clipboard?.enqueue(chunk)
+        }
     }
 
     private fun insertFinal(value: String): Boolean {
+        if (discarded) return false
         val current = currentTarget()
-        val target = destination ?: return false
-        if (invalid || discarded || current == null || current.password || !target.matches(current)) return false
-        if (target.allowsProcessing && !current.allowsProcessing) return false
-        if (target.node != null && current.node?.text?.toString() != textAtRelease) return false
-        if (finalCaret?.let { it != caret(current.node) } == true) return false
-        return paste(value, current)
+        val target = destination
+        val inserted = !invalid && current != null && !current.password && target != null &&
+            target.matches(current) && (!target.allowsProcessing || current.allowsProcessing) &&
+            (target.node == null || current.node?.text?.toString() == textAtRelease) &&
+            (finalCaret == null || finalCaret == caret(current.node)) && paste(value, current)
+        if (!inserted) clipboard?.enqueue(value)
+        return inserted
     }
 
     suspend fun finish(hadText: Boolean, timing: DictationTiming? = null) {
@@ -132,16 +142,21 @@ internal class BirdDictationDelivery(
             val text = transcript.complete()
             if (deferred && text != null) {
                 val current = currentTarget()
-                if (invalid || current == null || current.password || destination?.matches(current) != true) {
-                    if (canRemember()) {
-                        val original = Dictionary.applyReplacements(service, text)
-                        if (!discarded) LastDictation.remember(service, original)
-                    }
+                val targetUnavailable = invalid || current == null || current.password ||
+                    destination?.matches(current) != true
+                if (targetUnavailable) {
                     failedTarget()
-                    return
+                    if (clipboard?.canCopy() != true) {
+                        if (canRemember()) {
+                            val original = Dictionary.applyReplacements(service, text)
+                            if (!discarded) LastDictation.remember(service, original)
+                        }
+                        return
+                    }
                 }
-                val improve = destinationStyle?.takeIf { it.enabled && current.allowsProcessing }
-                    ?.let { it == BirdRecordingStyle.start(service, current.info, held) } == true
+                val improve = !targetUnavailable && current != null && current.allowsProcessing &&
+                    destinationStyle?.takeIf { it.enabled }
+                        ?.let { it == BirdRecordingStyle.start(service, current.info, held) } == true
                 transcript.deliver {
                     delivery.deliver(text, StylizationInputMode.CONFIRM, appendVoiceMarker = true,
                         plain = !improve,
@@ -150,8 +165,9 @@ internal class BirdDictationDelivery(
             } else {
                 text?.let { marker.accept(it)?.let { chunk -> insertStream(Dictionary.applyReplacements(service, chunk)) } }
                 marker.flush(true)?.let { insertStream(Dictionary.applyReplacements(service, it)) }
-                marker.suffix(true)?.let { insertStream(it) }
+                marker.suffix(true)?.let { insertStream(it, recoverOnFailure = false) }
             }
+            if (!discarded) clipboard?.publish()
         } finally { transcript.connection?.close() }
     }
 }

@@ -6,10 +6,13 @@ import android.content.Context
 import android.database.ContentObserver
 import android.database.Cursor
 import android.net.Uri
+import android.os.Binder
 import android.os.Bundle
+import android.os.Process
 import com.govorun.lite.LiteApp
 import com.govorun.lite.overlay.KeyboardBirdPreferences
 import com.govorun.lite.stylization.ManualTextStyles
+import com.govorun.lite.transcriber.DictionaryRuleEditor
 import com.govorun.lite.model.settings.UiThemeMode
 import com.govorun.lite.util.UiAppearance
 import com.govorun.lite.util.UiAppearancePrefs
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import ru.govorun.keyboard.DictationTermResult
 import ru.govorun.keyboard.KeyboardToolbarSnapshot
 
 /** The IME's toolbar editor can access app-owned settings without an active editor. */
@@ -45,6 +49,11 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
                 app.mainExecutor.execute(app::keyboardSettingsChanged)
                 Bundle().apply { putBoolean(SAVED, saved) }
             }
+            ADD_DICTATION_TERM -> {
+                if (Binder.getCallingUid() != Process.myUid() || arg == null) return null
+                val result = DictionaryRuleEditor.addSelectedTerm(context, arg)
+                Bundle().apply { putString(TERM_RESULT, result.name) }
+            }
             else -> super.call(method, arg, extras)
         }
     }
@@ -60,6 +69,8 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
         private const val READ = "read"
         private const val READ_APPEARANCE = "readAppearance"
         private const val SET_BIRD_SIDE = "setBirdSide"
+        private const val ADD_DICTATION_TERM = "addDictationTerm"
+        private const val TERM_RESULT = "termResult"
         private const val BIRD_ON_LEFT = "birdOnLeft"
         private const val SAVED = "saved"
 
@@ -83,6 +94,10 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
             context.contentResolver.call(uri(context), READ, null, null)?.let {
                 KeyboardToolbarSnapshot(it.readStyles(), it.getBoolean(BIRD_ON_LEFT), it.getBoolean("selfHostedStyles"))
             }
+
+        internal fun addDictationTerm(context: Context, term: String): DictationTermResult =
+            context.contentResolver.call(uri(context), ADD_DICTATION_TERM, term, null)
+                ?.getString(TERM_RESULT)?.let(DictationTermResult::valueOf) ?: DictationTermResult.FAILED
 
         internal fun setBirdOnLeft(context: Context, onLeft: Boolean): Boolean =
             context.contentResolver.call(uri(context), SET_BIRD_SIDE, null,

@@ -93,9 +93,8 @@ internal class TypingDictionaries(private val context: Context, private val work
 
     private fun loadRanker(lexicon: TypedLexicon): RussianCorrectionRanker? = try {
         TypingCompletionData.context(context.assets)?.let { wordContext ->
-            loadRussianCorrectionModel(lexicon, wordContext, TypingCompletionData.conversation(context.assets)) {
-                context.assets.open("keyboard/russian-$it")
-            }
+            loadRussianCorrectionModel(lexicon, wordContext, TypingCompletionData.conversation(context.assets),
+                TypingCompletionData.literalForms(context.assets)) { context.assets.open("keyboard/russian-$it") }
         }
     } catch (error: IOException) {
         Log.w("GovorunDictionary", "Russian correction model unavailable", error)

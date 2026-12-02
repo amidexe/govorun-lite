@@ -9,17 +9,17 @@ packaged-native = []
 # Historical build tools supply the v3 model unless v4 is selected explicitly.
 default = ["gigaam-v3"]
 gigaam-v3 = ["govorun-os-runtime/benchmark"]
-gigaam-v4 = ["govorun-os-runtime/gigaam-v4", "govorun-os-runtime/benchmark-tools"]
+gigaam-v4 = ["govorun-core/gigaam-v4", "govorun-os-runtime/gigaam-v4", "govorun-os-runtime/benchmark-tools"]
 custom-protocol = ["tauri/custom-protocol"]
 private-fixtures = ["govorun-core/private-fixtures"]
 
 [build-dependencies]
-tauri-build = { version = "=2.6.3", features = [] }
+tauri-build = { version = "=2.7.6", features = [] }
 resvg = { version = "=0.48.1", default-features = false }
 
 [dependencies]
 uuid = { version = "=1.26.1", features = ["v4"] }
-tauri = { version = "=2.11.5", features = ["tray-icon"] }
+tauri = { version = "=2.12.7", features = ["tray-icon"] }
 tauri-plugin-single-instance = "=2.4.3"
 govorun-core = { path = "../../shared/core" }
 miniz_oxide = "=0.8.9"
@@ -33,7 +33,7 @@ sha2 = "=0.10.9"
 dirs = "=6.0.0"
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls", "system-proxy"] }
 url = "=2.5.8"
-tauri-plugin-updater = { version = "=2.11.0", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 base64 = "=0.22.1"
 govorun-document-store = { path = "../../shared/document-store" }
 

@@ -26,14 +26,24 @@
       "name": "GigaAM v3",
       "spdx": "MIT",
       "copyright": "Copyright © 2024 GigaChat Team",
-      "url": "https://github.com/salute-developers/GigaAM"
+      "url": "https://github.com/salute-developers/GigaAM",
+      "model": "v3"
+    },
+    {
+      "id": "license-3",
+      "name": "GigaAM v4",
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2026 Giga",
+      "url": "https://huggingface.co/ai-sage/GigaAM-v4",
+      "model": "v4"
     },
     {
       "id": "license-4",
       "name": "transcribe.cpp v0.2.1",
       "spdx": "MIT",
       "copyright": "Copyright © 2026 The transcribe.cpp authors",
-      "url": "https://github.com/handy-computer/transcribe.cpp"
+      "url": "https://github.com/handy-computer/transcribe.cpp",
+      "model": "v3"
     },
     {
       "id": "license-5",
@@ -44,7 +54,7 @@
     },
     {
       "id": "license-6",
-      "name": "ONNX Runtime 1.23.2",
+      "name": "ONNX Runtime 1.24.4",
       "spdx": "MIT",
       "copyright": "Copyright © Microsoft Corporation",
       "url": "https://github.com/microsoft/onnxruntime"
@@ -63,28 +73,40 @@
       "name": "GigaAM v3",
       "spdx": "MIT",
       "copyright": "Copyright (c) 2024 GigaChat Team",
-      "url": "https://github.com/salute-developers/GigaAM"
+      "url": "https://github.com/salute-developers/GigaAM",
+      "model": "v3"
+    },
+    {
+      "id": "gigaam",
+      "name": "GigaAM v4",
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2026 Giga",
+      "url": "https://huggingface.co/ai-sage/GigaAM-v4",
+      "model": "v4"
     },
     {
       "id": "transcribe",
       "name": "transcribe.cpp",
       "spdx": "MIT",
       "copyright": "Copyright (c) 2026 The transcribe.cpp authors",
-      "url": "https://github.com/handy-computer/transcribe.cpp"
+      "url": "https://github.com/handy-computer/transcribe.cpp",
+      "model": "v3"
     },
     {
       "id": "ggml",
       "name": "ggml",
       "spdx": "MIT",
       "copyright": "Copyright (c) 2023–2026 The ggml authors",
-      "url": "https://github.com/ggml-org/ggml"
+      "url": "https://github.com/ggml-org/ggml",
+      "model": "v3"
     },
     {
       "id": "miniz",
       "name": "miniz",
       "spdx": "MIT",
       "copyright": "Copyright 2013–2014 RAD Game Tools and Valve Software; 2010–2014 Rich Geldreich and Tenacious Software LLC",
-      "url": "https://github.com/richgel999/miniz"
+      "url": "https://github.com/richgel999/miniz",
+      "model": "v3"
     },
     {
       "id": "sherpa",

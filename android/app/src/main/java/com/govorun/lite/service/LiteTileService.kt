@@ -1,6 +1,7 @@
 package com.govorun.lite.service
 
 import android.app.PendingIntent
+import android.content.Intent
 import android.os.Build
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
@@ -28,20 +29,7 @@ class LiteTileService : TileService() {
     }
 
     private fun openAccessibilitySettings() {
-        val intent = com.govorun.lite.util.AccessibilityHelper
-            .buildOpenAccessibilityIntent(this)
-        // TileService → startActivityAndCollapse is mandatory on Android
-        // 14+ (background-activity-start restrictions); plain startActivity
-        // silently no-ops there.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val pending = PendingIntent.getActivity(
-                this, 0, intent, PendingIntent.FLAG_IMMUTABLE
-            )
-            startActivityAndCollapse(pending)
-        } else {
-            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
-            startActivityAndCollapse(intent)
-        }
+        launchFromTile(com.govorun.lite.util.AccessibilityHelper.buildOpenAccessibilityIntent(this))
     }
 
     private fun refreshTileState() {
@@ -68,5 +56,15 @@ class LiteTileService : TileService() {
         }
         tile.stateDescription = tile.subtitle
         tile.updateTile()
+    }
+}
+
+internal fun TileService.launchFromTile(intent: Intent) {
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+    } else {
+        @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
+        startActivityAndCollapse(intent)
     }
 }

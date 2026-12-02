@@ -57,6 +57,7 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     internal var visible = false
     internal var password = false
     internal var privateMode = false
+    @Volatile internal var inlineSpellingLanguage: String? = null
     internal val russianContextTail = Regex("""(?<![\p{L}\p{N}])([а-яё]{1,64})[ \t]*$""", RegexOption.IGNORE_CASE)
     internal var capsLock = false
     internal var shift = false
@@ -70,6 +71,19 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     internal var spaceTap: SpaceTap? = null
     internal val gestures = EditorGestures()
     internal val suggestionFilter by lazy { KeyboardProfanityFilter(assets) }
+    private val systemDictionaryState = lazy {
+        SystemUserDictionary(contentResolver, main) {
+            typedSuggestions.discardBoundary()
+            if (visible && surfaceInitialized) {
+                if (suggestions.offer.systemWords.isNotEmpty()) {
+                    suggestions.clearWords()
+                    refreshBar()
+                }
+                scheduleTypedRefresh()
+            }
+        }
+    }
+    internal val systemDictionary by systemDictionaryState
     private val reloadAppearance = Runnable {
         if (::surface.isInitialized) {
             val russian = Appearance.prefs(this).getString("language", "ru") != "en"
@@ -80,9 +94,14 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
         if (key == HardwareKeyboardMode.PREF || key == null) main.post { onHardwareKeyboardModeChanged() }
         if (key == COMPACT_IN_LANDSCAPE || key == FLOATING_LANDSCAPE_DOCK || key == FLOATING_AUTO_COLLAPSE) main.post { refreshKeyboardSettings() }
         if (key == KEY_RECORDING_EFFECT) main.post { refreshBar() }
+        if (key == KeyboardPreferences.SYSTEM_USER_DICTIONARY || key == null) main.post { refreshSystemDictionary() }
         if (key == INLINE_AUTOFILL && !prefs.getBoolean(INLINE_AUTOFILL, false)) clearInlineAutofill()
-        if(key in listOf("mode","color","numbers","borders",KeyboardPreferences.HEIGHT,"hints","language",KeyboardPreferences.FONT,EMOJI_KEY_IN_LETTERS,FLOATING_LANDSCAPE_DOCK)) {
+        if(key in listOf("mode","color","numbers","borders",KeyboardPreferences.HEIGHT,"language",KeyboardPreferences.FONT,EMOJI_KEY_IN_LETTERS,FLOATING_LANDSCAPE_DOCK)) {
             main.removeCallbacks(reloadAppearance);main.post(reloadAppearance)
+        }
+        if (key in listOf(KeyboardPreferences.DIGIT_HINTS, KeyboardPreferences.SYMBOL_HINTS,
+                KeyboardPreferences.LONG_PRESS_DIGITS, KeyboardPreferences.SYMBOL_HOLD_MS)) {
+            main.post { if (::surface.isInitialized) surface.invalidate() }
         }
         if (key == TrailStyle.PREF) main.post { if (::root.isInitialized) root.invalidate() }
         if(key=="learn_words")main.post { PersonalDictionary.invalidatePendingLearning(this);revision++;clearSlate() }
@@ -144,11 +163,18 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
         inputMeter.start(info, restarting && identity != null && identity == editorIdentity)
         editorIdentity = identity
         invalidateEditor(preserveTypedWord = resumed); voice.stop()
-        if (resumed) currentInputConnection?.let(::prepareTypedBoundary)
         password = isKeyboardPasswordInput(info?.inputType ?: 0)
         privateMode = password || (info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        refreshSystemDictionary()
+        if (resumed) currentInputConnection?.let(::prepareTypedBoundary)
         if (privateMode) discardRecentLearning()
         if (!restarting || !visible) resetShift()
+    }
+
+    private fun refreshSystemDictionary() {
+        val enabled = KeyboardPreferences.systemUserDictionaryEnabled(Appearance.prefs(this))
+        if (enabled && !privateMode && KeyboardTextContext.allowsPersonalLearning(currentInputEditorInfo)) systemDictionary.refresh()
+        else if (!enabled && systemDictionaryState.isInitialized()) systemDictionary.disable()
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -398,6 +424,7 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
             main.removeCallbacks(reloadAppearance)
             main.removeCallbacks(refreshTyped)
             main.removeCallbacks(flushPersonalContinuations)
+            if (systemDictionaryState.isInitialized()) systemDictionary.close()
             typedSuggestions.close()
             historyLearning.discardPending()
             learningWorker.shutdown()

@@ -51,7 +51,9 @@ internal fun KeyboardService.commitSpace(ic: InputConnection, previous: SpaceTap
 
 internal fun KeyboardService.moveCursor(steps: Int) {
     val ic = currentInputConnection ?: return
-    if (!backspace.release(ic) || !gestures.moveCursor(epoch, ic, steps)) return
+    val starting = !gestures.movingCursor
+    if (starting && !backspace.release(ic)) return
+    if (!gestures.moveCursor(epoch, ic, steps) || !starting) return
     editing.clearTypingOffer()
     revision++; spaceTap = null; clearSlate()
 }

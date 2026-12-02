@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard.ui
 
+import android.content.SharedPreferences
 import ru.govorun.keyboard.*
 
 internal fun KeyboardSurface.holdsLanguage(key: String?) =
@@ -9,14 +10,17 @@ internal fun KeyboardSurface.holdsLanguage(key: String?) =
 internal fun KeyboardSurface.holdsEmoji(key: String?) =
     wordSwipeLayout && (key == "Эмодзи" || key == "," && !emojiKey)
 
+internal fun KeyboardSurface.letterHoldDigits(prefs: SharedPreferences) =
+    !numberRow && prefs.getBoolean(KeyboardPreferences.LONG_PRESS_DIGITS, true)
+
 internal fun KeyboardSurface.symbolVariants(key: KeyArea): SymbolVariants? {
-    if (emoji || numeric || KeyboardPreferences.symbolHoldMs(Appearance.prefs(context)) == 0) return null
+    val prefs = Appearance.prefs(context)
+    if (emoji || numeric || KeyboardPreferences.symbolHoldMs(prefs) == 0) return null
     if (page != KeyboardPage.LETTERS) return KeyboardSymbolAlternates.find(page, russian, key.value)
     if (key.value.singleOrNull()?.isDigit() == true) {
         return KeyboardSymbolAlternates.find(KeyboardPage.SYMBOLS, russian, key.value)
     }
-    val digits = !numberRow && Appearance.prefs(context).getBoolean(KeyboardPreferences.LONG_PRESS_DIGITS, true)
-    return KeyboardLetterAlternates.find(key.value, russian, digits)
+    return KeyboardLetterAlternates.find(key.value, russian, letterHoldDigits(prefs))
 }
 
 internal fun KeyboardSurface.showSymbolAlternates(key: KeyArea): Boolean {

@@ -9,11 +9,13 @@ import ru.govorun.keyboard.*
 import ru.govorun.keyboard.KeyboardService.SwipeRequest
 import ru.govorun.keyboard.suggestions.KeyboardLearning
 import ru.govorun.keyboard.suggestions.SuggestionOffer
+import ru.govorun.keyboard.suggestions.systemWords
 import ru.govorun.keyboard.ui.KeyboardPreferences
 import ru.govorun.keyboard.ui.MAX_KEYBOARD_SUGGESTIONS
 import ru.govorun.keyboard.ui.continueTypingEdit
 import ru.govorun.keyboard.ui.refreshBar
 import ru.govorun.keyboard.ui.resetTools
+import ru.govorun.swipecore.GestureInput
 
 internal fun KeyboardService.recognize(points: List<TracePoint>) {
     if (password || !visible || points.size < 2) return
@@ -61,13 +63,25 @@ private fun KeyboardService.startSwipe(request: SwipeRequest) {
     } else emptyList()
     val upper = surface.upper; val allCaps=capsLock;val userCase=shift||capsLock; status = "Распознаю слово…"; refreshBar()
     val inputType = currentInputEditorInfo?.inputType ?: 0
+    val dictionary = systemWords(language)
     decodeWorker.execute {
         val displayName = properNames.formatter(language, inputType)
         val engine = if (prefs.getBoolean(KeyboardPreferences.WORD_SWIPE, true))
             withSwipeDecoder { swipeSession.engine(language) } else null
-        val decoded = engine?.let { withSwipeDecoder { it.decodeResult(request.points, request.bounds, personalize, history) } }
         val allowed: (String) -> Boolean = { suggestionFilter.visible(it, filter) }
-        val guesses = decoded?.words.orEmpty().filter(allowed)
+        val alphabet = if (language == "ru") GestureInput.ALPHABET else GestureInput.ENGLISH_ALPHABET
+        val explicitWords = dictionary.swipeCandidates(alphabet, swipeEndpointKeys(request.points.first(), request.bounds),
+            swipeEndpointKeys(request.points.last(), request.bounds), includeShortcuts = !lookup) {
+            allowed(it) && !KeyboardLearning.ignored(this, it)
+        }.toSet()
+        val decoded = engine?.let { withSwipeDecoder {
+            it.decodeResult(request.points, request.bounds, personalize, history, explicitWords.toList())
+        } }
+        val deliberateShortcut = if (decoded != null && !lookup && explicitWords.any(dictionary::hasSwipeShortcut)) {
+            swipeAnchorWord(request.points, request.bounds)
+                ?.takeIf { it in explicitWords && dictionary.hasSwipeShortcut(it) }
+        } else null
+        val guesses = (listOfNotNull(deliberateShortcut) + decoded?.words.orEmpty()).distinct().filter(allowed)
         val recognized = guesses.firstOrNull()
         val completions = if (lookup && recognized != null)
             withSwipeDecoder { engine?.lookupCompletions(recognized, personalize, allowed) }.orEmpty() else emptyList()
@@ -82,7 +96,9 @@ private fun KeyboardService.startSwipe(request: SwipeRequest) {
                 session != epoch -> 1; rev != revision -> 2; !visible -> 3
                 !ownsEditor(field) -> 4; else -> 0
             }
-            val words = guesses.filterNot { KeyboardLearning.ignored(this, it) }
+            val currentDictionary = systemWords(language)
+            val words = guesses.filter { !KeyboardLearning.ignored(this, it) &&
+                (it !in explicitWords || currentDictionary.contains(it) || !lookup && currentDictionary.hasSwipeShortcut(it)) }
             val prefix = if (lastDecodeRejection != 0) null
                 else if (words.isEmpty()) EditorOps.SwipePrefix().takeIf { EditorOps.position(ic) == selection }
                 else EditorOps.swipeCommitPrefix(ic, selection, currentInputEditorInfo?.inputType ?: 0)
@@ -100,12 +116,14 @@ private fun KeyboardService.startSwipe(request: SwipeRequest) {
                 return@post
             }
             val capitalize = upper || (prefix.sentenceStart && Appearance.prefs(this).getBoolean(KeyboardPreferences.CAPITALS, true))
+            val chosen = words.first()
+            val expansion = if (lookup) null else currentDictionary.shortcutExpansion(chosen)
             fun format(word: String): String {
+                if (word == chosen && expansion != null) return expansion
                 if (allCaps) return word.uppercase(java.util.Locale.ROOT)
-                val display = displayName(word)
+                val display = if (word in explicitWords) word else displayName(word)
                 return if (capitalize) display.replaceFirstChar(Char::uppercase) else display
             }
-            val chosen = words.first()
             val displayOrder = if (lookup && chosen == recognized) {
                 (listOf(chosen) + completions).filterNot { KeyboardLearning.ignored(this, it) }
                     .distinctBy { it.lowercase(java.util.Locale.ROOT) }.take(MAX_KEYBOARD_SUGGESTIONS)
@@ -113,7 +131,7 @@ private fun KeyboardService.startSwipe(request: SwipeRequest) {
             val displayed = displayOrder.sortedBy { suggestionFilter.demoted(it, chosen) }
             val alternatives = if (lookup) words.filter { candidate -> displayed.none { it.equals(candidate, true) } }
                 .sortedBy { suggestionFilter.demoted(it) } else emptyList()
-            val formatted = displayed.map(::format)
+            val formatted = displayed.map(::format).distinct()
             val inserted = prefix.text + formatted.first()
             if (ic.commitText(inserted, 1)) {
                 inputMeter.swipeWord(formatted.first())
@@ -129,7 +147,15 @@ private fun KeyboardService.startSwipe(request: SwipeRequest) {
                     words = if (show) formatted else emptyList(),
                     swipeAlternatives = if (show) alternatives.map(::format) else emptyList(),
                     alternateSpelling = visibleSpelling?.let(::format),
-                    learningWords = if (privateMode) emptyMap() else offered.associateBy(::format) { if (userCase) format(it) else it },
+                    learningWords = if (privateMode) emptyMap() else offered.associateBy(::format) {
+                        when {
+                            it == chosen && expansion != null -> expansion
+                            userCase && it !in explicitWords -> format(it)
+                            else -> it
+                        }
+                    },
+                    systemWords = if (show) offered.filter { it in explicitWords || it == chosen && expansion != null }
+                        .mapTo(mutableSetOf(), ::format) else emptySet(),
                 )
                 shift = false; status = "Готово"; refreshCase(); refreshBar()
                 scheduleAlias(ic)

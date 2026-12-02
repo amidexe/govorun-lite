@@ -20,6 +20,7 @@ import com.adamglin.phosphoricons.regular.Waveform
 import com.adamglin.phosphoricons.regular.AppWindow
 import com.adamglin.phosphoricons.regular.BookOpenText
 import com.adamglin.phosphoricons.regular.CreditCard
+import com.adamglin.phosphoricons.regular.Copy
 import com.adamglin.phosphoricons.regular.DeviceMobile
 import com.adamglin.phosphoricons.regular.FileText
 import com.adamglin.phosphoricons.regular.Globe
@@ -147,6 +148,17 @@ internal fun DictationSettings(
         }
     }
     SettingsSection("После диктовки") {
+        if (state.dictationSurface == DictationSurface.BIRD && !state.needsSurfaceChoice) {
+            SettingsSwitchRow(
+                icon = PhosphorIcons.Regular.Copy,
+                title = stringResource(R.string.settings_copy_bird_dictation),
+                summary = stringResource(R.string.settings_copy_bird_dictation_description),
+                checked = state.copyBirdDictationOnFailure,
+                enabled = !state.storageUnavailable,
+                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetCopyBirdDictationOnFailure(it))) },
+            )
+            SettingsDivider()
+        }
         ChoiceValueRow(
             icon = PhosphorIcons.Regular.Timer,
             title = "Выгружать модель из памяти",

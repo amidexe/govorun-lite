@@ -28,6 +28,9 @@ internal fun KeyboardSurface.layoutKeys() {
         invalidate(); return
     }
 
+    val rowHeights = typingRows
+    val numberHeight = if (numberRow) KeyboardGeometry.numberHeight(rowHeight, resources) else 0f
+    val mainRowsHeight = rowHeights.letterHeight + numberHeight
     val numericRows = when (numericKeyboard) {
         NumericKeyboard.NUMBER -> listOf(
             listOf("1", "2", "3", "-"),
@@ -45,7 +48,7 @@ internal fun KeyboardSurface.layoutKeys() {
         null -> null
     }
     if (numericRows != null) {
-        val numericRowHeight = (mainRowsHeight + KeyboardGeometry.bottomHeight(rowHeight, resources)) / numericRows.size
+        val numericRowHeight = (mainRowsHeight + rowHeights.bottom) / numericRows.size
         for (values in numericRows) row(values, height = numericRowHeight)
         invalidate()
         return
@@ -55,14 +58,14 @@ internal fun KeyboardSurface.layoutKeys() {
     fun chars(value: String) = value.map { it.toString() }
     when (page) {
         KeyboardPage.LETTERS -> {
-            if (numberRow) row(chars("1234567890"), weights = KeyboardGeometry.numberWeights(resources), height = KeyboardGeometry.numberHeight(rowHeight, resources))
+            if (numberRow) row(chars("1234567890"), weights = KeyboardGeometry.numberWeights(resources), height = numberHeight)
             letterTop = y
             val rows = if (russian) listOf("йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
                 else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-            row(chars(rows[0]), height = typingRowHeight)
-            row(chars(rows[1]), side = if (russian) 0f else .5f, height = typingRowHeight)
+            row(chars(rows[0]), height = rowHeights.first)
+            row(chars(rows[1]), side = if (russian) 0f else .5f, height = rowHeights.second)
             val outer = if (russian) 1.3f else 1.5f
-            row(listOf("⇧") + chars(rows[2]) + "⌫", listOf(outer) + rows[2].map { 1f } + outer, height = typingRowHeight)
+            row(listOf("⇧") + chars(rows[2]) + "⌫", listOf(outer) + rows[2].map { 1f } + outer, height = rowHeights.third)
             if (russian) {
                 val delete = keys.last().rect
                 val boundary = floor(delete.left)
@@ -105,7 +108,7 @@ internal fun KeyboardSurface.layoutKeys() {
     }
     val bottomWeights = if (page == KeyboardPage.NUMBER_PAD) listOf(1.5f, 1f, 4f / 3, 7f / 3, 4f / 3, 1f, 1.5f)
         else listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f)
-    row(bottom, bottomWeights, height = KeyboardGeometry.bottomHeight(rowHeight, resources))
+    row(bottom, bottomWeights, height = rowHeights.bottom)
     invalidate()
 }
 

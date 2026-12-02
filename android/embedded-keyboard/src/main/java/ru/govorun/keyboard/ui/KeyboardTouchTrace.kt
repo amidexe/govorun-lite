@@ -6,7 +6,6 @@ import android.os.*
 import android.view.*
 import android.view.accessibility.*
 import kotlin.math.*
-import ru.govorun.keyboard.editor.nearSpace
 import ru.govorun.keyboard.editor.spaceEntryDistance
 import ru.govorun.keyboard.KeyArea
 import ru.govorun.keyboard.KeyboardEmojiSettingsActivity
@@ -122,21 +121,9 @@ internal fun KeyboardSurface.recordMove(event: MotionEvent) {
 private fun KeyboardSurface.recordSample(x: Float, y: Float, time: Long) {
     visualTrail.add(x, y, time)
     if (edgeStart && !swiping && !movedSpace) {
-        val key = down
-        if (key?.value == "Пробел" && !nearSpace(key, x, y)) {
-            spaceCursorBlocked = true
-            spaceAbandoned = true
-        }
         if (abs(y - downY) < spaceEntryDistance() || y < letterTop || y >= letterBottom ||
             keys.none { it.rect.contains(x, y) && isLetter(it) }
         ) return
-        if (movedSpace) {
-            movedSpace = false
-            if (!finishCursor(true)) {
-                edgeStart = false
-                return
-            }
-        }
         // Keep the model's starting point in the letter grid. The visual trail has its own history.
         trace.clear()
         swiping = true

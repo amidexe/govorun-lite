@@ -1,8 +1,10 @@
-Говорун для macOS 2.1.88 — native SDK, модели, шрифт и иконки Tauri-пакета.
+Говорун для macOS — native SDK, модели, шрифт и иконки Tauri-пакета.
 Полные Rust/npm notices — DESKTOP_THIRD_PARTY_LICENSES.txt в пакете
 (исходник desktop/THIRD_PARTY_LICENSES.txt). sherpa-onnx связан статически для VAD.
 
-Говорун для macOS использует следующие сторонние компоненты:
+Версия GigaAM для этой сборки указана в разделе «Компоненты».
+В сборках с GigaAM v4 уведомления для весов, декодера и словаря приведены
+в разделе «GigaAM v4 RNN-T» файла MODEL_THIRD_PARTY_LICENSES.txt.
 
 ─────────────────────────────────────────────────────────────────────────────
 Geist Variable Font
@@ -44,7 +46,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ─────────────────────────────────────────────────────────────────────────────
-transcribe.cpp v0.2.1 (includes ggml and miniz)
+transcribe.cpp v0.2.1 (includes ggml and miniz, только в сборках с GigaAM v3)
 https://github.com/handy-computer/transcribe.cpp
 ─────────────────────────────────────────────────────────────────────────────
 The exact bundled archive is verified by SHA-256 in Makefile. Its notices are
@@ -146,7 +148,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ─────────────────────────────────────────────────────────────────────────────
-GigaAM v3 (NeMo Transducer)
+Уведомление для сборок с GigaAM v3 (NeMo Transducer)
 https://github.com/salute-developers/GigaAM
 ─────────────────────────────────────────────────────────────────────────────
 MIT License

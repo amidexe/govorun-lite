@@ -2,6 +2,7 @@
 package ru.govorun.keyboard.suggestions
 
 import android.view.inputmethod.SurroundingText
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,10 +66,13 @@ internal fun KeyboardService.suggestTypedWord(
         !rawBefore.endsWith(accepted.word))) { clearSlate(); return }
     // A picked word is complete even while its trailing space is still virtual.
     val before = if (accepted != null) "$rawBefore " else rawBefore
+    val language = if (surface.russian) "ru" else "en"
+    val shortcut = if (accepted == null && !revise && selection != null && selection.first == selection.second)
+        systemWords(language).shortcutAtEnd(rawBefore) else null
     val recentDigit = typedDigit?.let {
         it.connection === ic && selection == (it.end to it.end) && rawBefore.endsWith(it.word)
     } == true
-    val code = if (accepted == null && learningAllowed() && (recentDigit || !revise && backspace.ownsWord(ic))) {
+    val code = if (shortcut == null && accepted == null && learningAllowed() && (recentDigit || !revise && backspace.ownsWord(ic))) {
         PersonalSpellings.codeAtEnd(rawBefore, around?.offset == 0 && rawBefore.length < 128, surface.russian)
             ?.takeIf(::canLearnCandidate)
     } else null
@@ -82,7 +86,7 @@ internal fun KeyboardService.suggestTypedWord(
     val range = if (revise && around != null) ru.govorun.input.AospWordRange.atCursor(
         around.text, around.selectionStart, around.selectionEnd, around.offset, 128) else null
     if (revise && range == null) { suggestions.clearWords(); refreshBar(); return }
-    val prefix = range?.word ?: before.takeLastWhile {
+    val prefix = range?.word ?: shortcut ?: before.takeLastWhile {
         it.isLetter() || it == '\'' || surface.russian && it == '-'
     }.trimStart('-')
     val suffix = range?.let { it.word.substring(it.cursor - it.start) }.orEmpty()
@@ -96,7 +100,6 @@ internal fun KeyboardService.suggestTypedWord(
     val textContext = if (isKeyboardLookup(currentInputEditorInfo)) {
         KeyboardTextContext.Context(emptyList(), opening = false, allowsPersonalContinuations = false, lookup = true)
     } else analyzed
-    val language = if (surface.russian) "ru" else "en"
     val session = epoch; val rev = revision
     val personalize = learningAllowed()
     val filter = prefs.getBoolean(KeyboardPreferences.PROFANITY, true)
@@ -108,10 +111,19 @@ internal fun KeyboardService.suggestTypedWord(
     val allCharacters = type and android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS != 0 &&
         prefs.getBoolean(KeyboardPreferences.CAPITALS, true)
     val capitals = capsLock || allCharacters || (prefix.length > 1 && prefix.all(Char::isUpperCase))
-    fun deliver(formatted: List<String>, words: List<String>, recommendation: String?, completionFirst: Boolean) {
+    val canAddWord = accepted == null && selection != null && selection.first == selection.second &&
+        canUseSystemDictionary() && !textContext.lookup && isDictionaryWord(language, prefix)
+    fun deliver(formatted: List<String>, words: List<String>, recommendation: String?, completionFirst: Boolean,
+        unknownWord: Boolean) {
         if (session != epoch || rev != revision || !visible || currentInputConnection !== ic) return
         val current = EditorCommands.surrounding(ic, 128, 1)
         if (current?.let { it.offset + it.selectionStart to it.offset + it.selectionEnd } != selection) return
+        val dictionary = systemWords(language)
+        val system = dictionary.completions(prefix, MAX_KEYBOARD_SUGGESTIONS) {
+            suggestionFilter.visible(it, filter) && !KeyboardLearning.ignored(this, it)
+        }
+        val displayed = if (system.isEmpty()) formatted else (system + formatted)
+            .distinctBy { it.lowercase(Locale.ROOT) }.take(MAX_KEYBOARD_SUGGESTIONS)
         val original = prefix.takeIf {
             personalize && learningAllowed() && it.length >= 2 &&
                 backspace.supportsWords(currentInputEditorInfo, privateMode) &&
@@ -122,17 +134,17 @@ internal fun KeyboardService.suggestTypedWord(
         wordEdit.track(prefix, selection?.takeIf { it.first == it.second }?.first, suffix)
         val withOriginal = original?.let {
             // Retain the user's exact spelling and the order of contextual alternatives.
-            if (original in formatted) formatted
-            else formatted.toMutableList().apply {
-                add(if (completionFirst && isNotEmpty()) 1 else 0, original)
+            if (original in displayed) displayed
+            else displayed.toMutableList().apply {
+                add(if ((completionFirst || system.isNotEmpty()) && isNotEmpty()) 1 else 0, original)
             }.take(MAX_KEYBOARD_SUGGESTIONS)
-        } ?: formatted
+        } ?: displayed
         val visible = if (originalBeforeCorrection == null) withOriginal else
             (listOf(originalBeforeCorrection) + withOriginal.filterNot { it == originalBeforeCorrection }).take(MAX_KEYBOARD_SUGGESTIONS)
         val continuation = textContext.personalHistory.takeIf {
             it.isNotEmpty() && textContext.allowsPersonalContinuations && personalize && learningAllowed()
         }?.let { ContinuationChoice(it, PersonalDictionary.profile(this).continuations.generation()) }
-        val visibleCorrection = recommendation?.takeIf { it in visible }
+        val visibleCorrection = recommendation?.takeIf { it in visible && it !in system && !dictionary.protects(prefix) }
         if (current != null && !revise && accepted == null && suffix.isEmpty() &&
             visibleCorrection != null && visibleCorrection != prefix) {
             backspace.offerWord(ic, prefix, current)
@@ -143,6 +155,13 @@ internal fun KeyboardService.suggestTypedWord(
             recommendation = visibleCorrection,
             learningWords = if (personalize) formatted.zip(words).toMap() else emptyMap(),
             continuation = continuation,
+            systemWords = system.filterTo(mutableSetOf()) { it in visible },
+            dictionaryWord = if (canAddWord && canUseSystemDictionary() && !dictionary.protects(prefix) &&
+                (unknownWord || prefix in visible && prefix == original)) {
+                val caret = checkNotNull(selection).first
+                DictionaryWord(prefix, language, caret - (prefix.length - suffix.length), caret + suffix.length,
+                    rev, showDirectly = unknownWord)
+            } else null,
         )
         refreshBar()
     }
@@ -151,13 +170,22 @@ internal fun KeyboardService.suggestTypedWord(
         backspace.typedEvidence(ic)?.takeIf { it.word == prefix }
             ?.let { if (language == "ru") it else it.copy(history = emptyList()) }
     } else null
-    typedSuggestions.request(language, prefix, textContext, type, personalize, filter, capitals, taps, correction, ::deliver)
+    typedSuggestions.request(language, prefix, textContext, type, personalize, filter, capitals, taps, correction,
+        checkDictionaryWord = canAddWord && revise, deliver = ::deliver)
 }
 
 internal fun KeyboardService.commitCandidate(word: String) {
     val ic = currentInputConnection ?: return
     val offer = suggestions.offer
     val previous = wordEdit.word ?: return
+    val language = if (surface.russian) "ru" else "en"
+    val selectedFromSystem = word in offer.systemWords
+    if (selectedFromSystem) {
+        val dictionary = systemWords(language)
+        val current = if (wordEdit.undo != null) dictionary.contains(offer.learningWords[word] ?: word)
+            else dictionary.offers(previous, word)
+        if (!current) { clearSlate(); return }
+    }
     val caret = wordEdit.end ?: return
     val left = previous.dropLast(wordEdit.suffix.length)
     val anchor = suggestions.accepted?.takeIf { previous.isEmpty() }
@@ -178,7 +206,6 @@ internal fun KeyboardService.commitCandidate(word: String) {
         return
     }
     if (!backspace.release(ic)) return
-    val language = if (surface.russian) "ru" else "en"
     val correction = wordEdit.replacement?.takeIf { it.text == previous && validReplacement(it, ic) }
     val baseline = correction?.baseline ?: wordEdit.baseline
     val reviewed = reviewableCorrections.lastOrNull {
@@ -219,7 +246,7 @@ internal fun KeyboardService.commitCandidate(word: String) {
         continueTypingEdit(inserted.codePointCount(0, inserted.length) - previous.codePointCount(0, previous.length), end)
     }
     inputMeter.suggestion(previous, word, wordEdit.undo != null || correction != null, anchor != null)
-    if (explicit || word != previous || correction != null)
+    if (!selectedFromSystem && (explicit || word != previous || correction != null))
         rememberWord(language, learned, baseline, explicit = explicit, continuation = continuation, safeContext = context)
     if (choosingTypedSpelling && context != null && PersonalSpellings.accepts(word, surface.russian))
         rememberExactSpelling(language, word)

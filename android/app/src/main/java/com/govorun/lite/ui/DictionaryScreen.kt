@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Duotone
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.SquaresFour
 import com.adamglin.phosphoricons.duotone.Info
 import com.govorun.lite.R
 import com.govorun.lite.transcriber.DictionaryRuleEditor
@@ -32,6 +34,7 @@ import com.product.ui.ProductLongTextScreen
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
 import com.product.ui.ProductTopAction
+import com.product.ui.SettingsLinkRow
 import com.product.ui.SettingsSection
 import com.product.ui.SettingsSwitchRow
 import com.product.ui.productScreenPadding
@@ -45,10 +48,11 @@ internal fun DictionaryScreen(
     onBack: () -> Unit,
     onEnabled: (Boolean) -> Unit,
     onShowOnHome: (Boolean) -> Unit,
-    onSave: (String) -> Unit,
+    onSave: (String, String) -> Unit,
     onQuickSave: (String, String) -> Boolean,
     initialPhonetic: Boolean = false,
     onPhonetic: (Boolean) -> Unit = {},
+    onAddTile: (() -> Unit)? = null,
 ) {
     var value by rememberSaveable { mutableStateOf(initialText) }
     var savedValue by rememberSaveable { mutableStateOf(initialSavedText) }
@@ -130,6 +134,14 @@ internal fun DictionaryScreen(
                                 onShowOnHome(it)
                             },
                         )
+                        if (onAddTile != null) {
+                            ProductDivider()
+                            SettingsLinkRow(
+                                icon = PhosphorIcons.Regular.SquaresFour,
+                                title = stringResource(R.string.dict_tile_add),
+                                onClick = onAddTile,
+                            )
+                        }
                         ProductDivider()
                         Text(
                             "После входа правила замен синхронизируются между вашими устройствами.",
@@ -154,7 +166,7 @@ internal fun DictionaryScreen(
                             label = { Text("Одна замена на строку") },
                         )
                         Button(
-                            onClick = { onSave(value) },
+                            onClick = { onSave(savedValue, value) },
                             enabled = value != savedValue,
                             modifier = Modifier
                                 .fillMaxWidth()

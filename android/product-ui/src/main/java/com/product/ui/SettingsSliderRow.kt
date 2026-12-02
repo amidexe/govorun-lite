@@ -24,6 +24,7 @@ fun SettingsSliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     steps: Int,
+    onValueChangeFinished: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit,
 ) {
     Column(
@@ -50,6 +51,7 @@ fun SettingsSliderRow(
             },
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
             steps = steps,
         )

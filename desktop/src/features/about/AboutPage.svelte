@@ -21,6 +21,7 @@
   }
   const api = useDesktopApi();
   const info = useNativeSnapshot('about.snapshot', aboutSnapshot, 'about.changed');
+  const speechModel = $derived(info.value?.licenses.find((row) => row.name.startsWith('GigaAM '))?.name);
   let licenses = $state(false),
     error = $state(false),
     busy = $state(false);
@@ -107,7 +108,7 @@
 </section>
 <section class="surface">
   <h2>Компоненты</h2>
-  <p>GigaAM · Silero VAD</p>
+  <p>{speechModel ?? 'GigaAM'} · Silero VAD</p>
   <p class="secondary">Модель и средства локального распознавания</p>
   <button
     disabled={!info.value}
