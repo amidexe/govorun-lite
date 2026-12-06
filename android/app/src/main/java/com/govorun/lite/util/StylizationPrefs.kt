@@ -36,6 +36,8 @@ internal object StylizationPrefs {
 
     fun isEnabled(context: Context) = prefs(context).getBoolean(KEY_ENABLED, false)
 
+    fun automaticOptedOut(context: Context) = !prefs(context).getBoolean(KEY_ENABLED, true)
+
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
     }

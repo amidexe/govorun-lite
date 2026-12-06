@@ -1,3 +1,4 @@
+import java.net.URI
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -9,7 +10,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Source builds can omit the signing properties and produce an unsigned release.
+// Signing inputs stay outside source for private delivery. Source builds may
+// omit them and produce an unsigned release, while an explicit path must exist.
 val externalSigningProperties = providers.environmentVariable("GOVORUN_SIGNING_PROPERTIES_FILE").orNull
 val signingPropertiesFile = externalSigningProperties?.let { file(it) }
     ?: rootProject.file("keystore.properties")
@@ -20,14 +22,18 @@ val keystoreProps = Properties().apply {
     if (signingPropertiesFile.isFile) signingPropertiesFile.inputStream().use { load(it) }
 }
 
-// Optional local settings for public service origins. Explicit -P values take precedence.
+// Optional machine-local settings for closed test builds. local.properties
+// is gitignored and contains only public Govorun service origins. Explicit
+// -P values still take precedence.
 val localBuildProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) load(f.inputStream())
 }
 
 // Public origins for the account/statistics service and the isolated official
-// styles service. Empty values hide account-only UI in local builds.
+// styles service. These are routing configuration, not secrets. Empty values
+// keep source builds fully local and hide account-only UI until a closed-test
+// build explicitly supplies the endpoints.
 fun publicBuildUrl(name: String): String = providers.gradleProperty(name)
     .orElse(localBuildProps.getProperty(name, ""))
     .get()
@@ -49,6 +55,27 @@ val buildId = providers.gradleProperty("GOVORUN_BUILD_ID")
     ?: DateTimeFormatter.ofPattern("yyyyMMdd.HHmm'Z'")
         .withZone(ZoneOffset.UTC)
         .format(Instant.now())
+val keyboardTestVersionCode = providers.gradleProperty("govorunKeyboardTestVersionCode").orNull?.let { raw ->
+    requireNotNull(raw.toIntOrNull()?.takeIf { it in 1..2_100_000_000 }) {
+        "Invalid keyboard-test version code"
+    }
+}
+
+val keyboardTestFeed = providers.gradleProperty("govorunKeyboardTestFeed")
+    .orElse(providers.environmentVariable("GOVORUN_KEYBOARD_TEST_UPDATE_FEED")).orNull?.trim().orEmpty()
+val keyboardBetaFeed = providers.gradleProperty("govorunKeyboardBetaUpdateFeed").orNull?.trim().orEmpty()
+listOf(keyboardTestFeed, keyboardBetaFeed).filter(String::isNotEmpty).forEach { feed ->
+    val uri = URI(feed)
+    require(uri.scheme == "https" && uri.rawAuthority == "govorun.club" &&
+        !uri.rawPath.isNullOrEmpty() && uri.rawFragment == null && uri.rawQuery == null) {
+        "Keyboard-test feed must be HTTPS on govorun.club"
+    }
+}
+require(keyboardBetaFeed.isEmpty() ||
+    Regex("https://govorun\\.club/_updates/[0-9a-f]+/android/index\\.html").matches(keyboardBetaFeed)) {
+    "The beta feed must be the private Android download page"
+}
+
 require(Regex("^[0-9]{8}\\.[0-9]{4}Z$").matches(buildId)) {
     "GOVORUN_BUILD_ID must use the UTC format yyyyMMdd.HHmmZ"
 }
@@ -56,6 +83,7 @@ require(Regex("^[0-9]{8}\\.[0-9]{4}Z$").matches(buildId)) {
 val publicReleaseRequested = gradle.startParameter.taskNames.any {
     it.substringAfterLast(':').let { task -> task == "assembleRelease" || task == "bundleRelease" }
 }
+require(!publicReleaseRequested || (keyboardTestVersionCode == null && keyboardTestFeed.isEmpty()))
 require(!(billingDemoEnabled && publicReleaseRequested)) {
     "The local billing demo must be disabled in a public release build"
 }
@@ -72,8 +100,9 @@ android {
         applicationId = "com.govorun.lite"
         minSdk = 31
         targetSdk = 35
-        versionCode = 471
-        versionName = "2.2.29"
+        versionCode = 511
+        keyboardTestVersionCode?.let { versionCode = it }
+        versionName = "2.2.57"
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")
         buildConfigField("String", "ACCOUNT_API_URL", "\"$accountApiUrl\"")
         buildConfigField("String", "NOTIFICATIONS_API_URL", "\"$notificationsApiUrl\"")
@@ -82,6 +111,7 @@ android {
         buildConfigField("String", "BILLING_BROWSER_PACKAGE", "\"\"")
         buildConfigField("String", "OFFICIAL_STYLES_API_URL", "\"$officialStylesApiUrl\"")
         buildConfigField("boolean", "BILLING_DEMO_ENABLED", billingDemoEnabled.toString())
+        buildConfigField("String", "KEYBOARD_TEST_UPDATE_FEED", "\"\"")
         manifestPlaceholders["govorunApplicationClass"] = "com.govorun.lite.keyboard.EmbeddedKeyboardApp"
         manifestPlaceholders["govorunAppLabel"] = "@string/app_name"
         ndk {
@@ -104,11 +134,17 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            if (keyboardTestFeed.isNotEmpty()) {
+                buildConfigField("String", "KEYBOARD_TEST_UPDATE_FEED", "\"$keyboardTestFeed\"")
+            }
             // Default Android debug signing.
             buildConfigField("boolean", "FORCE_ACCESSIBILITY_FALLBACK", "false")
         }
 
         release {
+            if (keyboardBetaFeed.isNotEmpty()) {
+                buildConfigField("String", "KEYBOARD_TEST_UPDATE_FEED", "\"$keyboardBetaFeed\"")
+            }
             buildConfigField("boolean", "FORCE_ACCESSIBILITY_FALLBACK", "false")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -182,10 +218,20 @@ dependencies {
 // Optional build customization supplied explicitly by the caller.
 providers.gradleProperty("govorunBuildExtension").orNull?.let { apply(from = it) }
 val appSource = project.buildFile.canonicalFile.parentFile.resolve("src")
+val updateSources = providers.gradleProperty("govorunUpdateSources").orNull?.let { file(it) }
 android.buildTypes.configureEach {
+    val includesUpdater = (name == "debug" && keyboardTestFeed.isNotEmpty()) ||
+        (name == "release" && keyboardBetaFeed.isNotEmpty())
     val sources = android.sourceSets.getByName(name)
     sources.java.srcDir(appSource.resolve("microphone/java"))
-    sources.java.srcDir(appSource.resolve("standardUpdates/java"))
+    if (includesUpdater) {
+        val updates = requireNotNull(updateSources) { "Set govorunUpdateSources for this distribution" }
+        sources.java.srcDir(updates.resolve("java"))
+        sources.res.srcDir(updates.resolve("res"))
+        sources.manifest.srcFile(updates.resolve("AndroidManifest.xml"))
+    } else {
+        sources.java.srcDir(appSource.resolve("standardUpdates/java"))
+    }
 }
 apply(from = rootProject.file("settings.gradle.kts").canonicalFile.parentFile.resolve("app/firebase.gradle"))
 apply(from = rootProject.file("settings.gradle.kts").canonicalFile.parentFile.resolve("app/shared-business.gradle"))

@@ -4,6 +4,26 @@ package ru.govorun.keyboard.editor
 import android.view.inputmethod.InputConnection
 import ru.govorun.input.AospCursorState
 import ru.govorun.keyboard.EditorOps
+import kotlin.math.abs
+
+internal class WordDeleteDrag {
+    var count: Int? = null
+        private set
+    fun update(left: Float, vertical: Float, density: Float): Int? {
+        val previous = count
+        if (previous == null && (left <= 18 * density || left <= abs(vertical))) return null
+        val first = 46 * density
+        val step = 40 * density
+        val next = if (left < first) 0 else (1 + ((left - first) / step).toInt()).coerceAtMost(16)
+        // Keep the current fragment selected through a small reversal around its boundary.
+        val stable = if (previous != null && previous > next &&
+            left >= first + (previous - 1) * step - 4 * density) previous else next
+        count = stable
+        return stable
+    }
+
+    fun reset() { count = null }
+}
 
 /** Selections and repeat actions belong to the field in which the gesture began. */
 internal class EditorGestures {
@@ -29,7 +49,7 @@ internal class EditorGestures {
     fun moveCursor(epoch: Long, ic: InputConnection, steps: Int): Boolean {
         val active = cursor
         if (active != null && (active.connection !== ic || active.editor != epoch)) return false
-        val move = EditorOps.move(ic, steps, active?.selected) ?: return false
+        val move = EditorOps.move(ic, steps, active?.selected, active?.original?.first) ?: return false
         if (active == null) cursor = CursorDrag(epoch, ic, move.anchor, move.to) else active.selected = move.to
         return true
     }

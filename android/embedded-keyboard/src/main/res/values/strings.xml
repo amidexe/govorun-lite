@@ -1,4 +1,7 @@
 <resources>
+    <string name="keyboard_height_title">Keyboard height</string>
+    <string name="keyboard_height_portrait">Portrait</string>
+    <string name="keyboard_height_landscape">Landscape</string>
     <string name="embedded_keyboard_label">Клавиатура Говоруна</string>
     <string name="embedded_subtype_ru" translatable="false">Русский (Россия)</string>
     <string name="embedded_subtype_en" translatable="false">English (US)</string>

@@ -23,6 +23,10 @@ internal fun KeyboardService.createKeyboardInputView(): View {
     var navigationBottom = 0
     root = object : LinearLayout(this) {
         override fun onMeasure(width: Int, height: Int) {
+            if (this.height == 0 && surfaceInitialized && !surface.compact && !header.floating) {
+                val bottom = dockedKeyboardSystemBottom(this, window.window, rootWindowInsets) + keyboardExtraBottom(this)
+                setPadding(paddingLeft, paddingTop, paddingRight, bottom)
+            }
             val resolvedHeight = if (headerInitialized && header.floating &&
                 View.MeasureSpec.getMode(height) != View.MeasureSpec.UNSPECIFIED) {
                 View.MeasureSpec.makeMeasureSpec(View.MeasureSpec.getSize(height), View.MeasureSpec.EXACTLY)
@@ -108,10 +112,6 @@ internal fun KeyboardService.createKeyboardInputView(): View {
             val fading = surface.drawTrail(canvas)
             surface.drawKeyPreview(canvas, -surface.top.toFloat())
             canvas.restore()
-            if (surface.symbolPopup.dimKeyboard) {
-                val background = Appearance.palette(context).background
-                canvas.drawColor(androidx.core.graphics.ColorUtils.setAlphaComponent(background, 104))
-            }
             if (fading) postInvalidateOnAnimation()
         }
     }.apply {
@@ -124,8 +124,9 @@ internal fun KeyboardService.createKeyboardInputView(): View {
             insets
         }
     }
-    header = KeyboardHeader(this, dismissAutofill = ::dismissInlineAutofill, recordingEditAvailable = ::recordingEditAvailable, tools = KeyboardToolActions(editState = ::toolEditState, clipboardAvailable = ::canUseClipboard, clipboard = ::openClipboard, canAddDictationTerm = ::canAddSelectedDictationTerm,
-        addDictationTerm = ::addSelectedDictationTerm, defaultEditAvailable = ::defaultEditAvailable, selfHostedEdits = ::selfHostedEdits, shortcuts = ::editShortcuts, selection = { editing.selection }, contextualRange = { currentInputConnection?.let(::editorSelection) }, shortEditMinimum = ::shortEditMinimum, editorRange = { currentInputConnection?.let(EditorOps::position) }, applyEdit = { style, selection -> improveText(style, expected = selection) }, toggleEdit = { improveText(undo = true) }, dictationStyling = { voice.dictationStylingEnabled }, displayedDictationStyling = { voice.displayedDictationStyling }, dictationStyleBlock = { voice.dictationStyleBlock }, toggleDictationStyling = { voice.toggleDictationStyling() }, dictationStyleName = { voice.dictationStyleName }), forget = ::forgetSuggestion, deleteDictation = ::deleteLastDictation, delete = { key("⌫") }, submit = ::compactEnter, startDeleteRepeat = ::startDeleteRepeat,
+    header = KeyboardHeader(this, pasteQuickClip = ::pasteQuickClip, dismissQuickClip = quickPaste::dismiss, dismissAutofill = ::dismissInlineAutofill, recordingEditAvailable = ::recordingEditAvailable, tools = KeyboardToolActions(editState = ::toolEditState, clipboardAvailable = ::canUseClipboard, clipboard = ::openClipboard,
+        canSelectAll = ::canSelectAll, selectAll = ::selectAll, canCopySelection = ::canCopySelection, copySelection = ::copySelection,
+        canAddDictationTerm = ::canAddSelectedDictationTerm, addDictationTerm = ::addSelectedDictationTerm, defaultEditAvailable = ::defaultEditAvailable, selfHostedEdits = ::selfHostedEdits, shortcuts = ::editShortcuts, selection = { editing.selection }, contextualRange = { currentInputConnection?.let(::editorSelection) }, shortEditMinimum = ::shortEditMinimum, editorRange = { currentInputConnection?.let(EditorOps::position) }, applyEdit = { style, selection -> improveText(style, expected = selection) }, toggleEdit = { improveText(undo = true) }, dictationStyling = { voice.dictationStylingEnabled }, displayedDictationStyling = { voice.displayedDictationStyling }, dictationStyleBlock = { voice.dictationStyleBlock }, toggleDictationStyling = { voice.toggleDictationStyling() }, dictationStyleName = { voice.dictationStyleName }), forget = ::forgetSuggestion, deleteDictation = ::deleteLastDictation, delete = { key("⌫") }, submit = ::compactEnter, startDeleteRepeat = ::startDeleteRepeat,
         canSwipeDelete = { !password && Appearance.prefs(this).getBoolean(KeyboardPreferences.GESTURE_DELETE, true) },
         previewWords = ::previewDelete, finishWords = ::finishDelete, addDictionaryWord = ::addDictionaryWord,
         settings={ (application as EmbeddedVoiceProvider).openGovorun(this) },

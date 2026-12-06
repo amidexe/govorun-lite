@@ -42,8 +42,15 @@ internal object KeyboardDeletionSnapshot {
             if (extracted.startOffset != 0 || extracted.partialStartOffset >= 0) return null
             extracted.text ?: return null
         }
-        text.takeIf { it.length in 1..LIMIT && EditorCommands.formatting(it).isEmpty() }?.toString()
+        plainText(text)
     }.getOrNull()
+
+    fun captureSelection(connection: InputConnection): String? = runCatching {
+        connection.getSelectedText(InputConnection.GET_TEXT_WITH_STYLES)?.let(::plainText)
+    }.getOrNull()
+
+    private fun plainText(text: CharSequence): String? =
+        text.takeIf { it.length in 1..LIMIT && EditorCommands.formatting(it).isEmpty() }?.toString()
 
     fun empty(connection: InputConnection): Boolean = runCatching {
         val data = EditorCommands.surrounding(connection, 1, 1) ?: return false

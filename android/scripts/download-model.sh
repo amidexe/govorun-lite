@@ -9,17 +9,13 @@ BASE_URL="${GOVORUN_MODEL_BASE_URL:-https://github.com/amidexe/govorun-lite/rele
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST_DIR="${SCRIPT_DIR}/../app/src/main/assets/models/gigaam-v4"
 STOCK_DECODER_SHA="db691eda65d762e8aeab25b58ccbc6d23d535ff584823b25b8de59d4441df26c"
-DECODER_SHA="$STOCK_DECODER_SHA"
-if [[ "${1:-}" == --desktop ]]; then
-  DECODER_SHA="e92cd311b5a941d2f2e7cc1864548faa8318dc4d87613c262cedb5094afaad4b"
-fi
 
 mkdir -p "${DEST_DIR}"
 
 # Pinned package hashes. Only the decoder is patched after download.
 FILES=(
   "encoder.int8.onnx|1af20471da2556a18af2438b0729c62a020475f72b2f4fce5e01b6fc8f4357c3"
-  "decoder.onnx|${DECODER_SHA}"
+  "decoder.onnx|e92cd311b5a941d2f2e7cc1864548faa8318dc4d87613c262cedb5094afaad4b"
   "tokens.txt|612c6364586d5f263bff74576767e4282729f1bc7ff89d112ac2300cead6f0d9"
 )
 
@@ -74,7 +70,7 @@ for entry in "${FILES[@]}"; do
       curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$temporary" "$BASE_URL/$filename"
     fi
   fi
-  if [[ "$filename" == decoder.onnx && "$expected" != "$STOCK_DECODER_SHA" ]] && check_hash "$temporary" "$STOCK_DECODER_SHA"; then
+  if [[ "$filename" == decoder.onnx ]] && check_hash "$temporary" "$STOCK_DECODER_SHA"; then
     patch_decoder "$temporary"
   fi
 

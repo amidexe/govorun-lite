@@ -40,7 +40,8 @@
     <string name="onb_surface_keyboard_hold_hint">Удерживайте птичку, пока говорите. Отпустите, чтобы вставить текст.</string>
     <string name="onb_surface_keep_keyboard">Оставить свою клавиатуру</string>
     <string name="onb_surface_bird_summary">Плавающая птичка для диктовки.\nМеньше возможностей для правки.</string>
-    <string name="onb_surface_bird_android12_note">На Android 12 в некоторых редакторах текст может вставиться дважды.</string>
+    <string name="onb_surface_bird_android12_note">В некоторых приложениях текст может не вставиться или не сохраниться.</string>
+    <string name="onb_android12_keyboard_only">На Android 12 для диктовки включите клавиатуру Говоруна.</string>
     <string name="onb_surface_change_later">Этот выбор можно изменить позже в разделе «Диктовка».</string>
     <string name="onb_try_tap_to_start">Нажмите на птичку и попробуйте набрать текст голосом</string>
     <string name="onb_try_tap_to_grant">Нажмите на птичку и попробуйте набрать текст голосом</string>
@@ -236,6 +237,8 @@
     <string name="main_promo_body">Помогите нам сделать Говорун ещё удобнее.</string>
     <string name="main_styles_disable">Без стилизации</string>
     <string name="main_styles_disabled">Без стилизации</string>
+    <string name="stylization_automatic">Улучшать автоматически</string>
+    <string name="stylization_automatic_off">Автоулучшение выключено</string>
     <string name="main_styles_disabled_body">Фразы вставляются без интернет-обработки.</string>
 
     <!-- Future plans screen -->
@@ -287,6 +290,10 @@
     <string name="main_pro_review_url">https://apps.rustore.ru/app/com.govorun.lite</string>
 
     <!-- Dictionary screen -->
+    <string name="experiments_regex_title">Регулярные выражения в словаре</string>
+    <string name="experiments_regex_summary">Поиск и замена по шаблону после распознавания</string>
+    <string name="dict_regex_supported">Пишите по одному правилу на строку. Слева от «-&gt;» укажите шаблон поиска, справа — замену. $1, $2 и дальше подставляют совпадения из скобок шаблона.</string>
+    <string name="experiments_regex_example">#@regex код ([0-9]+) -&gt; Код № $1</string>
     <string name="dict_title">Словарь диктовки</string>
     <string name="dict_tile_add">Добавить плитку в быстрые настройки</string>
     <string name="dict_tile_already_added">Плитка «Словарь диктовки» уже добавлена</string>
@@ -333,6 +340,18 @@
     <string name="settings_pause_hint_medium">Чуть больше времени на размышления между предложениями.</string>
     <string name="settings_pause_hint_long">Долгие задумчивые паузы не обрывают предложение.</string>
     <string name="settings_copy_bird_dictation">Копировать при сбое вставки</string>
+    <string name="bird_dictation_result">Результат диктовки птички</string>
+    <string name="bird_dictation_insert">Вставлять</string>
+    <string name="bird_dictation_insert_and_copy">Вставлять и копировать</string>
+    <string name="bird_dictation_insert_and_copy_summary">Итоговый текст попадает в буфер даже при сбое вставки.</string>
+    <string name="bird_dictation_copy_only">Только копировать</string>
+    <string name="additional_settings_title">Дополнительные настройки</string>
+    <string name="additional_settings_description">Функции в этом разделе ещё проверяются и могут работать по-разному на разных устройствах. Со временем мы можем перенести их в основные настройки, изменить или прекратить их поддержку.</string>
+    <string name="additional_disable">Отключить дополнительные возможности</string>
+    <string name="additional_legacy_bird">Плавающая птичка на Android 12</string>
+    <string name="additional_volume_double_press">Двойное нажатие «Громкость −»</string>
+    <string name="additional_volume_double_press_summary">Два нажатия начинают диктовку с клавиатуры или птички, следующее останавливает. Одиночное меняет громкость с небольшой задержкой.</string>
+    <string name="additional_volume_double_press_requires_volume">В настройках диктовки включите «Диктовка кнопкой уменьшения громкости».</string>
     <string name="settings_copy_bird_dictation_description">Невставленный текст попадёт в буфер обмена. Вставьте его своей клавиатурой.</string>
     <string name="bird_dictation_copied">Текст в буфере</string>
 
@@ -344,6 +363,7 @@
     <string name="tile_subtitle_always">Постоянный показ</string>
     <string name="tile_subtitle_default">Обычный режим</string>
     <string name="tile_subtitle_service_off">Разрешите птичку в Android</string>
+    <string name="tile_subtitle_keyboard_only">Диктовка через клавиатуру</string>
 
     <!-- App filter screen -->
     <string name="title_app_filter">Где показывать птичку</string>

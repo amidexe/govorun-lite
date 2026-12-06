@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -22,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Duotone
 import com.adamglin.phosphoricons.Regular
@@ -53,6 +55,7 @@ internal fun DictionaryScreen(
     initialPhonetic: Boolean = false,
     onPhonetic: (Boolean) -> Unit = {},
     onAddTile: (() -> Unit)? = null,
+    regexEnabled: Boolean = false,
 ) {
     var value by rememberSaveable { mutableStateOf(initialText) }
     var savedValue by rememberSaveable { mutableStateOf(initialSavedText) }
@@ -153,6 +156,19 @@ internal fun DictionaryScreen(
                 }
                 item {
                     SettingsSection("Все правила") {
+                        if (regexEnabled) Column(
+                            Modifier.padding(horizontal = ProductTokens.Spacing.Section),
+                            verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Xs),
+                        ) {
+                            Text(stringResource(R.string.dict_regex_supported), style = MaterialTheme.typography.bodySmall)
+                            SelectionContainer {
+                                Text(
+                                    stringResource(R.string.experiments_regex_example),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = value,
                             onValueChange = { value = it },

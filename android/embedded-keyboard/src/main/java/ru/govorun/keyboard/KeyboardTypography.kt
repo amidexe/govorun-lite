@@ -7,11 +7,10 @@ import android.graphics.Typeface
 import android.graphics.Rect
 import kotlin.math.min
 
-/** Shared bundled typeface and uniform sizing; never condense individual glyphs. */
+/** Uniform key label sizing; never condense individual glyphs. */
 object KeyboardTypography {
     const val WEIGHT = "keyboard_font_weight"
     val weights = listOf(400, 500, 600)
-    private var family: Typeface? = null
     private val faces = mutableMapOf<Int, Typeface>()
     fun weight(context: Context) = Appearance.prefs(context).getInt(WEIGHT, 400).takeIf { it in weights } ?: 400
     fun weightLabel(weight: Int) = when (weight) { 500 -> "Среднее"; 600 -> "Полужирное"; else -> "Обычное" }
@@ -20,10 +19,8 @@ object KeyboardTypography {
         (context.applicationContext as? EmbeddedVoiceProvider)?.keyboardStatusTypeface(context) ?: Typeface.DEFAULT
 
     @Synchronized fun typeface(context: Context): Typeface {
-        val base = interfaceTypeface(context)
-        if (family != base) { family = base; faces.clear() }
         val selected = weight(context)
-        return faces.getOrPut(selected) { Typeface.create(base, selected, false) }
+        return faces.getOrPut(selected) { Typeface.create(Typeface.DEFAULT, selected, false) }
     }
 
     /** A shared baseline per letter case; accents and descenders retain their natural position. */

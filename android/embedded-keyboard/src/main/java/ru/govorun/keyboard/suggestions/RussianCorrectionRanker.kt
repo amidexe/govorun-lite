@@ -97,15 +97,23 @@ internal class RussianCorrectionRanker(
         return dictionary.contextId(raw.substring(2))?.let { data.get(HEADER + it).toInt() } ?: 0
     }
 
+    /** A dictionary-confirmed negative verb needs no candidate search when the space key is pressed. */
+    fun exactNegativeSplit(surface: String): String? {
+        val raw = TypedLexicon.key(surface)
+        val flags = negativeFlags(raw)
+        if (flags and SEPARATE_NEGATIVE == 0 || flags and JOINED_NEGATIVE != 0) return null
+        if (dictionary.contextId(raw) != null || tables.evidence(raw, -1) and 1 != 0) return null
+        return surface.substring(0, 2) + " " + surface.substring(2)
+    }
+
     /** A phrase can rank well without being safe to insert when the user finishes a single word. */
     fun resolveProposedSplit(surface: String, phrase: String, taps: List<List<TypedLexicon.TapOption>>,
         expired: () -> Boolean): String? {
+        if (expired()) return null
         val raw = TypedLexicon.key(surface)
-        if (expired() || dictionary.contextId(raw) != null || tables.evidence(raw, -1) and 1 != 0) return null
-        if (raw.startsWith("не") && phrase.equals("не " + surface.substring(2), ignoreCase = true)) {
-            val flags = negativeFlags(raw)
-            if (flags and SEPARATE_NEGATIVE != 0 && flags and JOINED_NEGATIVE == 0) return phrase
-        }
+        if (raw.startsWith("не") && phrase.equals("не " + surface.substring(2), ignoreCase = true) &&
+            exactNegativeSplit(surface) != null) return phrase
+        if (dictionary.contextId(raw) != null || tables.evidence(raw, -1) and 1 != 0) return null
         if (raw.length !in 4..14 || taps.size != raw.length || !unlistedSpelling(raw, protectPlaces = true)) return null
         // A single extra final tap can also look like a separate one-letter word.
         if (surface.last().equals(surface[surface.lastIndex - 1], ignoreCase = true)) {

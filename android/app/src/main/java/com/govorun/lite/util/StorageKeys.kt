@@ -28,6 +28,7 @@ internal object StorageKeys {
         const val BUBBLE_POSITION_LOCKED = "bubble_position_locked"
         const val DICTIONARY = "dictionary_text"
         const val DICTIONARY_PHONETIC = "dictionary_phonetic_beta"
+        const val DICTIONARY_REGEX = "dictionary_regex_experiment"
         const val DICTIONARY_ENABLED = "dictionary_enabled"
         /** Read only: the choice before 2.0.48, when «medium» was stored for everyone. */
         const val PAUSE_LENGTH = "pause_length"

@@ -29,11 +29,11 @@ internal class DictationEditor {
     data class LearningContext(val language: String, val generation: Long)
     data class KeptText(val text: String, val context: LearningContext)
 
-    private data class Insertion(val connection: InputConnection, val end: Int, val text: String, val removed: Boolean = false) {
+    private data class Insertion(val connection: InputConnection, val end: Int, val text: String) {
         val start get() = end - text.length
 
         fun matches(ic: InputConnection): Boolean {
-            if (removed || ic !== connection) return false
+            if (ic !== connection) return false
             val around = EditorCommands.surrounding(ic, text.length, 0) ?: return false
             val cursor = around.selectionEnd
             val from = cursor - text.length
@@ -43,10 +43,14 @@ internal class DictationEditor {
     }
 
     private data class PendingLearning(val insertion: Insertion, val context: LearningContext)
-    private var last: Insertion? = null
+    private val insertions = ArrayDeque<Insertion>()
+    private var removed: Insertion? = null
+    private var continuingDictation = false
     private var pending: PendingLearning? = null
     private var finalCommitted = false
-    val hasInsertion get() = last != null
+    val hasInsertion get() = insertions.isNotEmpty() || removed != null
+
+    fun beginDictation() { continuingDictation = false }
 
     fun insert(ic: InputConnection, text: String, kind: DictationInsertionKind, allowUndo: Boolean,
                learning: (() -> LearningContext)?, processing: Boolean): String? {
@@ -57,47 +61,61 @@ internal class DictationEditor {
         val tracked = kind != DictationInsertionKind.UNTRACKED
         val cursor = if (tracked && (allowUndo || learning != null)) caret(ic) else null
         val prior = pending?.takeIf { it.insertion.end == cursor && it.insertion.matches(ic) }
-        val previous = if (kind == DictationInsertionKind.SUFFIX && cursor != null)
-            last?.takeIf { it.end == cursor && it.matches(ic) } else null
+        val previous = cursor?.let { end -> insertions.lastOrNull()?.takeIf { it.end == end && it.matches(ic) } }
         if (!ic.commitText(inserted, 1)) return null
         pending = if (cursor != null && learning != null) {
             val context = learning()
             val prefix = prior?.takeIf { it.context == context }?.insertion?.text.orEmpty()
             track(ic, cursor + inserted.length, inserted, context, prefix)
         } else null
-        last = cursor?.takeIf { allowUndo }?.let {
-            val end = it + inserted.length
-            if (kind == DictationInsertionKind.SUFFIX) previous?.copy(end = end, text = previous.text + inserted)
-            else Insertion(ic, end, inserted)
+        removed = null
+        if (!allowUndo || cursor == null || kind == DictationInsertionKind.SUFFIX && previous == null) {
+            forgetInsertion()
+        } else {
+            if (previous == null) insertions.clear()
+            val end = cursor + inserted.length
+            if (previous != null && continuingDictation) {
+                insertions.removeLast()
+                insertions.addLast(previous.copy(end = end, text = previous.text + inserted))
+            } else {
+                if (insertions.size == 4) insertions.removeFirst()
+                insertions.addLast(Insertion(ic, end, inserted))
+            }
+            continuingDictation = true
         }
         finalCommitted = kind == DictationInsertionKind.FINAL && processing
         return inserted
     }
 
-    fun canRestore(ic: InputConnection?) = last?.let { it.removed && it.connection === ic } == true
+    fun canRestore(ic: InputConnection?) = removed?.connection === ic && removed != null
     fun canDeleteWhileFinishing(ic: InputConnection?) =
-        finalCommitted && last?.let { !it.removed && it.connection === ic } == true
+        finalCommitted && insertions.lastOrNull()?.connection === ic && insertions.isNotEmpty()
 
     fun delete(ic: InputConnection, release: () -> Boolean): Boolean {
-        val edit = last?.takeIf { !it.removed && it.connection === ic } ?: return false
-        if (!release() || !EditorCommands.batch(ic) { edit.matches(ic) && ic.deleteSurroundingText(edit.text.length, 0) }) return false
+        val edit = insertions.lastOrNull()?.takeIf { it.connection === ic } ?: return false
+        if (!release() || !EditorCommands.batch(ic) {
+                edit.matches(ic) && ic.deleteSurroundingText(edit.text.length, 0)
+            }) return false
         pending = null
-        last = edit.copy(removed = true)
+        insertions.removeLast()
+        removed = edit
+        continuingDictation = false
         return true
     }
 
     fun restore(ic: InputConnection, learning: () -> LearningContext?): Boolean {
-        val edit = last?.takeIf { it.removed && it.connection === ic } ?: return false
+        val edit = removed?.takeIf { it.connection === ic } ?: return false
         if (caret(ic) != edit.start || !ic.commitText(edit.text, 1)) return false
-        last = edit.copy(removed = false)
+        insertions.addLast(edit)
+        removed = null
         learning()?.let { pending = track(ic, edit.end, edit.text, it, "") }
         return true
     }
 
     fun discardMovedRestore(ic: InputConnection?, start: Int, end: Int): Boolean {
-        val edit = last?.takeIf { it.removed && it.connection === ic } ?: return false
+        val edit = removed?.takeIf { it.connection === ic } ?: return false
         if ((start == edit.start && end == edit.start) || caret(edit.connection) == edit.start) return false
-        last = null
+        removed = null
         return true
     }
 
@@ -108,11 +126,15 @@ internal class DictationEditor {
         return KeptText(kept.insertion.text, kept.context)
     }
 
-    fun forgetInsertion() { last = null }
+    fun forgetInsertion() {
+        insertions.clear()
+        removed = null
+        continuingDictation = false
+    }
     fun forgetLearning() { pending = null }
     fun finishProcessing() { finalCommitted = false }
     fun reset() {
-        last = null
+        forgetInsertion()
         pending = null
         finalCommitted = false
     }

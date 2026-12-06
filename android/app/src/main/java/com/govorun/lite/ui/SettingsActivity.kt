@@ -33,6 +33,8 @@ import com.govorun.lite.ui.settings.SettingsUiState
 import com.govorun.lite.util.AccessibilityHelper
 import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.KeyboardInputPrefs
+import com.govorun.lite.util.DictionaryRegexPrefs
+import com.govorun.lite.util.Prefs
 import kotlinx.coroutines.launch
 import com.govorun.lite.stylization.diagnosticOrElse
 import com.govorun.lite.network.NetworkPolicy
@@ -136,6 +138,9 @@ class SettingsActivity : ComponentActivity() {
                 NetworkPolicy.setOffline(this, event.enabled)
                 (application as LiteApp).keyboardSettingsChanged()
             }
+            is SettingsEvent.SetAdditionalFeatures ->
+                com.govorun.lite.settings.AdditionalFeaturesPrefs.setEnabled(this, event.enabled)
+            is SettingsEvent.SetDictionaryRegex -> DictionaryRegexPrefs.write(this, event.enabled)
             SettingsEvent.OpenStylization -> open(StylizationActivity::class.java)
             SettingsEvent.OpenAccount -> open(AccountActivity::class.java)
             SettingsEvent.OpenSubscription -> open(SubscriptionActivity::class.java)

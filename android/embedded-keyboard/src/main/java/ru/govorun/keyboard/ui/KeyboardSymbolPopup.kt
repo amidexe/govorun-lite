@@ -1,6 +1,5 @@
 package ru.govorun.keyboard.ui
 
-import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -21,23 +20,20 @@ internal class KeyboardSymbolPopup(private val source: KeyboardSurface, private 
     private var window: PopupWindow? = null
     private val buttons = mutableListOf<TextView>()
     private var selected: TextView? = null
+    private var defaultButton: TextView? = null
     private val anchor = RectF()
+    private var originX = 0f
     private val location = IntArray(2)
     val isShowing get() = window?.isShowing == true
 
-    private var mainLayout = false
-    var dimKeyboard = false
-        private set
-
-    fun show(key: KeyArea, variants: SymbolVariants, letters: Boolean, upper: Boolean): Boolean {
+    fun show(key: KeyArea, variants: SymbolVariants, upper: Boolean): Boolean {
         dismiss()
         if (!source.isAttachedToWindow) return false
         val density = source.resources.displayMetrics.density
-        mainLayout = letters
         val multipleRows = variants.rows.size > 1
-        val padding = ((if (!letters) 4 else if (multipleRows) 11 else 13) * density).roundToInt()
+        val padding = ((if (multipleRows) 11 else 13) * density).roundToInt()
         val margin = (4 * density).roundToInt()
-        val cellDp = if (!letters) 48 else if (multipleRows) 40 else 44
+        val cellDp = if (multipleRows) 40 else 44
         val columns = variants.rows.maxOf { it.size }
         val cell = minOf((cellDp * density).roundToInt(), (source.width - 2 * (margin + padding)) / columns)
         if (cell <= 0) return false
@@ -59,11 +55,8 @@ internal class KeyboardSymbolPopup(private val source: KeyboardSurface, private 
                     gravity = Gravity.CENTER
                     maxLines = 1
                     includeFontPadding = false
-                    if (letters) setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(28 * density, cell * .68f))
-                    else {
-                        setPadding(padding, padding, padding, padding)
-                        setAutoSizeTextTypeUniformWithConfiguration(14, 26, 1, TypedValue.COMPLEX_UNIT_SP)
-                    }
+                    setTextColor(palette.text)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(28 * density, cell * .68f))
                     setOnClickListener { dismiss(); commit(value) }
                 }
                 buttons.add(button)
@@ -76,9 +69,9 @@ internal class KeyboardSymbolPopup(private val source: KeyboardSurface, private 
         val popup = PopupWindow(body, width, height, false).apply {
             setBackgroundDrawable(GradientDrawable().apply {
                 setColor(palette.key)
-                cornerRadius = if (letters) height / 2f else 12 * density
+                cornerRadius = height / 2f
             })
-            elevation = (if (letters) 2 else 8) * density
+            elevation = 2 * density
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             windowLayoutType = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG
@@ -86,15 +79,13 @@ internal class KeyboardSymbolPopup(private val source: KeyboardSurface, private 
             setIsClippedToScreen(true)
             isOutsideTouchable = true
             setOnDismissListener {
-                window = null
-                dimKeyboard = false
-                buttons.clear()
-                selected = null
+                if (window === this) this@KeyboardSymbolPopup.dismiss()
                 (source.overlayHost ?: source).invalidate()
             }
         }
         source.getLocationOnScreen(location)
         anchor.set(key.rect)
+        originX = if (source.down === key) source.downX else anchor.centerX()
         val defaultRow = variants.rows.first { variants.default in it }
         val column = defaultRow.indexOf(variants.default) + (columns - defaultRow.size) / 2f
         val minX = location[0] + margin
@@ -109,31 +100,39 @@ internal class KeyboardSymbolPopup(private val source: KeyboardSurface, private 
             dismiss()
             return false
         }
-        dimKeyboard = letters && buttons.size > 1
-        select(buttons.first { it.tag == variants.default })
+        defaultButton = buttons.first { it.tag == variants.default }
+        select(defaultButton)
         return true
     }
 
     fun move(x: Float, y: Float) {
+        val initial = defaultButton ?: return
         source.getLocationOnScreen(location)
-        val screenX = location[0] + x
+        val sourceLeft = location[0]
+        val screenX = sourceLeft + x
         val screenY = location[1] + y
-        val next = buttons.firstOrNull { button ->
+        val direct = buttons.firstOrNull { button ->
             button.getLocationOnScreen(location)
             screenX >= location[0] && screenX < location[0] + button.width &&
                 screenY >= location[1] && screenY < location[1] + button.height
         }
-        // Staying over the original key preserves the highlighted default.
-        if (next == null && anchor.contains(x, y)) return
-        if (next == null && mainLayout && y <= anchor.bottom) {
-            // A finger can slide sideways below the popup without covering its symbols.
-            val nearest = buttons.lastOrNull { button ->
-                button.getLocationOnScreen(location)
-                screenX >= location[0] && screenX < location[0] + button.width &&
-                    screenY >= location[1] + button.height
-            }
-            select(nearest)
-        } else select(next)
+        if (direct != null || y > anchor.bottom) {
+            select(direct)
+            return
+        }
+        val symbols = source.isSymbolPage
+        if (!symbols && anchor.contains(x, y)) return
+        initial.getLocationOnScreen(location)
+        val rowTop = location[1]
+        val projectedX = if (symbols) {
+            sourceLeft + symbolDragX(x, originX, location[0] - sourceLeft + initial.width / 2f, source.width)
+        } else screenX
+        val next = buttons.lastOrNull { button ->
+            button.getLocationOnScreen(location)
+            (!symbols || location[1] == rowTop) && projectedX >= location[0] &&
+                projectedX < location[0] + button.width && screenY >= location[1] + button.height
+        }
+        select(next ?: initial.takeIf { initial.width == 0 && anchor.contains(x, y) })
     }
 
     fun finish(x: Float, y: Float) {
@@ -144,25 +143,37 @@ internal class KeyboardSymbolPopup(private val source: KeyboardSurface, private 
     }
 
     fun dismiss() {
-        window?.dismiss()
+        val popup = window
         window = null
         buttons.clear()
         selected = null
+        defaultButton = null
+        popup?.dismiss()
     }
 
     private fun select(next: TextView?) {
         if (selected === next) return
-        selected = next
         val palette = Appearance.palette(source.context)
-        val density = source.resources.displayMetrics.density
-        buttons.forEach { button ->
-            button.isSelected = button === next
-            val color = if (button === next) palette.onAccent else palette.text
-            button.setTextColor(color)
-            button.background = GradientDrawable().apply {
-                cornerRadius = if (mainLayout) 100 * density else 8 * density
-                setColor(if (button === next) palette.accent else Color.TRANSPARENT)
+        selected?.apply {
+            isSelected = false
+            setTextColor(palette.text)
+            background = null
+        }
+        selected = next
+        next?.apply {
+            isSelected = true
+            setTextColor(palette.onAccent)
+            background = GradientDrawable().apply {
+                cornerRadius = 100 * source.resources.displayMetrics.density
+                setColor(palette.accent)
             }
         }
     }
+}
+
+/** Map the two sides of the touch origin to the two sides of the default cell. */
+internal fun symbolDragX(x: Float, originX: Float, defaultX: Float, width: Int): Float {
+    val edge = if (x < originX) 0f else width.toFloat()
+    val travel = edge - originX
+    return if (travel == 0f) defaultX else defaultX + (x - originX) / travel * (edge - defaultX)
 }

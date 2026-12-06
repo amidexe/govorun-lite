@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -13,12 +14,14 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import ru.govorun.keyboard.Appearance
@@ -27,6 +30,9 @@ import ru.govorun.keyboard.Palette
 import ru.govorun.keyboard.R
 
 internal const val MAX_KEYBOARD_SUGGESTIONS = 8
+
+private const val WORD_TRANSITION_MILLIS = 100L
+private val WordTransitionEasing = PathInterpolator(0.2f, 0f, 0.2f, 1f)
 
 /** Rebind a bounded pool; longer words take their own width and the strip scrolls. */
 internal class KeyboardCandidateRow(private val context: Context, private val strip: LinearLayout,
@@ -42,11 +48,35 @@ internal class KeyboardCandidateRow(private val context: Context, private val st
     private var items = emptyList<Item>()
     private val pool = ArrayList<Button>(MAX_KEYBOARD_SUGGESTIONS)
     private val styles = ArrayList<Style?>(MAX_KEYBOARD_SUGGESTIONS)
+    private var animateWordLayout = false
+    private var previousViewportWidth = 0
     val scroll = object : HorizontalScrollView(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val cap = MeasureSpec.getSize(widthMeasureSpec)
             fitFirstSuggestions(cap)
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val viewportWidth = right - left
+            if (previousViewportWidth != viewportWidth) {
+                animateWordLayout = false
+                pool.forEach(::stopWordMotion)
+            }
+            previousViewportWidth = viewportWidth
+            super.onLayout(changed, left, top, right, bottom)
+            animateWordLayout = false
+        }
+
+        override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
+            super.onScrollChanged(left, top, oldLeft, oldTop)
+            if (left != oldLeft) pool.forEach(::stopWordMotion)
+        }
+
+        override fun onDetachedFromWindow() {
+            animateWordLayout = false
+            pool.forEach(::stopWordMotion)
+            super.onDetachedFromWindow()
         }
 
         override fun dispatchDraw(canvas: Canvas) {
@@ -77,16 +107,19 @@ internal class KeyboardCandidateRow(private val context: Context, private val st
         addView(addWordButton, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
     }
 
+    private fun naturalWidth(button: Button, width: Int): Int {
+        val textWidth = ceil(Layout.getDesiredWidth(button.text, button.paint)).toInt()
+        return (textWidth + button.compoundPaddingLeft + button.compoundPaddingRight)
+            .coerceAtLeast(button.minWidth).coerceAtMost(width)
+    }
+
     private fun fitFirstSuggestions(width: Int) {
         val widths = IntArray(items.size) { WRAP_CONTENT }
         var remaining = width
         var visibleCount = 0
         if (width > 0 && items.firstOrNull()?.suggestion == true) {
             for (index in items.indices) {
-                val button = pool[index]
-                val textWidth = ceil(Layout.getDesiredWidth(button.text, button.paint)).toInt()
-                val natural = (textWidth + button.compoundPaddingLeft + button.compoundPaddingRight)
-                    .coerceAtLeast(button.minWidth).coerceAtMost(width)
+                val natural = naturalWidth(pool[index], width)
                 if (natural > remaining) break
                 widths[index] = natural
                 remaining -= natural
@@ -155,6 +188,12 @@ internal class KeyboardCandidateRow(private val context: Context, private val st
         display(actions, addWord = current.dictionaryWord?.takeIf { it == word })
     }
 
+    private fun stopWordMotion(button: Button) {
+        if (button.translationX == 0f) return
+        button.animate().cancel()
+        button.translationX = 0f
+    }
+
     private fun button(index: Int): Button {
         while (pool.size <= index) {
             val position = pool.size
@@ -163,6 +202,20 @@ internal class KeyboardCandidateRow(private val context: Context, private val st
                 letterSpacing = 0f; gravity = Gravity.CENTER; includeFontPadding = false
                 setOnClickListener { items.getOrNull(position)?.action?.invoke() }
                 setOnLongClickListener { items.getOrNull(position)?.hold?.let { it(); true } ?: false }
+                addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                    if (animateWordLayout && visibility == View.VISIBLE && oldRight > oldLeft &&
+                        top == oldTop && bottom == oldBottom) {
+                        val shift = (oldLeft + oldRight - left - right) / 2f
+                        if (abs(shift) >= 1f) {
+                            val limit = minOf(paddingLeft, paddingRight) * .75f
+                            val offset = (translationX + shift).coerceIn(-limit, limit)
+                            animate().cancel()
+                            translationX = if (abs(offset) >= 1f) offset else 0f
+                            if (translationX != 0f) animate().translationX(0f)
+                                .setDuration(WORD_TRANSITION_MILLIS).setInterpolator(WordTransitionEasing).start()
+                        }
+                    }
+                }
             }
             pool.add(button); styles.add(null)
             strip.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
@@ -173,18 +226,26 @@ internal class KeyboardCandidateRow(private val context: Context, private val st
     private fun display(entries: List<Item>, addWord: String? = null) {
         val current = requireNotNull(state)
         updateAddWordButton(addWord, current)
-        val moved = items.map(Item::label) != entries.map(Item::label)
+        val moved = items.size != entries.size || items.indices.any { items[it].label != entries[it].label }
+        if (moved) {
+            // Measure once at the final size. A change of cell position only animates translation X.
+            animateWordLayout = items.firstOrNull()?.suggestion == true && entries.firstOrNull()?.suggestion == true &&
+                scroll.scrollX == 0 && strip.isShown && strip.isLaidOut && ValueAnimator.areAnimatorsEnabled()
+            if (!animateWordLayout) pool.forEach(::stopWordMotion)
+        }
         if (entries.isNotEmpty()) button(entries.lastIndex)
         pool.forEachIndexed { index, button ->
             val before = items.getOrNull(index); val after = entries.getOrNull(index)
             if (before?.label != after?.label || before?.description != after?.description || before?.suggestion != after?.suggestion) {
                 button.cancelPendingInputEvents(); button.isPressed = false
             }
-            if (before != null && after == null) button.text = ""
+            if (before != null && after == null) {
+                stopWordMotion(button)
+                button.text = ""
+            }
             button.visibility = if (after == null) View.GONE else View.VISIBLE
         }
         items = entries
-        if (moved) scroll.scrollTo(0, 0)
         entries.forEachIndexed { index, item ->
             val button = pool[index]
             if (!TextUtils.equals(button.text, item.label)) button.text = item.label
@@ -200,9 +261,7 @@ internal class KeyboardCandidateRow(private val context: Context, private val st
                 button.ellipsize = if (item.suggestion) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
                 button.minWidth = (48 * current.unit).roundToInt()
                 val padding = ((if (item.suggestion) 4 else 8) * current.unit).roundToInt()
-                // Center the labels in the visible band, including the gap before the key faces.
-                val topPadding = if (item.suggestion) (6 * current.unit).roundToInt() else 0
-                button.setPadding(padding, topPadding, padding, 0)
+                button.setPadding(padding, 0, padding, 0)
                 button.setTextColor(current.palette.text)
                 val icon = item.icon?.let(context::getDrawable)?.mutate()
                 val side = (18 * current.unit).roundToInt()
@@ -212,6 +271,11 @@ internal class KeyboardCandidateRow(private val context: Context, private val st
                 button.background = RippleDrawable(ColorStateList.valueOf(current.palette.pressed), null,
                     Appearance.background(Color.WHITE, 0f))
             }
+        }
+        if (moved) {
+            scroll.scrollTo(0, 0)
+            // A Button with a fixed width can update its text without asking the strip to measure again.
+            scroll.requestLayout()
         }
     }
 

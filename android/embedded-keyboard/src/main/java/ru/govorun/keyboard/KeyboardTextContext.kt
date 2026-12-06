@@ -3,6 +3,7 @@ package ru.govorun.keyboard
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import ru.govorun.keyboard.ui.isKeyboardPasswordInput
 import ru.govorun.keyboard.suggestions.PersonalSpellings
 import ru.govorun.keyboard.suggestions.isUnlistedRussianNameContext
 
@@ -73,6 +74,12 @@ internal object KeyboardTextContext {
             InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE, InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT -> true
             else -> false
         }
+    }
+
+    // NO_PERSONALIZED_LEARNING controls writes. Recognizing a word the user is entering is read-only.
+    fun allowsPersonalVocabulary(editor: EditorInfo?): Boolean {
+        val type = editor?.inputType ?: return false
+        return type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && !isKeyboardPasswordInput(type)
     }
 
     fun allowsPersonalLearning(editor: EditorInfo?): Boolean = editor != null &&

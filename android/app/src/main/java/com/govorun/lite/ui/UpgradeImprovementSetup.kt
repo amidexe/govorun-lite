@@ -40,7 +40,7 @@ internal class UpgradeImprovementSetup(private val activity: ComponentActivity, 
     private fun enable(afterSignIn: Boolean) {
         if (NetworkPolicy.choice(activity).value?.offline == true || NetworkPolicy.activeRefusal(activity) != null ||
             StylizationServerPreferences.mode(activity) == StylizationServerMode.SELF_HOSTED) return
-        StylizationConsent.requestEnable(activity, afterSignIn = afterSignIn, enableAutomatic = true) { accepted ->
+        StylizationConsent.requestEnable(activity, afterSignIn = afterSignIn) { accepted ->
             if (accepted) onEnabled()
         }
     }

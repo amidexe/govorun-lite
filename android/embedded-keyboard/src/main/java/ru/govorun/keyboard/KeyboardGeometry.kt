@@ -3,40 +3,110 @@ package ru.govorun.keyboard
 
 import android.content.res.Configuration
 import android.content.res.Resources
+import kotlin.math.roundToInt
 
-/** Landscape geometry measured from the owner's 1280×576 Gboard reference (1.4px/dp). */
+/** Dimensions of the typing surface, independent of navigation and cutout insets. */
 object KeyboardGeometry {
     fun landscape(resources: Resources) = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    internal fun compactRows(resources: Resources) = resources.configuration.screenHeightDp in 1 until 480
+
+    internal fun tabletRows(resources: Resources) = with(resources.configuration) {
+        screenWidthDp >= 600 && screenHeightDp >= 600
+    }
+
+    internal fun tabletLetterLayout(resources: Resources) = with(resources.configuration) {
+        smallestScreenWidthDp >= 600 && screenWidthDp >= 600
+    }
+
+    /** A sixth of a ten-column key on the short side, shared by every ordinary key. */
+    internal fun keyCornerRadius(resources: Resources): Float {
+        val shortSideDp = resources.configuration.smallestScreenWidthDp
+        return (shortSideDp / 60f).coerceIn(6f, 11f) * resources.displayMetrics.density
+    }
+
     fun unit(width: Int, resources: Resources): Float {
-        val widthUnit = (width / 393f).coerceAtLeast(.5f)
-        return when {
-            landscape(resources) -> resources.displayMetrics.density
-            resources.configuration.smallestScreenWidthDp >= 600 -> minOf(widthUnit, resources.displayMetrics.density * 1.18f)
-            else -> widthUnit
+        if (landscape(resources) || compactRows(resources) || tabletRows(resources)) return resources.displayMetrics.density
+        return (width / 393f).coerceAtLeast(.5f)
+    }
+
+    internal data class Grid(
+        val letterPitch: Float,
+        val numberPitch: Float,
+        val bottomPitch: Float,
+        val gap: Float,
+        val firstFace: Float,
+        val belowFace: Float,
+    ) {
+        val faceInset get() = gap / 2f
+        val exteriorHeight get() = firstFace + belowFace
+        val resizableHeight get() = 3f * letterPitch + numberPitch + bottomPitch - gap
+    }
+
+    internal fun grid(
+        resources: Resources, numbers: Boolean, widthPx: Int, windowHeightPx: Int,
+    ): Grid {
+        val density = resources.displayMetrics.density
+        if (tabletRows(resources)) {
+            val rows = if (numbers) 5 else 4
+            val body = (if (numbers) 308f else 272f) * density
+            val first = 8f * density
+            val below = 12f * density
+            val gap = (if (numbers) 10f else 12f) * density
+            val pitch = (body - first - below + gap) / rows
+            return Grid(pitch, if (numbers) pitch else 0f, pitch, gap, first, below)
         }
+
+        val width = widthPx.takeIf { it > 0 }?.toFloat() ?: resources.configuration.screenWidthDp * density
+        val windowHeight = windowHeightPx.takeIf { it > 0 }?.toFloat() ?: resources.configuration.screenHeightDp * density
+        val portrait = !landscape(resources)
+        val firstFace = density
+        val pitch: Float
+        val normalGap: Float
+        val normalBottom: Float
+        if (portrait) {
+            // Use the available width in dp to choose the phone layout, and cap
+            // the typing area on short displays so the editor still has room.
+            val bodyDp = if (width <= 400f * density) 204f else 236f
+            val body = minOf(bodyDp * density, windowHeight * .4f)
+            normalGap = body / 28f
+            pitch = (body - firstFace + normalGap) / 4f
+            normalBottom = pitch - normalGap / 2f
+        } else {
+            val widthPitch = (width * .136f).coerceIn(44f * density, 60f * density)
+            val comfortablePitch = (windowHeight / 10f).coerceAtLeast(43f * density)
+            val shortWindowLimit = (windowHeight * .115f).coerceAtLeast(12f * density)
+            pitch = minOf(widthPitch, comfortablePitch, shortWindowLimit)
+            normalGap = minOf(8.75f * density, pitch * .25f)
+            normalBottom = pitch + minOf(4.5f * density, pitch / 8f)
+        }
+        val below = normalGap / 2f
+        // In phone portrait the faces in the bottom row are half a gap taller than
+        // the letters. Share the cost between the other rows within the same height.
+        val bottomIncrease = if (portrait) normalGap * 3f / 4f else 0f
+        val bottom = normalBottom + bottomIncrease
+        if (!numbers) return Grid(pitch - bottomIncrease / 3f, 0f, bottom, normalGap, firstFace, below)
+
+        // The digit row adds part of a pitch. Share the remaining height between letters and digits
+        // while keeping the painted space and Enter at their ordinary height.
+        val gap = normalGap * .8f
+        val letter = (pitch * (3f + .58f) - bottomIncrease) / (3f + .93f)
+        return Grid(letter, .93f * letter, bottom - normalGap + gap, gap, firstFace, below)
     }
-    fun rowHeight(unit: Float, resources: Resources) = unit * if (landscape(resources)) 52.25f / 1.4f else 56f
-    internal fun dockedBottomReserve(unit: Float, resources: Resources) =
-        (if (landscape(resources)) 48f * resources.displayMetrics.density else 55f * unit).toInt()
-    // In the 576 px portrait reference without a number row the three main rows have a 91–92 px pitch.
-    fun typingRowHeight(row: Float, numberRow: Boolean, resources: Resources) =
-        if (!numberRow && !landscape(resources) && resources.configuration.smallestScreenWidthDp < 600) row * (62.25f / 56f)
-        else row
-    fun numberHeight(row: Float, resources: Resources) = row * if (landscape(resources)) 43f / 52.25f else 54f / 56f
-    fun bottomHeight(row: Float, resources: Resources) = row * if (landscape(resources)) 1f else 59f / 56f
-    fun extraHeight(unit: Float, resources: Resources) = unit * if (landscape(resources)) 3.55f / 1.4f else 7f
-    fun startY(unit: Float, resources: Resources) = if (landscape(resources)) 0f else 2f * unit
-    // On Gboard the first key face begins 8 dp below the suggestion strip in portrait.
-    fun firstRowInset(unit: Float, resources: Resources): Float {
-        val start = startY(unit, resources)
-        return if (landscape(resources)) start else maxOf(start,
-            8f * resources.displayMetrics.density - verticalInset(unit, resources))
+
+    internal fun landscapeMargin(windowWidth: Int, resources: Resources): Int {
+        if (tabletLetterLayout(resources)) return 0
+        val density = resources.displayMetrics.density
+        // Widen the typing block gradually beyond a phone-width column. Its two gutters are
+        // relative to the window; the edge key already supplies its own half-gap.
+        val faceMargin = (windowWidth - 400f * density).coerceAtLeast(0f) / 7f
+        val keyEdge = rowEdge(density, resources, false) + horizontalInset(density, resources, false)
+        return (faceMargin - keyEdge).roundToInt().coerceAtLeast(0)
     }
-    fun rowEdge(unit: Float, resources: Resources, number: Boolean) = unit * if (landscape(resources)) { if (number) 2f / 1.4f else 0f } else 2f
+
+    fun rowEdge(unit: Float, resources: Resources, number: Boolean) = unit * if (compactRows(resources)) { if (number) 2f / 1.4f else 0f } else 2f
     // The reference's number cells have a larger gap and rounded pixel widths than letter cells.
-    fun numberWeights(resources: Resources) = if (landscape(resources))
+    fun numberWeights(resources: Resources) = if (compactRows(resources))
         listOf(114f, 114f, 115f, 115f, 114.5f, 116f, 114.5f, 115.5f, 115.5f, 114f) else List(10) { 1f }
     fun horizontalInset(unit: Float, resources: Resources, number: Boolean) =
-        unit * if (number && landscape(resources)) 4f / 1.4f else 2.5f
-    fun verticalInset(unit: Float, resources: Resources) = unit * if (landscape(resources)) 1.25f else 4f
+        unit * if (number && compactRows(resources)) 4f / 1.4f else 2.5f
 }

@@ -11,6 +11,7 @@ import com.govorun.lite.util.DictationSurfaceSettings.KeyboardSelection
 import com.govorun.lite.util.KeyboardInputPrefs
 import com.govorun.lite.util.ModelUnloadPrefs
 import com.govorun.lite.settings.BirdClipboardPreferences
+import com.govorun.lite.util.DictionaryRegexPrefs
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.util.VolumeKeyPrefs
 import com.govorun.lite.util.RecordingModePrefs
@@ -48,6 +49,8 @@ class SettingsSnapshotReader(context: Context) {
             recordingMode = RecordingModePrefs.read(appContext),
             haptics = Prefs.isHapticsEnabled(appContext),
             volumeKey = VolumeKeyPrefs.isEnabled(appContext),
+            volumeDoublePress = VolumeKeyPrefs.doublePressEnabled(appContext),
+            legacyBirdOptIn = DictationSurfaceSettings.legacyBirdOptIn(appContext),
             compactOnVolumeHold = KeyboardInputPrefs.compactOnVolumeHold(appContext),
             positionLocked = Prefs.isBubblePositionLocked(appContext),
             pause = Prefs.getPauseLength(appContext),
@@ -62,9 +65,12 @@ class SettingsSnapshotReader(context: Context) {
             appFilterSummary = appFilterSummary(),
             keepScreenOn = Prefs.isKeepScreenOnEnabled(appContext),
             copyBirdDictationOnFailure = BirdClipboardPreferences.isEnabled(appContext),
+            birdClipboardMode = BirdClipboardPreferences.mode(appContext),
             rememberLastDictation = com.govorun.lite.service.LastDictation.isEnabled(appContext),
             noNetworkInRoaming = network?.noNetworkInRoaming ?: true,
             offline = network?.offline == true,
+            additionalFeaturesEnabled = com.govorun.lite.settings.AdditionalFeaturesPrefs.enabled(appContext),
+            dictionaryRegexEnabled = DictionaryRegexPrefs.read(appContext),
             modelUnloadMinutes = ModelUnloadPrefs.read(appContext),
             autoStopMinutes = Prefs.getAutoStopMinutes(appContext),
             serviceEnabled = birdServiceEnabled,

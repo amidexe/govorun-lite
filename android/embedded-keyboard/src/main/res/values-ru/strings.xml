@@ -1,4 +1,7 @@
 <resources>
+    <string name="keyboard_height_title">Высота клавиатуры</string>
+    <string name="keyboard_height_portrait">В портретной ориентации</string>
+    <string name="keyboard_height_landscape">В альбомной ориентации</string>
     <string name="keyboard_commands">Команды клавиатуры</string>
     <string name="keyboard_compact_panel">Компактная панель</string>
     <string name="keyboard_compact_in_landscape">Компактная панель в альбомном режиме</string>

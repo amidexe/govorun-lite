@@ -29,6 +29,7 @@ class DictionaryActivity : ComponentActivity() {
                 DictionaryScreen(
                     initialText = initial,
                     initialSavedText = saved,
+                    regexEnabled = com.govorun.lite.util.DictionaryRegexPrefs.read(this),
                     initialPhonetic = Prefs.dictationPhonetics(this),
                     onPhonetic = { Prefs.setDictationPhonetics(this, it) },
                     initialEnabled = Prefs.isDictionaryEnabled(this),

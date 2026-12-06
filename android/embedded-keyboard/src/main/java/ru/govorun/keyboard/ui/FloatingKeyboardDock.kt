@@ -63,6 +63,7 @@ internal class FloatingKeyboardDock(private val header: KeyboardHeader) {
     private val windowLocation = IntArray(2)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var start: PointF? = null
+    private var dragFromDown = false
     private var moving = false
     private var drop: Drop? = null
 
@@ -170,6 +171,7 @@ internal class FloatingKeyboardDock(private val header: KeyboardHeader) {
             MotionEvent.ACTION_DOWN -> {
                 clearDrag()
                 start = PointF(event.rawX, event.rawY)
+                dragFromDown = !header.isFloatingControlAt(event.x, event.y)
                 val left = header.x.roundToInt()
                 val top = header.y.roundToInt()
                 origin.set(left, top, left + header.width, top + header.height)
@@ -179,7 +181,7 @@ internal class FloatingKeyboardDock(private val header: KeyboardHeader) {
                 val initial = start ?: return true
                 val dx = event.rawX - initial.x
                 val dy = event.rawY - initial.y
-                if (!moving && hypot(dx, dy) <= touchSlop) {
+                if (!dragFromDown || !moving && hypot(dx, dy) <= touchSlop) {
                     dispatchButtons(event)
                     return true
                 }
@@ -210,8 +212,9 @@ internal class FloatingKeyboardDock(private val header: KeyboardHeader) {
                         }
                     }
                     else -> {
+                        val sendToButton = !dragFromDown || hypot(dx, dy) <= touchSlop
                         clearDrag()
-                        if (hypot(dx, dy) <= touchSlop) dispatchButtons(event)
+                        if (sendToButton) dispatchButtons(event)
                         else cancelButtons(event, dispatchButtons)
                     }
                 }
@@ -242,6 +245,7 @@ internal class FloatingKeyboardDock(private val header: KeyboardHeader) {
 
     private fun clearDrag() {
         start = null
+        dragFromDown = false
         moving = false
         if (drop != null) (header.parent as? View)?.invalidate()
         drop = null

@@ -20,7 +20,7 @@ internal fun KeyboardHeader.showEditStyles(anchor: View, inTools: Boolean = fals
         return
     }
     tools.shortEditMinimum()?.let {
-        showEditMinimum(it, anchor)
+        showEditMinimum(it)
         return
     }
     val canEdit = state != KeyboardEditState.UNAVAILABLE && tools.defaultEditAvailable()

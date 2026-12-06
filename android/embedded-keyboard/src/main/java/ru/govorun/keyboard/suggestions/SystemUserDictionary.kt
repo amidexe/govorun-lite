@@ -59,10 +59,10 @@ internal class SystemDictionaryWords(entries: List<SystemDictionaryEntry>) {
             (shortcuts[key(prefix)].orEmpty().any { it.word == word } ||
                 (prefix.length >= 2 && word in words && key(word).startsWith(key(prefix))))
 
-        fun completions(prefix: String, limit: Int, permitted: (String) -> Boolean): List<String> {
+        fun completions(prefix: String, limit: Int, includeShortcuts: Boolean = true, permitted: (String) -> Boolean): List<String> {
             if (prefix.isEmpty()) return emptyList()
             val search = key(prefix)
-            val expansions = shortcuts[search].orEmpty().asSequence().map { it.word }
+            val expansions = if (includeShortcuts) shortcuts[search].orEmpty().asSequence().map { it.word } else emptySequence()
             val matching = if (search.length >= 2) words.asSequence().filter {
                 key(it).startsWith(search) && it != prefix
             } else emptySequence()
@@ -176,7 +176,11 @@ internal fun readSystemDictionary(resolver: ContentResolver): List<SystemDiction
   catch (_: SQLException) { emptyList() }
 
 internal fun KeyboardService.systemWords(language: String): SystemDictionaryWords.Language =
-    if (canUseSystemDictionary()) systemDictionary.language(language) else SystemDictionaryWords.Language.EMPTY
+    if (canReadSystemDictionary()) systemDictionary.language(language) else SystemDictionaryWords.Language.EMPTY
+
+internal fun KeyboardService.canReadSystemDictionary(): Boolean =
+    KeyboardTextContext.allowsPersonalVocabulary(currentInputEditorInfo) &&
+        KeyboardPreferences.systemUserDictionaryEnabled(Appearance.prefs(this))
 
 internal fun KeyboardService.canUseSystemDictionary(): Boolean =
     !privateMode && KeyboardTextContext.allowsPersonalLearning(currentInputEditorInfo) &&

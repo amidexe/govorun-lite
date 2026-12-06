@@ -27,6 +27,7 @@ class KeyboardIcons(private val context: Context) {
         const val KEY_SIZE = 26f
         fun resource(key: String, upper: Boolean = false, capsLocked: Boolean = false): Int? = when (key) {
             "⌫" -> R.drawable.ic_backspace
+            TABLET_CAPS_LOCK -> R.drawable.ic_caps_lock
             "⇧" -> when {
                 capsLocked -> R.drawable.ic_caps_lock
                 upper -> R.drawable.ic_shift_active

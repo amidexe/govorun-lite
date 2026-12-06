@@ -15,6 +15,8 @@ import androidx.core.content.res.ResourcesCompat
 import com.govorun.lite.LiteApp
 import com.govorun.lite.R
 import com.govorun.lite.overlay.KeyboardBirdView
+import com.govorun.lite.util.DictationSurfaceSettings
+import com.govorun.lite.ui.OnboardingActivity
 import com.govorun.lite.ui.MainActivity
 import com.govorun.lite.ui.SettingsActivity
 import com.govorun.lite.ui.StylizationActivity
@@ -57,6 +59,12 @@ class EmbeddedKeyboardApp : LiteApp(), EmbeddedVoiceProvider, ru.govorun.keyboar
     }
 
     override fun createKeyboardLayout(): EmbeddedKeyboardLayout = KeyboardLayoutSession(this) { surfaceSettings.value }
+
+    override fun openKeyboardSetupIfNeeded(context: Context): Boolean {
+        if (DictationSurfaceSettings.keyboardSelection(context) == DictationSurfaceSettings.KeyboardSelection.GOVORUN) return false
+        context.startActivity(OnboardingActivity.dictationSurfaceIntent(context, tryKeyboard = true))
+        return true
+    }
 
     override fun openKeyboardPanelSettings(context: Context) {
         context.startActivity(Intent(context, SettingsActivity::class.java)

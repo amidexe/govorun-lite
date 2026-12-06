@@ -242,11 +242,11 @@ internal class BackspaceEditing {
         composing.reopen(connection, afterBackspace = true)
     }
 
-    fun deleteCharacter(connection: InputConnection, markWord: Boolean): Boolean {
+    fun deleteCharacter(connection: InputConnection, markWord: Boolean, editorInfo: EditorInfo?): Boolean {
         clearTapEvidence()
         if (markWord) composing.deleteLast(connection, EditorOps::previousGrapheme)?.let { return it }
         if (!release(connection)) return false
-        return EditorOps.delete(connection).also { if (it && markWord) markWord(connection) }
+        return EditorOps.delete(connection, editorInfo = editorInfo).also { if (it && markWord) markWord(connection) }
     }
 
     /** Drop the tracked word and tap history before an unrelated edit. */
@@ -266,8 +266,8 @@ internal class BackspaceEditing {
         return EditorCommands.clearAll(connection, previous.first, previous.second)
     }
 
-    fun deleteRepeatStep(connection: InputConnection, byWord: Boolean): Boolean {
+    fun deleteRepeatStep(connection: InputConnection, byWord: Boolean, editorInfo: EditorInfo?): Boolean {
         if (!release(connection)) return false
-        return EditorOps.delete(connection, byWord)
+        return EditorOps.delete(connection, byWord, editorInfo, repeating = true)
     }
 }

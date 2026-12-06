@@ -286,9 +286,9 @@ class MainActivity : ComponentActivity() {
         } else requestStyleEnable(afterSignIn = true)
     }
 
-    private fun requestStyleEnable(style: String? = null, afterSignIn: Boolean = false) {
-        StylizationConsent.requestEnable(this, requestedStyle = style, afterSignIn = afterSignIn, enableAutomatic = true) { accepted ->
-            styleJustEnabled = accepted && !usesOwnServer()
+    private fun requestStyleEnable(afterSignIn: Boolean = false, enableAutomatic: Boolean = false) {
+        StylizationConsent.requestEnable(this, afterSignIn = afterSignIn, enableAutomatic = enableAutomatic) { accepted ->
+            styleJustEnabled = accepted && Prefs.isStylizationEnabled(this) && !usesOwnServer()
             refresh()
         }
     }
@@ -334,6 +334,7 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(this, StylizationActivity::class.java))
             HomeEvent.RequestStylizationConsent ->
                 requestStyleEnable()
+            HomeEvent.EnableStylization -> if (!usesOwnServer()) requestStyleEnable(enableAutomatic = true)
             HomeEvent.StartStylization ->
                 startActivity(Intent(this, AccountActivity::class.java)
                     .putExtra(AccountActivity.EXTRA_RETURN_TO_STYLIZATION, true))
@@ -384,22 +385,10 @@ class MainActivity : ComponentActivity() {
                 com.govorun.lite.stylization.StyleProcessingFeedback.dismiss(event.revision)
             is HomeEvent.SelectStyle -> {
                 if (usesOwnServer()) return
-                if (!uiState.stylization.enabled && uiState.stylization.accessActive) {
-                    requestStyleEnable(event.style.apiId)
-                    return
-                }
                 if (event.style.apiId != "custom") {
                     GovorunAccountRepository.recordSyncedContentChange(this)
                 }
                 Prefs.setStylizationStyle(this, event.style.apiId)
-                if (!uiState.stylization.enabled) {
-                    if (uiState.stylization.canEnableDirectly) {
-                        AndroidStylizationSettings.create(this).setEnabled(true)
-                    } else {
-                        handleEvent(uiState.stylization.styleSetupEvent)
-                        return
-                    }
-                }
                 if (event.style.apiId != "custom") {
                     GovorunAccountRepository.recordPortablePreferenceChange(
                         this,
@@ -410,12 +399,7 @@ class MainActivity : ComponentActivity() {
             }
             is HomeEvent.SelectCustomStyle -> {
                 if (usesOwnServer()) return
-                if (!uiState.stylization.enabled && uiState.stylization.accessActive) {
-                    requestStyleEnable("custom:${event.id}")
-                    return
-                }
-                if (!AndroidCustomStyles.create(this).select(event.id)) return
-                enableStylesFromDashboard()
+                if (AndroidCustomStyles.create(this).select(event.id)) refresh()
             }
             is HomeEvent.SelectSelfHostedStyle -> {
                 if (!usesOwnServer()) return
@@ -430,24 +414,13 @@ class MainActivity : ComponentActivity() {
             is HomeEvent.SaveCustomStyle -> {
                 if (usesOwnServer()) return
                 if (AndroidCustomStyles.create(this).saveAndSelect(event.id, event.name, event.instruction) != null)
-                    enableStylesFromDashboard()
+                    refresh()
             }
             is HomeEvent.DeleteCustomStyle -> {
                 if (usesOwnServer()) return
                 AndroidCustomStyles.create(this).delete(event.id)
                 refresh()
             }
-        }
-    }
-
-    private fun enableStylesFromDashboard() {
-        if (uiState.stylization.enabled) {
-            refresh()
-        } else if (uiState.stylization.canEnableDirectly) {
-            AndroidStylizationSettings.create(this).setEnabled(true)
-            refresh()
-        } else {
-            handleEvent(uiState.stylization.styleSetupEvent)
         }
     }
 

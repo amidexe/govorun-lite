@@ -177,6 +177,7 @@ sealed interface HomeEvent {
     data object RetryConnection : HomeEvent
     data object OpenStylization : HomeEvent
     data object RequestStylizationConsent : HomeEvent
+    data object EnableStylization : HomeEvent
     data object StartStylization : HomeEvent
     data object OpenDictionary : HomeEvent
     data object DisableStylization : HomeEvent

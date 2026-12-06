@@ -22,6 +22,7 @@ internal fun KeyboardSurface.routeKeyboardTouch(e: MotionEvent): Boolean {
             return handleStroke(e)
         }
         MotionEvent.ACTION_CANCEL -> {
+            if (emoji) emojiScroll.cancel()
             typingPointer = -1
             if (movedSpace) {
                 finishCursor(false)
@@ -37,7 +38,7 @@ internal fun KeyboardSurface.routeKeyboardTouch(e: MotionEvent): Boolean {
             // A second thumb can land before the first one lifts. Finish the preceding tap in
             // press order. A drag, hold or popup continues to belong to its original pointer.
             val key = down
-            val pending = previous >= 0 && key != null && !held && !movedSpace && !draggingDelete
+            val pending = previous >= 0 && key != null && !held && !movedSpace && deleteDrag.count == null
             // A slide from Space may already have seeded a swipe with one point.
             val rejectedSpace = pending && key?.value == "Пробел" &&
                 (!swiping || (edgeStart && trace.size == 1)) &&
@@ -46,7 +47,9 @@ internal fun KeyboardSurface.routeKeyboardTouch(e: MotionEvent): Boolean {
                 !movedIntoAnotherLetter(key, e.getX(previous), e.getY(previous))
             val roll = pending && !swiping && !spaceAbandoned && !rejectedSpace &&
                 (key?.value == "Пробел" || settledLetter || hitKey(e.getX(previous), e.getY(previous)) === key)
-            if (wordSwipeLayout && nextKey != null &&
+            val emojiTap = emoji && nextKey != null && emojiPanel.canPin(nextKey.value) &&
+                (typingPointer == -1 || key?.let { emojiPanel.canPin(it.value) } == true)
+            if ((wordSwipeLayout || emojiTap) && nextKey != null &&
                 (typingPointer == -1 || roll || (rejectedSpace && isLetter(nextKey)))) {
                 if (roll) singlePointer(e, previous, MotionEvent.ACTION_UP)
                 typingPointer = e.getPointerId(next)
@@ -102,12 +105,16 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
             cancelTouch(); down = hitKey(e.x, e.y)
             pressSounds.down(down?.value)
             downX = e.x; downY = e.y
+            if (emoji) emojiScroll.begin(e)
             operatorDownScroll = operatorScroll
             edgeStart = acceptsWordSwipes && ((e.y < letterTop && down?.let(::isLetter) != true) || e.y >= letterBottom)
             beginBottomGesture(e)
+            if (spaceLanguageSwipeForTouch && spaceCursor.holdDelayMs > 0L) {
+                handler.postAtTime(spaceCursorHold, e.eventTime + spaceCursor.holdDelayMs)
+            }
             trace.add(normalized(e.x, e.y, e.eventTime))
             visualTrail.add(e.x,e.y,e.eventTime)
-            if (down?.value == "⌫") {
+            if (down?.value == "⌫" && !emojiSearching) {
                 pendingDelete = !privateField && Appearance.prefs(context).getBoolean(KeyboardPreferences.GESTURE_DELETE, true)
                 repeatDelete.start(this, down!!.rect)
             }
@@ -116,7 +123,7 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
                     holdsEmoji(key.value) -> KeyboardPreferences.symbolHoldMs(Appearance.prefs(context)).let {
                         if (it > 0) it else KeyboardPreferences.DEFAULT_SYMBOL_HOLD_MS
                     }
-                    holdsLanguage(key.value) -> if (cursorEnabledForTouch) 0 else SpaceCursorGesture.LANGUAGE_HOLD_MS
+                    key.value == "Пробел" -> 0
                     emoji || key.value == "⇧" -> 500
                     numeric -> 0
                     else -> KeyboardPreferences.symbolHoldMs(Appearance.prefs(context))
@@ -127,12 +134,15 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
         }
         MotionEvent.ACTION_MOVE -> {
             if (repeatDelete.move(e.x, e.y)) return true
-            if (emoji) trackEmojiTouch(e.x, e.y)
+            if (emoji) {
+                emojiScroll.sample(e)
+                trackEmojiTouch(e.x, e.y)
+            }
             if (symbolPopup.isShowing) { symbolPopup.move(e.x, e.y); return true }
             if (!swiping && !held && down?.value == "Пробел" && !numeric && page != KeyboardPage.NUMBER_PAD) {
                 val showingCursorFeedback = cursorFeedback
                 moveOnSpace(e)
-                if (movedSpace) {
+                if (cursorFeedback || movedSpace) {
                     if (showingCursorFeedback != cursorFeedback) invalidate()
                     return true
                 }
@@ -167,7 +177,10 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
         MotionEvent.ACTION_UP -> {
             if (repeatDelete.finish(e.x, e.y)) { cancelTouch(); performClick(); return true }
             if (symbolPopup.isShowing) { symbolPopup.finish(e.x, e.y); cancelTouch(); performClick(); return true }
-            if (emoji && finishEmojiTouch(e.x, e.y)) return true
+            if (emoji) {
+                emojiScroll.release(e, emojiScrolling)
+                if (finishEmojiTouch(e.x, e.y)) return true
+            }
             handler.removeCallbacksAndMessages(null)
             if (pendingDelete && !held) updateDeleteDrag(e.x, e.y)
             val wordSwipe = swiping
@@ -177,13 +190,13 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
                 visualTrail.release()
                 swipe(trace.toList())
             }
-            else if (draggingDelete) {
-                draggingDelete = false
-                finishDelete(wordsToDelete > 0)
+            else if (deleteDrag.count != null) {
+                val commit = (deleteDrag.count ?: 0) > 0
+                deleteDrag.reset()
+                finishDelete(commit)
             } else if (!held && !movedSpace) down?.let { key ->
-                if (cursorEnabledForTouch && !spaceAbandoned && holdsLanguage(key.value) &&
-                    e.eventTime - e.downTime >= SpaceCursorGesture.LANGUAGE_HOLD_MS && spaceTap(key, e.x, e.y)) {
-                    holdSpaceLanguage()
+                if (swipesLanguage(key, e)) {
+                    activate("Язык")
                 } else if (canReleaseTap(key, e)) {
                     keepShortTapPreview()
                     activateTap(key, e.x, e.y, e.eventTime)
@@ -200,21 +213,11 @@ private fun KeyboardSurface.handleStroke(e: MotionEvent): Boolean {
     }; return true
 }
 
-internal fun deletionDragWordCount(left: Float, vertical: Float, density: Float, started: Boolean): Int? {
-    val threshold = 18 * density
-    if (!started && (left <= threshold || left <= abs(vertical))) return null
-    if (left <= threshold) return 0
-    return (1 + ((left - threshold) / (45 * density)).toInt()).coerceAtMost(8)
-}
-
 private fun KeyboardSurface.updateDeleteDrag(x: Float, y: Float) {
-    val count = deletionDragWordCount(downX - x, y - downY, d, draggingDelete) ?: return
-    draggingDelete = true
-    repeatDelete.stop()
-    if (count != wordsToDelete) {
-        wordsToDelete = count
-        previewDelete(count)
-    }
+    val previous = deleteDrag.count
+    val count = deleteDrag.update(downX - x, y - downY, d) ?: return
+    if (previous == null) repeatDelete.stop()
+    if (count != previous && (previous != null || count > 0)) previewDelete(count)
 }
 
 internal fun KeyboardSurface.cancelEditorGesture() {
@@ -227,14 +230,15 @@ internal fun KeyboardSurface.cancelEditorGesture() {
 
 internal fun KeyboardSurface.cancelTouch(keepTrail: Boolean=false, keepReleasedPreview: Boolean=false) {
     if (!keepReleasedPreview) releasedPreview = null
+    val hadEmojiPreview = emojiDrag?.target != null
+    if (emojiDrag != null) emojiPanel.cancelReorderMotion()
     emojiDrag = null
     emojiScrollDistance = 0f
     emojiScrolling = false
-    emojiPinPopup.dismiss()
     symbolPopup.dismiss()
     pressSounds.cancel()
     repeatDelete.stop()
-    if (draggingDelete) finishDelete(false)
+    if (deleteDrag.count != null) finishDelete(false)
     if (movedSpace) finishCursor(true)
     handler.removeCallbacksAndMessages(null)
     trace.clear()
@@ -242,7 +246,8 @@ internal fun KeyboardSurface.cancelTouch(keepTrail: Boolean=false, keepReleasedP
     else visualTrail.clear()
     down = null; swiping = false; movedSpace = false; held = false
     spaceAbandoned = false; spaceCursorBlocked = false; edgeStart = false
-    pendingDelete = false; draggingDelete = false; wordsToDelete = 0
-    invalidate()
+    spaceLanguageSwipeForTouch = false
+    pendingDelete = false; deleteDrag.reset()
+    if (hadEmojiPreview) rebuildKeys() else invalidate()
     overlayHost?.invalidate()
 }

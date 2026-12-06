@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import com.govorun.lite.settings.BirdClipboardPreferences
 import com.govorun.lite.util.AppLog
 import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.Prefs
@@ -77,7 +78,8 @@ internal class BubbleVisibilityController(
         findLiveForegroundPackage()?.let { foregroundPackage = it }
         val appFiltered = Prefs.isAppFiltered(service, foregroundPackage)
         val normalShouldShow =
-            imeVisible && !locked && !passwordField && !searchField && !appFiltered
+            (imeVisible || BirdClipboardPreferences.isClipboardOnly(service)) &&
+                !locked && !passwordField && !searchField && !appFiltered
         val portableRecording = isRecording() &&
             recordingMode() != BubbleOverlayController.RecordingUiMode.LEGACY
         val shouldShow = normalShouldShow || (portableRecording && !locked && !passwordField)

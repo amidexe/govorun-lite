@@ -6,25 +6,34 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import ru.govorun.keyboard.Appearance
+import ru.govorun.keyboard.ui.KeyboardClipboardStorage.Entry
+import ru.govorun.keyboard.ui.KeyboardClipboardStorage.Snapshot
 
-internal const val CLIPBOARD_HISTORY = "keyboard_clipboard_history"
-internal const val MAX_CLIPBOARD_TEXT = 4_096
-
-/** Only the opt-in setting is stored. Clipboard text stays in the visible IME's process. */
-internal class KeyboardClipboard(context: Context, private val retentionMs: Long = RETENTION_MS,
-    private val changed: () -> Unit) {
-    private data class Item(val text: String, val expires: Long)
+/** Opt-in recent text from the active IME service is kept in no-backup storage. */
+internal class KeyboardClipboard(
+    context: Context,
+    private val isPinned: (String) -> Boolean,
+    private val retentionMillis: (android.content.SharedPreferences) -> Long = { KeyboardClipboardPreferences.retention(it).millis },
+    private val canCollect: () -> Boolean = { true },
+    private val changed: () -> Unit,
+) {
     private val prefs = Appearance.prefs(context)
     private val system = context.getSystemService(ClipboardManager::class.java)
     private val main = Handler(Looper.getMainLooper())
-    private val history = ArrayDeque<Item>(MAX_ITEMS)
-    private val expire = Runnable { if (prune()) changed() }
-    private val listener = ClipboardManager.OnPrimaryClipChangedListener { readCurrent() }
+    private val storage = KeyboardClipboardStorage(context)
+    private val history = ArrayDeque<Entry>()
+    private val expire = Runnable { if (prune()) publish() }
+    private val listener = ClipboardManager.OnPrimaryClipChangedListener { readCurrent(fromChange = true) }
     private var listening = false
-    private var timestamp: Long? = null
+    private var lastTimestamp: Long? = null
+    private var loading = false
+    private var loaded = false
+    private var pendingRead = false
+    private val pendingUnpins = mutableListOf<String>()
+    private var generation = 0
     val enabled get() = prefs.getBoolean(CLIPBOARD_HISTORY, false)
+    val font get() = KeyboardClipboardPreferences.font(prefs)
 
     fun listen(available: Boolean) {
         val listen = available && enabled && system != null
@@ -33,25 +42,30 @@ internal class KeyboardClipboard(context: Context, private val retentionMs: Long
             if (listen) system?.addPrimaryClipChangedListener(listener)
             else system?.removePrimaryClipChangedListener(listener)
         }
-        if (!enabled && history.isNotEmpty()) clear()
+        if (listen) load()
     }
 
-    fun clear() {
-        history.clear()
-        main.removeCallbacks(expire)
+    fun settingsChanged() {
+        if (enabled) {
+            if (prune()) publish() else changed()
+        }
+    }
+
+    fun disable() {
+        listen(false)
+        reset()
+        storage.clear()
         changed()
     }
 
     fun entries(): List<String> {
         if (!enabled) return emptyList()
-        prune()
-        return history.map(Item::text)
+        if (prune()) persist()
+        return history.map(Entry::text)
     }
 
     fun remove(texts: Set<String>) {
-        if (!history.removeAll { it.text in texts }) return
-        scheduleExpiry()
-        changed()
+        if (history.removeAll { it.text in texts }) publish()
     }
 
     fun edit(original: String, updated: String): Boolean {
@@ -61,76 +75,128 @@ internal class KeyboardClipboard(context: Context, private val retentionMs: Long
         if (original != updated) {
             history.removeAll { it.text == updated }
             history[history.indexOf(entry)] = entry.copy(text = updated)
-            scheduleExpiry()
-            changed()
+            publish()
         }
         return true
     }
 
     fun restorePinned(texts: List<String>) {
         if (!enabled || texts.isEmpty()) return
-        prune()
-        val expires = SystemClock.elapsedRealtime() + retentionMs
-        texts.asReversed().forEach { prepend(it, expires) }
-        scheduleExpiry()
-        changed()
+        if (!loaded) {
+            pendingUnpins.addAll(texts)
+            load()
+            return
+        }
+        val now = System.currentTimeMillis()
+        texts.asReversed().forEach { prepend(it, now) }
+        publish()
     }
 
-    fun readCurrent() {
+    fun readCurrent(fromChange: Boolean = false) {
         if (!listening || !enabled) return
+        if (!loaded && !fromChange) {
+            pendingRead = true
+            return
+        }
         val clipboard = system ?: return
         val clip = try {
             val description = clipboard.primaryClipDescription ?: return
-            if (description.timestamp == timestamp || !description.isPlainText()) return
-            clipboard.primaryClip?.takeIf { it.description.isPlainText() } ?: return
+            if (description.timestamp == lastTimestamp) return
+            if (!canCollect() || !description.isClipboardText()) {
+                // A later catch-up must not import a copy skipped in a private editor.
+                lastTimestamp = description.timestamp
+                persist()
+                return
+            }
+            clipboard.primaryClip?.takeIf { it.description.isClipboardText() } ?: return
         } catch (_: SecurityException) {
             return
         }
-        timestamp = clip.description.timestamp
-        val copiedAt = clip.description.timestamp
-        val age = if (copiedAt > 0) (System.currentTimeMillis() - copiedAt).coerceAtLeast(0) else 0
-        if (age >= retentionMs) return
+        lastTimestamp = clip.description.timestamp
+        val now = System.currentTimeMillis()
+        val copiedAt = clip.description.timestamp.takeIf { it in 1..now } ?: now
         val texts = (0 until clip.itemCount).asSequence()
             .mapNotNull { clip.getItemAt(it).text?.takeIf { text -> text.length in 1..MAX_CLIPBOARD_TEXT }?.toString() }
-            .filter(String::isNotBlank).distinct().take(MAX_ITEMS).toList()
-        if (texts.isEmpty()) return
-        val expires = SystemClock.elapsedRealtime() + retentionMs - age
-        prune()
-        texts.asReversed().forEach { prepend(it, expires) }
-        scheduleExpiry()
-        changed()
-    }
-
-    private fun prepend(text: String, expires: Long) {
-        history.removeAll { it.text == text }
-        history.addFirst(Item(text, expires))
-        while (history.size > MAX_ITEMS) history.removeLast()
+            .filter { it.isNotBlank() && !isPinned(it) }
+            .distinct().take(KeyboardClipboardPreferences.size(prefs)).toList()
+        texts.asReversed().forEach { prepend(it, copiedAt) }
+        publish()
     }
 
     fun close() {
         listen(false)
-        clear()
+        reset()
     }
 
-    private fun ClipDescription.isPlainText() =
-        hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) && extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) != true
-
-    private fun prune(): Boolean {
-        val now = SystemClock.elapsedRealtime()
-        val removed = history.removeAll { it.expires <= now }
-        scheduleExpiry()
-        return removed
-    }
-
-    private fun scheduleExpiry() {
-        main.removeCallbacks(expire)
-        history.minOfOrNull(Item::expires)?.let {
-            main.postDelayed(expire, (it - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+    private fun load() {
+        if (loading || loaded || !enabled) return
+        loading = true
+        val request = generation
+        storage.load onLoaded@{ snapshot ->
+            if (request != generation || !enabled) return@onLoaded
+            loaded = true
+            loading = false
+            val now = System.currentTimeMillis()
+            // A newer copy can arrive while the stored history is loading.
+            val receivedCopy = lastTimestamp != null
+            val recent = history.mapTo(mutableSetOf(), Entry::text)
+            history.addAll(snapshot.entries.filter { it.text !in recent }.map { it.copy(copiedAt = minOf(now, it.copiedAt)) })
+            if (!receivedCopy) lastTimestamp = snapshot.lastTimestamp
+            val unpinned = pendingUnpins.toList()
+            pendingUnpins.clear()
+            if (unpinned.isNotEmpty()) restorePinned(unpinned)
+            else {
+                if (prune() || receivedCopy) persist()
+                changed()
+            }
+            if (pendingRead) {
+                pendingRead = false
+                readCurrent()
+            }
         }
     }
 
-    private companion object {
-        const val MAX_ITEMS = 10
-        const val RETENTION_MS = 60 * 60 * 1_000L
+    private fun reset() {
+        generation++
+        loading = false
+        loaded = false
+        pendingRead = false
+        pendingUnpins.clear()
+        history.clear()
+        main.removeCallbacks(expire)
+        lastTimestamp = null
+    }
+
+    private fun prepend(text: String, copiedAt: Long) {
+        history.removeAll { it.text == text }
+        history.addFirst(Entry(text, copiedAt))
+    }
+
+    private fun prune(): Boolean {
+        val now = System.currentTimeMillis()
+        val ttl = retentionMillis(prefs)
+        val removedExpired = history.removeAll { now - it.copiedAt >= ttl }
+        val size = KeyboardClipboardPreferences.size(prefs)
+        val overSize = history.size > size
+        while (history.size > size) history.removeLast()
+        main.removeCallbacks(expire)
+        history.minOfOrNull(Entry::copiedAt)?.let {
+            main.postDelayed(expire, (it + ttl - now).coerceAtLeast(1))
+        }
+        return removedExpired || overSize
+    }
+
+    private fun persist() {
+        if (enabled && loaded) storage.save(Snapshot(history.toList(), lastTimestamp))
+    }
+
+    private fun publish() {
+        prune()
+        persist()
+        changed()
     }
 }
+
+internal fun ClipDescription.isClipboardText() =
+    extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) != true &&
+        (hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML))

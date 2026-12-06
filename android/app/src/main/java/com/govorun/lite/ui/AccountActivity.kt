@@ -78,15 +78,17 @@ class AccountActivity : ComponentActivity() {
                         finishAccountLogin(this@AccountActivity)
                     }
                 }
+                var loginError by rememberSaveable { mutableStateOf(intent.getStringExtra(EXTRA_LOGIN_ERROR)) }
                 val starterRequested = StarterActivationHandoff.pending(this)
                 AccountScreen(
-                    state = state,
+                    state = if (!state.signedIn && state.message == null) state.copy(message = loginError) else state,
                     starterRequested = starterRequested,
                     stylizationRequested = intent.getBooleanExtra(EXTRA_RETURN_TO_STYLIZATION, false),
                     finishingLogin = completingLogin,
                     onBack = ::finish,
                     onOpenSubscription = { startActivity(Intent(this, SubscriptionActivity::class.java)) },
                     onLogin = {
+                        loginError = null
                         completingLogin = true
                         if (intent.getBooleanExtra(EXTRA_RETURN_TO_SUBSCRIPTION, false)) {
                             AccountLoginReturnHandoff.beginSubscription(this)
@@ -110,13 +112,9 @@ class AccountActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        GovorunAccountRepository.clearAbandonedLogin()
-    }
-
     companion object {
         const val EXTRA_RETURN_TO_SUBSCRIPTION = "return_to_subscription"
+        internal const val EXTRA_LOGIN_ERROR = "login_return_error"
         const val EXTRA_RESUME_LOGIN = "resume_explicit_login"
         internal const val EXTRA_FROM_UPGRADE_SETUP = "from_upgrade_setup"
         const val EXTRA_RETURN_TO_STYLIZATION = "return_to_stylization"

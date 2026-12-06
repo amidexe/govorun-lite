@@ -12,6 +12,9 @@ import ru.govorun.keyboard.EditorOps
 import ru.govorun.keyboard.KeyboardService
 import ru.govorun.keyboard.KeyboardTextContext
 import ru.govorun.keyboard.RecoveryText
+import ru.govorun.keyboard.TABLET_CAPS_LOCK
+import ru.govorun.keyboard.TABLET_CURSOR_LEFT
+import ru.govorun.keyboard.TABLET_CURSOR_RIGHT
 import ru.govorun.keyboard.suggestions.AcceptedCandidate
 import ru.govorun.keyboard.ui.KeyboardPreferences
 import ru.govorun.keyboard.ui.noteManualEdit
@@ -132,6 +135,7 @@ internal fun KeyboardService.key(value: String) {
     }
     val editsText = when (value) {
         "Язык", "АБВ", "?123", "!?#", "=\\<", "Цифры", "Эмодзи", "⇧" -> false
+        TABLET_CAPS_LOCK, TABLET_CURSOR_LEFT, TABLET_CURSOR_RIGHT -> false
         else -> true
     }
     if (!editsText) { keyInBatch(value, ic); return }
@@ -155,6 +159,7 @@ internal fun KeyboardService.key(value: String) {
                 noteManualEdit(value, ic)
             }
         }
+        if (value == "⌫" && deletionCandidate != null) finishDeletionUndo()
         typedDigit = if (accepted && digitEnd != null) AcceptedCandidate(ic, digitEnd, value) else null
         if (accepted) {
             if (typedDigit != null && !surface.compact) pendingTypedSuggestions = true

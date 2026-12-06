@@ -2,6 +2,7 @@ package ru.govorun.keyboard.ui
 
 import android.content.res.AssetManager
 import android.graphics.Paint
+import ru.govorun.keyboard.R
 
 internal enum class EmojiCategory(val id: String, val title: String, val starter: List<String> = emptyList(), val tabTitle: String = title) {
     SMILEYS("smileys", "Смайлы", listOf("😭", "🤣", "😂", "😘", "🥰", "😍", "😁", "😊", "😅",
@@ -47,3 +48,21 @@ internal class KeyboardEmojiCatalog private constructor(val entries: List<Keyboa
         }
     }
 }
+
+internal val EmojiCategory.icon get() = when (this) {
+    EmojiCategory.SMILEYS -> R.drawable.ic_emoji
+    EmojiCategory.PEOPLE -> R.drawable.ic_emoji_people
+    EmojiCategory.REACTIONS -> R.drawable.ic_emoji_reactions
+    EmojiCategory.NATURE -> R.drawable.ic_emoji_nature
+    EmojiCategory.FOOD -> R.drawable.ic_emoji_food
+    EmojiCategory.ACTIVITIES -> R.drawable.ic_emoji_activities
+    EmojiCategory.TRAVEL -> R.drawable.ic_emoji_travel
+    EmojiCategory.OBJECTS -> R.drawable.ic_emoji_objects
+    EmojiCategory.SYMBOLS -> R.drawable.ic_emoji_symbols
+    EmojiCategory.FLAGS -> R.drawable.ic_emoji_flags
+}
+
+internal fun EmojiCollection.icon(catalog: KeyboardEmojiCatalog): Int =
+    (EmojiCategory.entries.firstOrNull { it.id == icon }
+        ?: items.firstNotNullOfOrNull { catalog.byText[it]?.category })?.icon
+        ?: R.drawable.ic_keyboard_tools

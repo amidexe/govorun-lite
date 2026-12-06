@@ -8,12 +8,16 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.content.Context
 import com.govorun.lite.util.AccessibilityHelper
+import com.govorun.lite.util.DictationSurface
 import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.DictationSurfaceSettings.KeyboardSelection
 
 internal fun OnboardingState.readInputSetup(context: Context): OnboardingState {
     val keyboard = DictationSurfaceSettings.keyboardSelection(context)
+    val keyboardOnly = !DictationSurfaceSettings.supportsFloatingBird(context)
     return copy(
+        keyboardOnlySetup = keyboardOnly,
+        surface = if (keyboardOnly) DictationSurface.KEYBOARD else surface,
         activeSurface = DictationSurfaceSettings.current(context, keyboard),
         keyboardEnabled = DictationSurfaceSettings.keyboardEnabled(context),
         keyboardSelected = keyboard == KeyboardSelection.GOVORUN,

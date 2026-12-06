@@ -23,6 +23,7 @@ import com.adamglin.phosphoricons.regular.CreditCard
 import com.adamglin.phosphoricons.regular.Copy
 import com.adamglin.phosphoricons.regular.DeviceMobile
 import com.adamglin.phosphoricons.regular.FileText
+import com.adamglin.phosphoricons.regular.GearSix
 import com.adamglin.phosphoricons.regular.Globe
 import com.adamglin.phosphoricons.regular.HandTap
 import com.adamglin.phosphoricons.regular.Ghost
@@ -45,11 +46,12 @@ import com.govorun.lite.shared.SharedDictationRules
 import com.govorun.lite.model.settings.SettingsChange
 import com.govorun.lite.model.settings.UiThemeMode
 import com.govorun.lite.model.settings.VoiceMarkerMode
+import com.govorun.lite.model.settings.BirdClipboardMode
 import com.govorun.lite.util.DictationSurface
 import com.govorun.lite.util.ModelUnloadPrefs
 import com.govorun.lite.util.Prefs
 
-private data class SettingChoice<T>(
+internal data class SettingChoice<T>(
     val value: T,
     val label: String,
 )
@@ -149,15 +151,17 @@ internal fun DictationSettings(
     }
     SettingsSection("После диктовки") {
         if (state.dictationSurface == DictationSurface.BIRD && !state.needsSurfaceChoice) {
-            SettingsSwitchRow(
-                icon = PhosphorIcons.Regular.Copy,
-                title = stringResource(R.string.settings_copy_bird_dictation),
-                summary = stringResource(R.string.settings_copy_bird_dictation_description),
-                checked = state.copyBirdDictationOnFailure,
-                enabled = !state.storageUnavailable,
-                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetCopyBirdDictationOnFailure(it))) },
-            )
-            SettingsDivider()
+            if (state.birdClipboardMode == BirdClipboardMode.INSERT) {
+                SettingsSwitchRow(
+                    icon = PhosphorIcons.Regular.Copy,
+                    title = stringResource(R.string.settings_copy_bird_dictation),
+                    summary = stringResource(R.string.settings_copy_bird_dictation_description),
+                    checked = state.copyBirdDictationOnFailure,
+                    enabled = !state.storageUnavailable,
+                    onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetCopyBirdDictationOnFailure(it))) },
+                )
+                SettingsDivider()
+            }
         }
         ChoiceValueRow(
             icon = PhosphorIcons.Regular.Timer,
@@ -205,6 +209,7 @@ internal fun DictationSettings(
 internal fun ApplicationSettings(
     state: SettingsUiState,
     openAbout: () -> Unit,
+    openAdditional: () -> Unit,
     openNetwork: Boolean,
     onEvent: (SettingsEvent) -> Unit,
 ) {
@@ -240,6 +245,14 @@ internal fun ApplicationSettings(
             summary = "Локальное распознавание для диктофонов, заметок и других приложений",
             onClick = { onEvent(SettingsEvent.OpenAuthorizedApps) },
         )
+        if (state.additionalFeaturesEnabled) {
+            SettingsDivider()
+            SettingsLinkRow(
+                icon = PhosphorIcons.Regular.GearSix,
+                title = stringResource(R.string.additional_settings_title),
+                onClick = openAdditional,
+            )
+        }
     }
     val networkRow = remember { BringIntoViewRequester() }
     LaunchedEffect(openNetwork) {
@@ -302,12 +315,13 @@ internal fun ApplicationSettings(
 }
 
 @Composable
-private fun <T> ChoiceValueRow(
+internal fun <T> ChoiceValueRow(
     title: String,
     summary: String? = null,
     selected: T,
     choices: List<SettingChoice<T>>,
     icon: ImageVector,
+    enabled: Boolean = true,
     onSelected: (T) -> Unit,
 ) {
     var sheetOpen by remember { mutableStateOf(false) }
@@ -318,9 +332,10 @@ private fun <T> ChoiceValueRow(
         title = title,
         summary = summary,
         value = current.label,
+        enabled = enabled,
         onClick = { sheetOpen = true },
     )
-    if (sheetOpen) {
+    if (sheetOpen && enabled) {
         SettingsChoiceSheet(
             title = title,
             selected = current,

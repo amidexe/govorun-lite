@@ -20,6 +20,27 @@ internal fun KeyboardService.recordingEditAvailable() =
 
 internal fun KeyboardService.canUseClipboard(): Boolean = canUseTextTools() && !surface.compact
 
+internal fun KeyboardService.canSelectAll(): Boolean =
+    visible && surfaceInitialized && !surface.compact && !voice.active && currentInputConnection != null &&
+        currentInputEditorInfo?.let { !it.expectsRawKeys() } == true
+
+internal fun KeyboardService.selectAll() {
+    val connection = currentInputConnection ?: return
+    if (canSelectAll() && backspace.release(connection)) {
+        connection.performContextMenuAction(android.R.id.selectAll)
+    }
+}
+
+internal fun KeyboardService.canCopySelection(): Boolean =
+    canUseClipboard() && currentInputConnection != null && editing.selection != null
+
+internal fun KeyboardService.copySelection() {
+    val connection = currentInputConnection ?: return
+    if (canCopySelection() && backspace.release(connection)) {
+        connection.performContextMenuAction(android.R.id.copy)
+    }
+}
+
 internal fun KeyboardService.canUseTextTools(): Boolean =
     visible && surfaceInitialized && !surface.numeric && !surface.emoji &&
         !privateMode && !voice.active && currentInputEditorInfo?.inputType?.and(InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
@@ -82,7 +103,10 @@ internal fun KeyboardService.improvementFeedback(message: Int) {
 internal fun KeyboardService.pasteClipboard(text: String): Boolean {
     val connection = currentInputConnection ?: return false
     if (!canUseClipboard() || !backspace.release(connection)) return false
+    val before = editorSelection(connection)
     if (!connection.commitText(text, 1)) return false
+    // A remote InputConnection can acknowledge dispatch even when the editor rejects the paste.
+    if (before != null && editorSelection(connection) == before) return false
     resetTextImprovement()
     afterToolEdit()
     return true

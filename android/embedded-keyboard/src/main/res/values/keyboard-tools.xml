@@ -1,4 +1,7 @@
 <resources>
+    <string name="keyboard_select_all">Select all</string>
+    <string name="keyboard_copy_selection">Copy</string>
+    <string name="keyboard_quick_paste">Paste from clipboard</string>
     <item name="keyboard_suggestions" type="id" />
     <string name="keyboard_close_commands">Show word suggestions</string>
     <string name="keyboard_proofread">Fix mistakes</string>
@@ -23,13 +26,25 @@
     <string name="keyboard_clipboard_paste_failed">Couldn\'t paste the text</string>
     <string name="keyboard_toolbar_settings">Top bar</string>
     <string name="keyboard_tools_back">Back to keyboard</string>
-    <string name="keyboard_clipboard_recent">RECENT</string>
+    <string name="keyboard_clipboard_current">Current clip</string>
+    <string name="keyboard_clipboard_recent">Recent</string>
     <string name="keyboard_clipboard_item_actions">Card actions</string>
-    <string name="keyboard_clipboard_enable_history">Turn on history</string>
-    <string name="keyboard_clipboard_history_off">Clipboard history is off</string>
-    <string name="keyboard_clipboard_history_hint">Up to 10 copies on this device. Each stays for up to an hour.</string>
+    <string name="keyboard_clipboard_enable_history">Enable</string>
+    <string name="keyboard_clipboard_history_off">Enable clipboard</string>
+    <string name="keyboard_clipboard_history_hint">By default, keep up to 25 recent clips for 3 days.</string>
     <string name="keyboard_clipboard_history_setting">Clipboard history</string>
-    <string name="keyboard_clipboard_history_summary">Up to 10 copies for up to an hour each. Turning history off clears recent items. Pinned templates stay until deleted. Everything stays on this device.</string>
+    <string name="keyboard_clipboard_close_after_paste">Close clipboard after pasting</string>
+    <string name="keyboard_clipboard_history_summary">Recent clips stay on this device. Turning history off clears them and keeps your pins.</string>
+    <string name="keyboard_clipboard_templates_tab">Pinned</string>
+    <string name="keyboard_clipboard_size_setting">History size</string>
+    <string name="keyboard_clipboard_retention_setting">Retention</string>
+    <string name="keyboard_clipboard_font_setting">Card text size</string>
+    <string name="keyboard_clipboard_retention_hour">1 hour</string>
+    <string name="keyboard_clipboard_retention_day">1 day</string>
+    <string name="keyboard_clipboard_retention_three_days">3 days</string>
+    <string name="keyboard_clipboard_font_small">Small</string>
+    <string name="keyboard_clipboard_font_normal">Default</string>
+    <string name="keyboard_clipboard_font_large">Large</string>
     <string name="keyboard_clipboard_insert">Paste</string>
     <string name="keyboard_clipboard_delete">Delete</string>
     <string name="keyboard_template_empty">Tap + to create a template.</string>
@@ -117,4 +132,9 @@
     <string name="keyboard_dictionary_add_word">Add “%1$s” to the personal dictionary</string>
     <string name="keyboard_dictionary_added">Word added to the personal dictionary</string>
     <string name="keyboard_dictionary_add_failed">Could not save word to the Android dictionary</string>
+    <string name="keyboard_clipboard_expand">Expand</string>
+    <string name="keyboard_clipboard_collapse">Back to clips</string>
+    <string name="keyboard_quick_paste_setting">Suggest pasting above the keys</string>
+    <string name="keyboard_quick_paste_hint">The button appears at the edge and disappears after you paste or one minute after copying.</string>
+    <string name="keyboard_quick_paste_hide">Hide paste suggestion</string>
 </resources>

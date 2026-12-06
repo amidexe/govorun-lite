@@ -4,7 +4,7 @@ package ru.govorun.keyboard.ui
 import android.content.SharedPreferences
 import ru.govorun.keyboard.*
 
-internal fun KeyboardSurface.holdsLanguage(key: String?) =
+internal fun KeyboardSurface.supportsSpaceLanguageSwipe(key: String?) =
     key == "Пробел" && !emoji && !numeric && page == KeyboardPage.LETTERS
 
 internal fun KeyboardSurface.holdsEmoji(key: String?) =
@@ -25,8 +25,7 @@ internal fun KeyboardSurface.symbolVariants(key: KeyArea): SymbolVariants? {
 
 internal fun KeyboardSurface.showSymbolAlternates(key: KeyArea): Boolean {
     val variants = symbolVariants(key) ?: return false
-    val letters = page == KeyboardPage.LETTERS
-    if (!symbolPopup.show(key, variants, letters, upper && letters)) return false
+    if (!symbolPopup.show(key, variants, upper && page == KeyboardPage.LETTERS)) return false
     held = true
     invalidate()
     overlayHost?.invalidate()

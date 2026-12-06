@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.GearSix
@@ -24,6 +25,7 @@ import com.adamglin.phosphoricons.regular.Keyboard
 import com.adamglin.phosphoricons.regular.Microphone
 import com.adamglin.phosphoricons.regular.Ghost
 import com.adamglin.phosphoricons.regular.Sparkle
+import com.govorun.lite.R
 import com.govorun.lite.model.settings.SettingsChange
 import com.govorun.lite.util.DictationSurface
 import com.product.ui.FeedCard
@@ -60,6 +62,7 @@ fun SettingsScreen(
     val listState = key(selectedPage) { rememberLazyListState() }
     var journalOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(openAbout) }
+    var additionalOpen by rememberSaveable { mutableStateOf(false) }
     var birdPage by rememberSaveable {
         mutableStateOf(when {
             openControls -> BirdSettingsPage.CONTROLS
@@ -78,12 +81,18 @@ fun SettingsScreen(
         return
     }
 
+    if (additionalOpen && state.additionalFeaturesEnabled) {
+        BackHandler { additionalOpen = false }
+        AdditionalSettings(state, onBack = { additionalOpen = false }, onEvent = onEvent)
+        return
+    }
+
     if (aboutOpen) {
         val back: () -> Unit = {
             if (openAbout) onEvent(SettingsEvent.Back) else aboutOpen = false
         }
         BackHandler(onBack = back)
-        ProjectAboutScreen(onBack = back, onEvent = onEvent)
+        ProjectAboutScreen(state, onBack = back, onOpenAdditional = { additionalOpen = true }, onEvent = onEvent)
         return
     }
 
@@ -117,10 +126,12 @@ fun SettingsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap)) {
                     when (page) {
-                        null -> SettingsIndex(state.selfHosted, onSelect = { selectedPage = it }, onEvent = onEvent)
+                        null -> SettingsIndex(state, onSelect = { selectedPage = it },
+                            onOpenAdditional = { additionalOpen = true }, onEvent = onEvent)
                         SettingsPage.DICTATION -> DictationSettings(state, onEvent, onOpenBirdPage = { birdPage = it })
                         SettingsPage.IMPROVEMENT -> Unit
                         SettingsPage.APPLICATION -> ApplicationSettings(state, openAbout = { aboutOpen = true },
+                            openAdditional = { additionalOpen = true },
                             openNetwork = openNetwork) {
                             when (it) {
                                 SettingsEvent.OpenJournal -> journalOpen = true
@@ -135,7 +146,13 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsIndex(selfHosted: Boolean, onSelect: (SettingsPage) -> Unit, onEvent: (SettingsEvent) -> Unit) {
+private fun SettingsIndex(
+    state: SettingsUiState,
+    onSelect: (SettingsPage) -> Unit,
+    onOpenAdditional: () -> Unit,
+    onEvent: (SettingsEvent) -> Unit,
+) {
+    val additionalTitle = stringResource(R.string.additional_settings_title)
     SettingsDestinationList(buildList {
         add(
             SettingsDestination(
@@ -155,7 +172,7 @@ private fun SettingsIndex(selfHosted: Boolean, onSelect: (SettingsPage) -> Unit,
         )
         add(
             SettingsDestination(
-                icon = if (selfHosted) PhosphorIcons.Regular.Ghost else PhosphorIcons.Regular.Sparkle,
+                icon = if (state.selfHosted) PhosphorIcons.Regular.Ghost else PhosphorIcons.Regular.Sparkle,
                 title = SettingsPage.IMPROVEMENT.title,
                 summary = "Стили, правила приложений и свой сервер",
                 onClick = { onEvent(SettingsEvent.OpenStylization) },
@@ -167,6 +184,13 @@ private fun SettingsIndex(selfHosted: Boolean, onSelect: (SettingsPage) -> Unit,
                 title = SettingsPage.APPLICATION.title,
                 summary = "Сеть, оформление и справка",
                 onClick = { onSelect(SettingsPage.APPLICATION) },
+            )
+        )
+        if (state.additionalFeaturesEnabled) add(
+            SettingsDestination(
+                icon = PhosphorIcons.Regular.GearSix,
+                title = additionalTitle,
+                onClick = onOpenAdditional,
             )
         )
     })

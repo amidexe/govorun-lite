@@ -46,11 +46,36 @@ internal fun KeyboardService.closeToolPanel() {
 
 internal fun KeyboardService.syncClipboard(palette: Palette? = null) {
     val available = canUseClipboard()
+    // Re-check the incoming field while Android is switching input sessions.
+    val info = currentInputEditorInfo
+    val quickEnabled = Appearance.prefs(this).getBoolean(KeyboardClipboardPreferences.QUICK_PASTE, true)
+    val previewAllowed = available && quickEnabled &&
+        info != null && !isKeyboardPasswordInput(info.inputType) &&
+        info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
+    quickPaste.listen(previewAllowed)
+    if (headerInitialized) {
+        if (header.quickPasteEnabled != quickEnabled) {
+            header.quickPasteEnabled = quickEnabled
+            header.requestLayout()
+        }
+        header.quickPasteOffer = quickPaste.offer.takeIf { previewAllowed }
+    }
     if (!available && clipboardPanel != null) closeToolPanel()
     if (palette != null) clipboardPanel?.updatePalette(palette)
-    if (clipboardHistory.isInitialized() || available && Appearance.prefs(this).getBoolean(CLIPBOARD_HISTORY, false)) {
-        clipboardHistory.value.listen(available)
+    syncClipboardHistory()
+}
+
+internal fun KeyboardService.pasteQuickClip(timestamp: Long) {
+    val offer = quickPaste.offer?.takeIf { it == timestamp } ?: return
+    if (!canUseClipboard()) return
+    if (!quickPaste.paste(offer, ::pasteClipboard)) {
+        Toast.makeText(this, R.string.keyboard_clipboard_paste_failed, Toast.LENGTH_SHORT).show()
     }
+}
+
+internal fun KeyboardService.syncClipboardHistory() {
+    val enabled = Appearance.prefs(this).getBoolean(CLIPBOARD_HISTORY, false)
+    if (enabled || clipboardHistory.isInitialized()) clipboardHistory.value.listen(enabled)
 }
 
 internal fun KeyboardService.openClipboard() {
@@ -61,6 +86,16 @@ internal fun KeyboardService.openClipboard() {
     val history = clipboardHistory.value
     history.listen(true)
     history.readCurrent()
+    fun insertFromPanel(insert: () -> Boolean): Boolean {
+        if (epoch != session || currentInputConnection !== connection || !insert()) {
+            Toast.makeText(this, R.string.keyboard_clipboard_paste_failed, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (KeyboardClipboardPreferences.closeAfterPaste(Appearance.prefs(this))) closeToolPanel()
+        else clipboardPanel?.historyChanged()
+        return true
+    }
+
     val panel = KeyboardClipboardPanel(
         this, history, { templates.current() },
         enableHistory = {
@@ -71,13 +106,17 @@ internal fun KeyboardService.openClipboard() {
                 clipboardPanel?.historyChanged()
             }
         },
+        readCurrent = quickPaste::currentClip,
+        pasteCurrent = { clip ->
+            insertFromPanel { canUseClipboard() && quickPaste.pasteCurrent(clip, ::pasteClipboard) }
+        },
         paste = { text ->
-            if (epoch != session || currentInputConnection !== connection || !pasteClipboard(text)) {
-                Toast.makeText(this, R.string.keyboard_clipboard_paste_failed, Toast.LENGTH_SHORT).show()
+            insertFromPanel {
+                pasteClipboard(text).also { inserted -> if (inserted) quickPaste.pastedFromHistory(text) }
             }
         },
         edit = ::editClipboardCard,
-        pin = { texts -> updateTemplates { templates.pin(texts) } },
+        pin = { texts -> updateTemplates(applied = { history.remove(texts.toSet()) }) { templates.pin(texts) } },
         unpin = { entries ->
             updateTemplates(applied = { history.restorePinned(entries.map(KeyboardTemplate::text)) }) {
                 templates.remove(entries.mapTo(hashSetOf(), KeyboardTemplate::id))

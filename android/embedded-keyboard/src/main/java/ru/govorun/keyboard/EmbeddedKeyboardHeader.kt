@@ -52,7 +52,20 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     previewWords: (Int) -> Unit = {},
     finishWords: (Boolean) -> Unit = {},
     addDictionaryWord: () -> Unit = {},
+    pasteQuickClip: (Long) -> Unit = {},
+    dismissQuickClip: (Long) -> Unit = {},
 ) : FrameLayout(context) {
+    internal var quickPasteOffer: Long? = null
+        set(value) {
+            if ((field == null) != (value == null)) requestLayout()
+            field = value
+        }
+    internal var quickPasteEnabled = true
+    internal val visibleQuickPasteOffer get() = quickPasteOffer.takeIf {
+        quickPasteEnabled && !compactMode && !floating && !active && !recordingBar.dropAnimating &&
+            commandBar.visibility != VISIBLE
+    }
+    internal val quickPasteButton = KeyboardQuickPasteButton(context, pasteQuickClip, dismissQuickClip)
     val candidatesContainer=LinearLayout(context).apply { gravity=Gravity.CENTER_VERTICAL }
     internal val inlineAutofill = KeyboardInlineAutofill(context, dismissAutofill, ::updateVoiceControls)
     internal val suggestions = KeyboardCandidateRow(context, candidatesContainer, choose, restore, forget, addDictionaryWord)
@@ -126,9 +139,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         }
         setOnLongClickListener { anchor ->
             if (compactMode) showPanelModeMenu(anchor) else {
-                context.startActivity(android.content.Intent(context, SetupActivity::class.java)
-                    .putExtra(SetupActivity.EXTRA_TOOLBAR, true)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                settings()
                 true
             }
         }
@@ -226,7 +237,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         }
     }
 
-    internal val canSwipeLayout: Boolean get() = !KeyboardGeometry.landscape(resources) &&
+    internal val canSwipeLayout: Boolean get() = !(compactMode && KeyboardGeometry.landscape(resources)) &&
         !floating && !heldRecording && !recordingBar.dropAnimating
 
     fun canStartVolumeHold(): Boolean = volumeHoldAvailable()
@@ -240,7 +251,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         clipChildren = false; clipToPadding = false; outlineProvider = null
         isMotionEventSplittingEnabled = true
         listOf(recordingBar, collapseButton, deleteButton, editorActionButton, dictationButton, candidateStrip, commandBar,
-            inlineAutofill, aliasSuggestion, bird.view, microphone,
+            inlineAutofill, aliasSuggestion, quickPasteButton, bird.view, microphone,
             compactEdit.view, compactProgress, cancelButton).forEach { addView(it) }
         candidateScroll.id = R.id.keyboard_suggestions
         listOf(collapseButton, compactEditButton, deleteButton, cancelButton, editorActionButton).forEach {
@@ -284,7 +295,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
                     setBirdPressed(true)
                     press.down(downX, downY)
                     touchHold = canConfirm()
-                    if (!floating && canHold()) {
+                    if (canHold()) {
                         prepareVoice()
                         timer.postDelayed(hold, BirdPress.HOLD_DELAY_MS)
                     }
@@ -316,16 +327,15 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         microphone.setOnTouchListener(voiceTouch)
     }
 
-    internal fun showEditMinimum(minimum: Int, anchor: View = compactEditButton.takeIf { it.isShown } ?: this) {
-        val message = resources.getQuantityString(com.product.ui.R.plurals.text_edit_minimum, minimum, minimum)
-        val recovery = if (compactMode) compactRecovery(tools.editState()) else emptyList()
-        panelMenu.showEdit(anchor, message, recovery, compactMode && floatingVertical, title = null)
+    internal fun showEditMinimum(minimum: Int) {
+        panelMenu.dismissEdit()
+        showNotice(resources.getQuantityString(com.product.ui.R.plurals.text_edit_minimum, minimum, minimum))
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (!floating) return super.dispatchTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) timer.removeCallbacks(collapseFloating)
-        val handled = floatingDock.dispatchTouch(event, !active && !recordingBar.cancelAnimating,
+        val handled = floatingDock.dispatchTouch(event, !press.holding && !active && !recordingBar.cancelAnimating,
             undock = { changeCompactDock(true); setFloatingCollapsed(false) },
             returnBottom = { changeCompactDock(false) }) {
             super.dispatchTouchEvent(it)
@@ -450,14 +460,18 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         val middle = (width - 2 * ((compactEdge + birdSlot) * u).roundToInt()) / u - headerActionWidth
         size(microphone, if (compactMode) controlWidth else widthUnits - birdX(widthUnits))
         size(dictationButton, middle - headerActionWidth)
-        size(candidateStrip, middle)
+        val pasteSlot = if (visibleQuickPasteOffer != null)
+            minOf(birdSlot, middle.coerceAtLeast(0f)) else 0f
+        quickPasteButton.updateSlotAvailability(pasteSlot > 0f)
+        size(quickPasteButton, pasteSlot)
+        size(candidateStrip, middle - pasteSlot)
         size(commandBar, commandBar.viewportWidth(middle, headerActionWidth))
         val suggestionInset = (8 * u).roundToInt()
         aliasSuggestion.setPadding(suggestionInset, 0, suggestionInset, 0)
-        aliasSuggestion.measure(MeasureSpec.makeMeasureSpec((middle * u).roundToInt().coerceAtLeast(0), MeasureSpec.AT_MOST),
+        aliasSuggestion.measure(MeasureSpec.makeMeasureSpec(((middle - pasteSlot) * u).roundToInt().coerceAtLeast(0), MeasureSpec.AT_MOST),
             MeasureSpec.makeMeasureSpec(rowHeight, MeasureSpec.EXACTLY))
         size(restoreButton, if (compactMode) controlWidth else birdSlot)
-        size(inlineAutofill, middle)
+        size(inlineAutofill, middle - pasteSlot)
         compactPanel.measure(width, rowHeight)
     }
 

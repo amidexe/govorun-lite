@@ -215,7 +215,7 @@ internal fun StylizationScreen(
             }
             if (canConfigure) item {
                 SettingsSection("После диктовки") {
-                    com.product.ui.SettingsSwitchRow(title = "Улучшать автоматически",
+                    com.product.ui.SettingsSwitchRow(title = stringResource(R.string.stylization_automatic),
                         summary = if (state.selfHosted) "После диктовки свой сервер обработает текст по выбранному промпту."
                         else "После диктовки Говорун применит стиль по умолчанию к тексту от " +
                             "${com.govorun.lite.shared.SharedDictationRules.minimumCharacters} до " +

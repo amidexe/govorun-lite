@@ -2,7 +2,7 @@
 // one ISO-8859-5 byte per letter (SWS2). Borrow its read-only NDK asset buffer.
 use jni::{
     objects::{GlobalRef, JObject, JString},
-    sys::{jobject, jstring},
+    sys::{jboolean, jobject, jstring},
     JNIEnv,
 };
 use std::{
@@ -73,6 +73,7 @@ pub extern "system" fn Java_com_govorun_lite_shared_SharedDictionary_applySpoken
     manager: JObject,
     rules: JString,
     text: JString,
+    regex_enabled: jboolean,
 ) -> jstring {
     use govorun_core::dictionary_repository::CompactWordIndex;
     static ASSET: OnceLock<Option<WordAsset>> = OnceLock::new();
@@ -87,7 +88,7 @@ pub extern "system" fn Java_com_govorun_lite_shared_SharedDictionary_applySpoken
             }).as_ref()?;
             Some(move |word: &str| index.contains(word))
         };
-        let output = govorun_core::dictionary_repository::apply_spoken_rules(&raw, &text, "ru", open_lexicon).ok()?;
+        let output = govorun_core::dictionary_repository::apply_spoken_rules(&raw, &text, "ru", regex_enabled != 0, open_lexicon).ok()?;
         Some(env.new_string(output).ok()?.into_raw())
     }))
     .ok()

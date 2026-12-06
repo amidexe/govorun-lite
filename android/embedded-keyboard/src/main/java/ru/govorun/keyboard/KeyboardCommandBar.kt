@@ -21,6 +21,10 @@ class KeyboardToolActions internal constructor(
     internal val editState: () -> KeyboardEditState = { KeyboardEditState.UNAVAILABLE },
     internal val clipboardAvailable: () -> Boolean = { false },
     internal val clipboard: () -> Unit = {},
+    internal val canSelectAll: () -> Boolean = { false },
+    internal val selectAll: () -> Unit = {},
+    internal val canCopySelection: () -> Boolean = { false },
+    internal val copySelection: () -> Unit = {},
     internal val canAddDictationTerm: () -> Boolean = { false },
     internal val addDictationTerm: () -> Unit = {},
     internal val defaultEditAvailable: () -> Boolean = { false },
@@ -44,7 +48,9 @@ internal enum class KeyboardCommand(val label: Int, val icon: Int) {
     CLIPBOARD(R.string.keyboard_clipboard, R.drawable.ic_keyboard_clipboard),
     COMPACT(R.string.keyboard_compact_panel, R.drawable.ic_keyboard),
     SETTINGS(R.string.keyboard_command_settings, R.drawable.ic_keyboard_settings),
-    DICTATION_DICTIONARY(R.string.keyboard_add_dictation_term, com.product.ui.R.drawable.ic_dict_tile);
+    DICTATION_DICTIONARY(R.string.keyboard_add_dictation_term, com.product.ui.R.drawable.ic_dict_tile),
+    SELECT_ALL(R.string.keyboard_select_all, R.drawable.ic_keyboard_select_all),
+    COPY(R.string.keyboard_copy_selection, R.drawable.ic_keyboard_copy);
 
     companion object {
         const val ORDER = "keyboard_command_order"
@@ -97,10 +103,12 @@ internal data class KeyboardCommandLayout(
         private const val POSITION = "keyboard_commands_position"
         private const val OWN_SUFFIX = "_self_hosted"
         private val keys = listOf(KeyboardCommand.ORDER, HIDDEN, POSITION)
+        private val hiddenByDefault = setOf(KeyboardCommand.DICTATION_DICTIONARY.name,
+            KeyboardCommand.SELECT_ALL.name, KeyboardCommand.COPY.name)
         private fun scoped(key: String, selfHosted: Boolean) = if (selfHosted) key + OWN_SUFFIX else key
         fun isPreference(key: String?) = key in keys || key?.removeSuffix(OWN_SUFFIX) in keys
         fun defaults() = KeyboardCommandLayout(KeyboardCommand.entries.map(KeyboardCommand::name),
-            setOf(KeyboardCommand.DICTATION_DICTIONARY.name), KeyboardCommandPosition.CENTER)
+            hiddenByDefault, KeyboardCommandPosition.CENTER)
 
         // The previous version saved both layouts together. Snapshot that layout
         // before either panel can be edited, keeping the original Govorun keys.
@@ -143,9 +151,8 @@ internal data class KeyboardCommandLayout(
 
         private fun readHidden(prefs: SharedPreferences, selfHosted: Boolean, savedOrder: String?): Set<String> {
             val savedKeys = savedOrder?.split(',').orEmpty()
-            val command = KeyboardCommand.DICTATION_DICTIONARY.name
             val storedHidden = prefs.getStringSet(scoped(HIDDEN, selfHosted), null).orEmpty()
-            val hidden = if (command in savedKeys) storedHidden else storedHidden + command
+            val hidden = storedHidden + (hiddenByDefault - savedKeys.toSet())
             // When the two old buttons were configured separately, preserve either visible action.
             return if ("EDIT" !in hidden && "EDIT" in savedKeys) {
                 hidden - KeyboardCommand.IMPROVE.name
@@ -179,6 +186,10 @@ internal class KeyboardCommandBar(
     private val improveButton = improve.view.apply { setOnClickListener(openEditStyles) }
     private val clipboardButton = KeyboardIcons.headerButton(context, KeyboardCommand.CLIPBOARD.icon,
         context.getString(R.string.keyboard_clipboard), actions.clipboard)
+    private val selectAllButton = KeyboardIcons.headerButton(context, KeyboardCommand.SELECT_ALL.icon,
+        context.getString(R.string.keyboard_select_all), actions.selectAll).apply { tooltipText = contentDescription }
+    private val copyButton = KeyboardIcons.headerButton(context, KeyboardCommand.COPY.icon,
+        context.getString(R.string.keyboard_copy_selection), actions.copySelection).apply { tooltipText = contentDescription }
     private val collapseButton = KeyboardIcons.headerButton(context, KeyboardCommand.COMPACT.icon,
         context.getString(R.string.keyboard_fold_action)) {}.apply {
         setOnClickListener { toggleMode() }
@@ -191,6 +202,8 @@ internal class KeyboardCommandBar(
     private val buttons = mapOf(
         KeyboardCommand.IMPROVE to improveButton,
         KeyboardCommand.CLIPBOARD to clipboardButton,
+        KeyboardCommand.SELECT_ALL to selectAllButton,
+        KeyboardCommand.COPY to copyButton,
         KeyboardCommand.COMPACT to collapseButton,
         KeyboardCommand.SETTINGS to settingsButton,
         KeyboardCommand.DICTATION_DICTIONARY to dictionaryButton,
@@ -250,6 +263,10 @@ internal class KeyboardCommandBar(
         refreshOrder(retint)
         clipboardButton.isEnabled = clipboardAllowed
         clipboardButton.alpha = if (clipboardAllowed) 1f else .38f
+        selectAllButton.isEnabled = available && actions.canSelectAll()
+        selectAllButton.alpha = if (selectAllButton.isEnabled) 1f else .38f
+        copyButton.isEnabled = available && actions.canCopySelection()
+        copyButton.alpha = if (copyButton.isEnabled) 1f else .38f
         val dictionaryAllowed = actions.canAddDictationTerm()
         dictionaryButton.isEnabled = dictionaryAllowed
         dictionaryButton.alpha = if (dictionaryAllowed) 1f else .38f

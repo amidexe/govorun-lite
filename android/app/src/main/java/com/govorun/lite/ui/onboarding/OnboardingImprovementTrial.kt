@@ -13,6 +13,7 @@ import com.govorun.lite.network.NetworkPolicy
 import com.govorun.lite.stylization.StylizationServerMode
 import com.govorun.lite.stylization.StylizationServerPreferences
 import com.govorun.lite.util.Prefs
+import com.govorun.lite.util.StylizationPrefs
 
 @Composable
 internal fun onboardingTrialAvailable(upgrading: Boolean = false): Boolean {
@@ -24,7 +25,8 @@ internal fun onboardingTrialAvailable(upgrading: Boolean = false): Boolean {
 
 internal fun onboardingTrialAvailable(context: Context, account: AccountState, upgrading: Boolean): Boolean {
     if (NetworkPolicy.activeRefusal(context) != null ||
-        StylizationServerPreferences.mode(context) == StylizationServerMode.SELF_HOSTED) return false
+        StylizationServerPreferences.mode(context) == StylizationServerMode.SELF_HOSTED ||
+        StylizationPrefs.automaticOptedOut(context)) return false
     if (upgrading && Prefs.isStylizationEnabled(context)) return false
     if (!account.available || !account.signedIn) return account.available
     if (account.connectionMessage != null || styleSetupNeedsSubscription(account)) return false

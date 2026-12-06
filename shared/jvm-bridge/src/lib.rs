@@ -10,6 +10,7 @@ use std::{
 #[cfg(target_os = "android")]
 mod dictation_terms;
 mod documents;
+mod recognition_benchmark;
 mod session_host;
 mod session_ports;
 mod session_style_ports;

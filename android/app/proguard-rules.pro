@@ -30,6 +30,7 @@
 
 # Stable JVM symbols are the only JNI boundary to the shared business core.
 -keep class com.govorun.lite.shared.SharedBusiness { *; }
+-keep class com.govorun.lite.shared.SharedRecognitionBenchmark { *; }
 -keep class com.govorun.lite.shared.SharedAccountNative { *; }
 -keep interface com.govorun.lite.shared.SharedAccountCallback { *; }
 -keepclassmembers class * implements com.govorun.lite.shared.SharedAccountCallback {

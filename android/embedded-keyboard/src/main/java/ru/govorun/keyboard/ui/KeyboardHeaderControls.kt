@@ -67,6 +67,8 @@ internal fun KeyboardHeader.updateVoiceControls() {
     }
     candidateScroll.visibility = candidateStrip.visibility
     candidatesContainer.visibility = candidateStrip.visibility
+    quickPasteButton.bind(visibleQuickPasteOffer,
+        palette = buttonStyle?.first ?: Appearance.palette(context))
     val panelAction = context.getString(when {
         compactMode -> R.string.keyboard_expand_action
         showCommands -> R.string.keyboard_close_commands

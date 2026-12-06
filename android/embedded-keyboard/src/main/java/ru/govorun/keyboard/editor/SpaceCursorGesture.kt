@@ -3,38 +3,60 @@ package ru.govorun.keyboard.editor
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sign
 
 internal class SpaceCursorGesture(stableDensityDpi: Int) {
     // Cursor travel stays constant when the user resizes the layout or changes display scaling.
-    val cellPixels = (18f * stableDensityDpi / 160f).roundToInt().coerceAtLeast(1).toFloat()
+    val cellPixels = (13f * stableDensityDpi / 160f).roundToInt().coerceAtLeast(1).toFloat()
     private val aboveSpacePixels = 24f * stableDensityDpi / 160f
+    var holdDelayMs = 0L
+        private set
     private var lastCell = 0
-    private var lastStepTime: Long? = null
+    private var motionStartedBeforeHold: Boolean? = null
+    private var holdHintVisible = false
+    val holding get() = motionStartedBeforeHold == false || motionStartedBeforeHold == null && holdHintVisible
 
-    fun reset() {
+    fun showHoldHint(): Boolean {
+        if (holdDelayMs == 0L || motionStartedBeforeHold != null) return false
+        // Motion events can arrive in batches after the timer. Classify them by their original timestamps.
+        holdHintVisible = true
+        return true
+    }
+
+    fun startedBeforeHold(dx: Float, dy: Float, slop: Float, elapsed: Long): Boolean? {
+        if (holdDelayMs == 0L) return true
+        if (motionStartedBeforeHold == null) {
+            val moved = maxOf(abs(dx), abs(dy)) >= slop
+            val startedHorizontally = abs(dx) >= slop / 2f && abs(dx) > abs(dy)
+            // A swipe is classified by its early motion. Later speed and touch jitter do not switch modes.
+            if (elapsed < holdDelayMs && (moved || startedHorizontally)) motionStartedBeforeHold = true
+            if (elapsed >= holdDelayMs && moved) motionStartedBeforeHold = false
+        }
+        return motionStartedBeforeHold
+    }
+
+    fun consumesTap(elapsed: Long): Boolean =
+        elapsed >= holdDelayMs && holdHintVisible && motionStartedBeforeHold != true
+
+    fun reset(delayMs: Long) {
+        holdDelayMs = delayMs
         lastCell = 0
-        lastStepTime = null
+        motionStartedBeforeHold = null
+        holdHintVisible = false
     }
 
     fun aboveTrackingArea(y: Float, spaceTop: Float, tracking: Boolean): Boolean =
         y < (if (tracking) 0f else spaceTop) - aboveSpacePixels
 
-    fun move(dx: Float, time: Long): Int {
+    fun offset(dx: Float): Int? {
         val cell = (dx / cellPixels).toInt()
-        val change = cell - lastCell
-        if (change == 0) return 0
-        val accelerated = lastStepTime?.let { time - it in 0L until ACCELERATION_MS } == true
+        if (cell == lastCell) return null
         lastCell = cell
-        lastStepTime = time
-        return change + if (accelerated) change.sign else 0
+        return cell
     }
 
     companion object {
-        const val START_DELAY_MS = 200L
-        const val LANGUAGE_HOLD_MS = 500
+        const val HOLD_DELAY_MS = 200L
         const val TYPING_GUARD_MS = 150L
-        private const val ACCELERATION_MS = 100L
         fun isHorizontal(dx: Float, dy: Float) = abs(dy) <= .39f * abs(dx)
     }
 }

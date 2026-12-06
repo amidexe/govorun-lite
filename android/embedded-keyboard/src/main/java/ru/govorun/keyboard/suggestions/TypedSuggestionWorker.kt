@@ -69,13 +69,21 @@ internal class TypedSuggestionWorker(
         val evidence = boundaryEvidence(language, input)
         val request = matchingBoundary(language, evidence, personalize, profanity)
         request?.decision?.let { return it.replacement }
-        if (correctionData.ready(language) != null) {
+        val full = correctionData.ready(language)
+        if (full != null) {
             val deadline = System.nanoTime() + 2_000_000L
             val replacement = autoCorrect(language, evidence, personalize, profanity, foreground = true) {
                 request?.decision != null || System.nanoTime() >= deadline
             }
             request?.decision?.let { return it.replacement }
             if (replacement != null || System.nanoTime() < deadline) return replacement
+            // The primary dictionary has no split flags. Keep the bounded exact lookup available
+            // when the foreground ranking budget expires before the background decision is ready.
+            val word = evidence.word
+            full.ranker?.exactNegativeSplit(word)?.let { split ->
+                if (word.drop(1).none(Char::isUpperCase) && profanityFilter.visible(word, profanity))
+                    return permittedSpelling(full, language, word, split, personalize, profanity, false)
+            }
         }
         // The primary spelling check is available even if the contextual model is still opening.
         return autoCorrect(language, evidence, personalize, profanity, foreground = true, primaryOnly = true)
@@ -162,7 +170,7 @@ internal class TypedSuggestionWorker(
 
     fun request(language: String, prefix: String, textContext: KeyboardTextContext.Context, type: Int, personalize: Boolean,
         profanity: Boolean, capitals: Boolean, taps: List<List<TypedLexicon.TapOption>>,
-        correctionInput: BackspaceEditing.TypedEvidence?, checkDictionaryWord: Boolean,
+        correctionInput: BackspaceEditing.TypedEvidence?, checkDictionaryWord: Boolean, readLearnedWords: Boolean,
         deliver: (List<String>, List<String>, String?, Boolean, Boolean) -> Unit) {
         cancel()
         val request = generation.get()
@@ -196,7 +204,7 @@ internal class TypedSuggestionWorker(
                     allowedHere(word) && data.vocabulary.recognizes(word)
                 }
             }.orEmpty()
-            val completions = if (textContext.lookup) dictionary.lookupCompletions(prefix, personalize) {
+            val completions = if (textContext.lookup) dictionary.lookupCompletions(prefix, readLearnedWords) {
                 visible(it)
             } else emptyList()
             val nextWords = if (language == "ru" && prefix.isEmpty() && !textContext.lookup &&
@@ -209,7 +217,7 @@ internal class TypedSuggestionWorker(
                 TypingCompletionData.dialogue(context.assets)?.complete(textContext.personalHistory, prefix).orEmpty()
             else emptyList()
             val result = if (completions.isNotEmpty()) TypedDictionary.Result(completions)
-            else dictionary.suggest(prefix, personalize, textContext.history, if (language == "ru") taps else emptyList(),
+            else dictionary.suggest(prefix, readLearnedWords, textContext.history, if (language == "ru") taps else emptyList(),
                 protectExactSpelling = protectName, opening = textContext.opening, personalNext = personalNext,
                 nextWords = nextWords, caseHistory = textContext.personalHistory, phraseCompletions = phraseCompletions,
                 permitted = { visible(it) && TypedLexicon.key(it) !in hiddenHere }) {
@@ -269,7 +277,7 @@ internal class TypedSuggestionWorker(
                         planned?.let { formatted.getOrNull(words.indexOf(it)) }, first != null, unknownWord)
             }
         }
-        main.postDelayed(submit, 25)
+        main.post(submit)
     }
 
     override fun close() { discardBoundary(); cancel(); worker.shutdownNow(); correctionData.close() }

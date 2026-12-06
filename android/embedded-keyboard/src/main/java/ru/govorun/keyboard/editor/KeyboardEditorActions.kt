@@ -8,6 +8,7 @@ import android.widget.*
 import ru.govorun.keyboard.EditorOps
 import ru.govorun.keyboard.KeyboardService
 import ru.govorun.keyboard.R
+import ru.govorun.keyboard.isKeyboardToolTextField
 import ru.govorun.keyboard.ui.KeyboardTemplates
 import ru.govorun.keyboard.ui.refreshBar
 import ru.govorun.keyboard.ui.resetTools
@@ -78,15 +79,18 @@ internal fun KeyboardService.scheduleAlias(ic: InputConnection) {
     main.postDelayed(task, 70L)
 }
 
+internal fun KeyboardService.canRememberDeletion() =
+    visible && !voice.active && !privateMode && isKeyboardToolTextField(currentInputEditorInfo)
+
 internal fun KeyboardService.offerDeletionUndo() {
     val (connection, original) = deletionCandidate ?: return
-    if (!visible || voice.active || privateMode || currentInputConnection !== connection ||
+    if (!canRememberDeletion() || currentInputConnection !== connection ||
         !KeyboardDeletionSnapshot.empty(connection)) return
     deletionCandidate = null
     val session = epoch
     editorAction = KeyboardLocalAction(getString(R.string.keyboard_restore_deleted), restore = true) {
         clearEditorAction()
-        if (visible && epoch == session && !privateMode && currentInputConnection === connection &&
+        if (epoch == session && canRememberDeletion() && currentInputConnection === connection &&
             KeyboardDeletionSnapshot.empty(connection) && connection.commitText(original, 1)) {
             afterToolEdit()
         } else refreshBar()
@@ -95,6 +99,12 @@ internal fun KeyboardService.offerDeletionUndo() {
     actionTask = expiry
     main.postDelayed(expiry, 15_000L)
     refreshBar()
+}
+
+internal fun KeyboardService.finishDeletionUndo() {
+    offerDeletionUndo()
+    // A partial deletion can leave text in the field. Never offer its snapshot for a later edit.
+    deletionCandidate = null
 }
 
 internal fun KeyboardService.selectionForEditorAction(start: Int, end: Int) {

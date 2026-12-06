@@ -16,7 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.govorun.lite.api.FilePcmPasses
+import com.govorun.lite.shared.SharedRecognitionBenchmark
 import com.govorun.lite.transcriber.OfflineTranscriber
 import com.govorun.lite.ui.benchmark.BenchmarkImageExport
 import com.govorun.lite.ui.benchmark.BenchmarkScreen
@@ -33,7 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import java.security.MessageDigest
+import kotlin.math.roundToLong
 import com.govorun.lite.BuildConfig
 import com.govorun.lite.transcriber.RecognitionSessionCoordinator
 import com.govorun.lite.diagnostics.LifecycleDiagnosticReason
@@ -114,33 +114,38 @@ class BenchmarkActivity : ComponentActivity() {
 
     private suspend fun executeBenchmark(): RawResult {
         progress("fixtures")
-        val pcm = loadPcm("benchmark.wav")
-        val pcmLong = loadPcm("benchmark_long.wav")
+        val spec = SharedRecognitionBenchmark.protocol
+        val short = loadPcm(spec.short)
+        val long = loadPcm(spec.long)
         progress("model")
-        val startedCold = SystemClock.elapsedRealtime()
-        val transcriber = OfflineTranscriber.createDiagnostic(this)
-        try {
-            val loadMs = SystemClock.elapsedRealtime() - startedCold
-            progress("cold")
-            check(transcriber.transcribe(pcm).isNotBlank())
-            val coldMs = SystemClock.elapsedRealtime() - startedCold
-            progress("warm")
-            val startedWarm = SystemClock.elapsedRealtime()
-            check(transcriber.transcribe(pcm).isNotBlank())
-            val warmMs = SystemClock.elapsedRealtime() - startedWarm
-            progress("long")
-            val startedLong = SystemClock.elapsedRealtime()
-            var recognizedSpeech = false
-            pcmLong.inputStream().use { input ->
-                FilePcmPasses.read(input) { segment, _ ->
-                    if (transcriber.transcribe(segment).isNotBlank()) recognizedSpeech = true
+        val starting = SystemClock.elapsedRealtimeNanos()
+        return OfflineTranscriber.createDiagnostic(this).use { recognizer ->
+            val loadMs = elapsedMs(starting)
+            suspend fun measure(parts: List<FloatArray>): Double {
+                val started = SystemClock.elapsedRealtimeNanos()
+                var recognizedSpeech = false
+                for (part in parts) {
+                    currentCoroutineContext().ensureActive()
+                    if (recognizer.decode(part, withWords = false).text.isNotBlank()) recognizedSpeech = true
                 }
+                currentCoroutineContext().ensureActive()
+                check(recognizedSpeech)
+                return elapsedMs(started)
             }
-            check(recognizedSpeech)
-            return RawResult(coldMs, warmMs, SystemClock.elapsedRealtime() - startedLong,
-                transcriber.activeProvider, loadMs)
-        } finally { transcriber.closeDiagnostic() }
+
+            progress("cold")
+            val coldMs = loadMs + measure(short)
+            progress("warm")
+            measure(long)
+            val shortRuns = DoubleArray(spec.passes) { measure(short) }
+            progress("long")
+            val longRuns = DoubleArray(spec.passes) { measure(long) }
+            RawResult(spec.method, coldMs, loadMs, SharedRecognitionBenchmark.summarize(shortRuns, longRuns))
+        }
     }
+
+    private fun elapsedMs(started: Long): Double =
+        (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
 
     private fun systemReport(): String {
         val memory = ActivityManager.MemoryInfo()
@@ -162,9 +167,9 @@ class BenchmarkActivity : ComponentActivity() {
     }
 
     private fun showResult(result: RawResult) {
-        val provider = if (result.provider == "nnapi") "NNAPI" else "CPU · Процессор"
-        val speed = (82_540f / (result.warmMs + result.longMs))
-        val speedText = if (speed >= 10f) "×${speed.toInt()}" else "×%.1f".format(speed)
+        val provider = "CPU · Процессор"
+        val speed = result.score.factor
+        val speedText = if (speed >= 10.0) "×${speed.roundToLong()}" else "×%.1f".format(Locale.ROOT, speed)
         val rating = when {
             speed >= 20f -> "Превосходный результат"
             speed >= 13f -> "Отличный результат"
@@ -178,37 +183,31 @@ class BenchmarkActivity : ComponentActivity() {
             speed = speedText,
             rating = rating,
             provider = provider,
-            coldTime = formatDuration(result.coldMs),
-            warmTime = formatDuration(result.warmMs),
-            longTime = formatDuration(result.longMs),
+            coldTime = formatDuration(result.coldMs.roundToLong()),
+            warmTime = formatDuration(result.score.shortMs.roundToLong()),
+            longTime = formatDuration(result.score.longMs.roundToLong()),
             device = device,
             system = system,
             appVersion = version,
         )
         summaryText = RecognitionDiagnosticReport.summary(
-            version, device, if (result.provider == "nnapi") "NNAPI" else "CPU", speedText.replace('×', 'x'),
+            version, device, "CPU", speedText.replace('×', 'x'), result.method,
         )
         shareText = buildString {
             appendLine("Говорун $version")
             appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, $provider")
-            appendLine("Скорость: ${speedText.replace('×', 'x')}") // cp1251 forums turn «×» into «Ч»
-            appendLine("11 сек: ${result.coldMs} / ${result.warmMs} мс, 71 сек: ${result.longMs} мс")
-            appendLine("Загрузка модели: ${result.loadMs} мс (входит в первый запуск)")
-            append("Фактический ускоритель каждого из трёх замеров: $provider")
+            appendLine("Методика: ${result.method}")
+            appendLine("Скорость: x%.1f".format(Locale.ROOT, speed))
+            appendLine("11 сек: ${preciseMs(result.coldMs)} / ${preciseMs(result.score.shortMs)} мс, 71 сек: ${preciseMs(result.score.longMs)} мс")
+            appendLine("Загрузка модели: ${preciseMs(result.loadMs)} мс (входит в первый запуск)")
+            append("Фактический ускоритель: $provider")
         }
     }
 
-    private fun loadPcm(asset: String): ByteArray = assets.open(asset).use {
-        val bytes = it.readBytes()
-        val expected = when (asset) {
-            "benchmark.wav" -> "d8aaaa18a5098d7c6de0595ae7ac1e64cacd0d4022af3595213bdaf23be77e69"
-            "benchmark_long.wav" -> "1868ece0195dfa9fc2394be24865d1133c8452a8292a397db45ba8c3ed9e01e3"
-            else -> error("Unsupported fixture")
-        }
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { byte -> "%02x".format(byte) }
-        check(hash == expected)
-        bytes.copyOfRange(44, bytes.size)
-    }
+    private fun preciseMs(value: Double): String = "%.3f".format(Locale.ROOT, value)
+
+    private fun loadPcm(fixture: SharedRecognitionBenchmark.Fixture): List<FloatArray> =
+        assets.open(fixture.name).use { fixture.prepare(it.readBytes()) }
 
     private suspend fun shareResultImage(bitmap: Bitmap) {
         val intent = withContext(Dispatchers.IO) {
@@ -251,9 +250,8 @@ internal fun formatDuration(milliseconds: Long): String {
 }
 
 private data class RawResult(
-    val coldMs: Long,
-    val warmMs: Long,
-    val longMs: Long,
-    val provider: String,
-    val loadMs: Long,
+    val method: String,
+    val coldMs: Double,
+    val loadMs: Double,
+    val score: SharedRecognitionBenchmark.Result,
 )

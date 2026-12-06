@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard
 import android.icu.text.BreakIterator
+import android.icu.text.UnicodeSet
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
@@ -9,6 +10,9 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.inputmethod.*
 import java.util.Locale
+
+internal fun EditorInfo?.expectsRawKeys(): Boolean =
+    this != null && inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
 
 object EditorOps {
     fun position(ic: InputConnection): Pair<Int, Int>? = ru.govorun.input.EditorCommands.surrounding(ic, 1024, 0)
@@ -53,34 +57,70 @@ object EditorOps {
         val iterator = BreakIterator.getCharacterInstance(Locale.ROOT); iterator.setText(text)
         return iterator.preceding(text.length).coerceAtLeast(0)
     }
-    fun delete(ic: InputConnection, byWord: Boolean = false): Boolean {
+    fun delete(
+        ic: InputConnection, byWord: Boolean = false, editorInfo: EditorInfo? = null, repeating: Boolean = false,
+    ): Boolean {
+        if (editorInfo.expectsRawKeys()) return sendEditingKey(ic, KeyEvent.KEYCODE_DEL)
         if (!ic.getSelectedText(0).isNullOrEmpty()) return ic.commitText("", 1)
-        val before = ic.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString() ?: return sendBackspace(ic)
-        if (before.isEmpty()) return false
+        val before = ic.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString() ?: return sendEditingKey(ic, KeyEvent.KEYCODE_DEL)
+        // A text field can forward keys to a separate editor while exposing an empty local buffer.
+        if (before.isEmpty()) return !repeating && sendEditingKey(ic, KeyEvent.KEYCODE_DEL)
         val start = if (byWord) wordDeletionStart(before, 1) else previousGrapheme(before)
         if (start == 0 && before.length == WORD_LOOKBACK) return false // Do not split a truncated cluster.
         return start < before.length && ic.deleteSurroundingText(before.length - start, 0)
     }
 
     // A busy editor may still accept a key even when it cannot share its text.
-    private fun sendBackspace(ic: InputConnection): Boolean {
+    internal fun sendEditingKey(ic: InputConnection, keyCode: Int): Boolean {
         val now = SystemClock.uptimeMillis()
-        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0, 0,
+        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
             KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE)
         if (!ic.sendKeyEvent(down)) return false
         return ic.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
     }
     internal const val WORD_LOOKBACK = 4096
+    private val deletionPunctuation = UnicodeSet("[:P:]").freeze()
+
     fun wordDeletionStart(before: String, count: Int): Int {
+        if (count <= 0 || before.isEmpty()) return before.length
+        val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(before) }
         var start = before.length
         repeat(count) {
             while (start > 0 && before[start - 1].isWhitespace()) start--
-            while (start > 0 && !before[start - 1].isWhitespace()) start--
+            // Trailing punctuation accompanies its word. A sign to the left
+            // of the word starts the next step, even with no separating space.
+            while (start > 0) {
+                val point = before.codePointBefore(start)
+                if (!deletionPunctuation.contains(point)) break
+                start -= Character.charCount(point)
+            }
+            if (start > 0 && !before[start - 1].isWhitespace()) {
+                val wordStart = words.preceding(start).coerceAtLeast(0)
+                start = deletionBoundary(before, wordStart, start)
+            }
         }
         return if (start == 0 && before.length == WORD_LOOKBACK) before.length else start
     }
+
+    private fun deletionBoundary(text: String, start: Int, end: Int): Int {
+        var right = end
+        while (right > start) {
+            val point = text.codePointBefore(right)
+            val left = right - Character.charCount(point)
+            // ICU can keep "word.word" in one segment. Keep apostrophes and
+            // decimal separators inside a token, and split other punctuation.
+            if (deletionPunctuation.contains(point) && point != 39 && point != 0x2019) {
+                val decimal = (point == '.'.code || point == ','.code) && left > start && right < end &&
+                    Character.isDigit(text.codePointBefore(left)) && Character.isDigit(text.codePointAt(right))
+                if (!decimal) return right
+            }
+            right = left
+        }
+        return start
+    }
+
     data class CursorMove(val anchor: Pair<Int, Int>, val to: Pair<Int, Int>)
-    fun move(ic: InputConnection, steps: Int, expected: Pair<Int, Int>?): CursorMove? {
+    fun move(ic: InputConnection, steps: Int, expected: Pair<Int, Int>?, origin: Int? = null): CursorMove? {
         val e = ru.govorun.input.EditorCommands.surrounding(ic, 4096, 4096) ?: return null
         val text = e.text.toString()
         val from = (e.selectionStart + e.offset) to (e.selectionEnd + e.offset)
@@ -89,7 +129,8 @@ object EditorOps {
         val end = maxOf(e.selectionStart, e.selectionEnd)
         if (start < 0 || end > text.length) return null
         val iterator = BreakIterator.getCharacterInstance(Locale.ROOT); iterator.setText(text)
-        val middle = start + (end - start) / 2
+        val middle = origin?.minus(e.offset) ?: (start + (end - start) / 2)
+        if (middle !in 0..text.length) return null
         var pos = if (iterator.isBoundary(middle)) middle else iterator.preceding(middle)
         val anchor = pos + e.offset
         repeat(kotlin.math.abs(steps).coerceAtMost(64)) {

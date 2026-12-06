@@ -133,23 +133,22 @@ object GovorunAccountRepository {
         }
     }
 
-    fun clearAbandonedLogin() {
-        if (initialized) scope.launch {
-            runCatching { account.command(org.json.JSONObject().put("operation", "authAbandon")) }
-        }
-    }
-
-    suspend fun completeAuthCallback(context: Context, callback: Uri): Boolean {
+    internal suspend fun completeAuthCallback(context: Context, callback: Uri): LoginReturn {
         ensureInitialized(context)
-        val response = try { account.callback(callback.toString(), secure.installationId(), NeutralDeviceName.current()) }
-        catch (error: Exception) {
+        val response = try {
+            account.callback(callback.toString(), secure.installationId(), NeutralDeviceName.current())
+        } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            return false
+            return if (error is com.govorun.lite.shared.SharedBusinessException &&
+                (error.code == "account_network_unavailable" || error.status in 500..599)) {
+                LoginReturn.SERVICE_UNAVAILABLE
+            } else LoginReturn.FAILED
         }
-        if (response.getInt("status") != 200) return false
+        if (response.getInt("status") == 409 && state.value.deviceLimitReached) return LoginReturn.DEVICE_LIMIT
+        if (response.getInt("status") != 200) return LoginReturn.FAILED
         profileRefresh.requestAncillary()
         sendStyles("stylizationStart")
-        return true
+        return LoginReturn.SIGNED_IN
     }
 
     fun replaceDeviceDuringLogin(deviceId: String) {

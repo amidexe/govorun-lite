@@ -20,7 +20,7 @@ internal object DictionaryRuleEditor {
     fun saveIfCurrent(context: Context, expected: String, updated: String): Boolean =
         GovorunAccountRepository.withSyncedContentMutation(context) {
             if (Prefs.getDictionary(context) != expected) return@withSyncedContentMutation false
-            if (updated != expected) store(context, updated)
+            if (updated != expected) store(context, expected, updated)
             true
         }
 
@@ -32,7 +32,7 @@ internal object DictionaryRuleEditor {
                 val updated = addTerm(current, term)
                 if (updated == current) DictationTermResult.ALREADY_PRESENT
                 else {
-                    store(context, updated)
+                    store(context, current, updated)
                     DictationTermResult.ADDED
                 }
             }
@@ -43,8 +43,8 @@ internal object DictionaryRuleEditor {
         }
     }
 
-    private fun store(context: Context, value: String) {
-        SharedDictionary.validate(value)
+    private fun store(context: Context, before: String, value: String) {
+        SharedDictionary.validate(before, value)
         GovorunAccountRepository.recordSyncedContentChange(context)
         Prefs.setDictionary(context, value)
     }

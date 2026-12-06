@@ -3,13 +3,20 @@ package ru.govorun.keyboard.editor
 
 import android.content.*
 import android.os.*
+import android.text.InputType
+import android.view.KeyEvent
 import android.view.inputmethod.*
 import android.widget.*
 import ru.govorun.keyboard.Appearance
+import ru.govorun.keyboard.EditorOps
 import ru.govorun.keyboard.KeyboardPage
 import ru.govorun.keyboard.KeyboardService
 import ru.govorun.keyboard.KeyboardService.SpaceTap
 import ru.govorun.keyboard.KeyboardTextContext
+import ru.govorun.keyboard.TABLET_CAPS_LOCK
+import ru.govorun.keyboard.TABLET_CURSOR_LEFT
+import ru.govorun.keyboard.TABLET_CURSOR_RIGHT
+import ru.govorun.keyboard.TABLET_TAB
 import ru.govorun.keyboard.isKeyboardLookup
 import ru.govorun.keyboard.suggestions.*
 import ru.govorun.keyboard.ui.KeyboardPreferences
@@ -21,7 +28,8 @@ import ru.govorun.keyboard.ui.scheduleTypedRefresh
 internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmethod.InputConnection,
     shiftHeld: Boolean = false, letterHeaderChanged: Boolean = true, onAccepted: () -> Unit = {}) {
     header.resetTools()
-    resumeCaseAfterSpaceDrag(value.singleOrNull()?.isLetter() == true)
+    val letter = !surface.isSymbolPage && value.singleOrNull()?.isLetter() == true
+    resumeCaseAfterSpaceDrag(letter)
     if (value != "⇧" && (value != "⌫" || editorAction?.restore != true)) clearEditorAction()
     // The word, its right boundary and the selection come from the same pre-edit snapshot.
     val boundary = if (value == "Пробел" && !password && backspace.ownsWord(ic))
@@ -30,8 +38,7 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
     val wordFinished = value == "Пробел" || value == "↵" || value.length == 1 && value[0] in ".,!?;:…"
     val observation = if (wordFinished) observeTypedWord(ic, boundary, allowNumberedLabel = value == "Пробел" || value == "↵") else null
     val correction = correctTypedWord(value, ic, boundary)
-    if (correction == null && value != "⇧" && value != "⌫" &&
-        !(value.length == 1 && value[0].isLetter()) && !backspace.release(ic)) return
+    if (correction == null && value != "⇧" && value != "⌫" && !letter && !backspace.release(ic)) return
     val restored = if (value == "⌫") lastAutoCorrection?.takeIf { it.first == revision }
         ?.second?.takeIf { it.restore(ic) } else null
     val restoreCorrection = restored != null
@@ -41,7 +48,6 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
         // Backspace only undoes this occurrence. Choosing a suggestion is a learning signal.
         historyLearning.cancel(if (surface.russian) "ru" else "en", restored.corrected)
     }
-    val letter = value.singleOrNull()?.isLetter() == true
     val rapidPrefix = if (letter && !wordEdit.needsSeparator && wordEdit.replacement == null)
         backspace.rapidPrefix(ic, surface.typingTapTime) else null
     val beforeEdit = if (restoreCorrection) null else beforeHistoryEdit(ic, deletion = value == "⌫",
@@ -56,8 +62,9 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
     val feedbackContext = feedback?.let { personalContext(ic, it.text) }
     if(feedback!=null) {wordEdit.replacement=null;replacement=null}
     var accepted=false
+    var deletedSelection: String? = null
     if(value!="⇧") shiftTime=0
-    pendingTypedSuggestions=!surface.compact && ((value.length==1 && value[0].isLetter()) || value in listOf("Пробел", "⌫")) &&
+    pendingTypedSuggestions=!surface.compact && (letter || value in listOf("Пробел", "⌫")) &&
         Appearance.prefs(this).getBoolean(KeyboardPreferences.TYPED_SUGGESTIONS, true) && Appearance.prefs(this).getBoolean(KeyboardPreferences.SUGGESTIONS, true)
     revision++
     if (correction != null) {
@@ -74,11 +81,45 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
             }
             return
         }
-        "?123", "!?#" -> { surface.page = KeyboardPage.SYMBOLS; resize(); return }
+        "?123" -> {
+            val preferNumbers = Appearance.prefs(this).getBoolean(KeyboardPreferences.SYMBOLS_PREFER_NUMBERS, false)
+            surface.page = if (surface.page == KeyboardPage.LETTERS && preferNumbers) KeyboardPage.NUMBER_PAD
+                else KeyboardPage.SYMBOLS
+            resize()
+            return
+        }
         "=\\<" -> { surface.page = KeyboardPage.MORE_SYMBOLS; resize(); return }
-        "Цифры" -> { surface.page = KeyboardPage.NUMBER_PAD; resize(); return }
+        "!?#", "Цифры" -> {
+            val preferNumbers = value == "Цифры"
+            Appearance.prefs(this).edit().putBoolean(KeyboardPreferences.SYMBOLS_PREFER_NUMBERS, preferNumbers).apply()
+            surface.page = if (preferNumbers) KeyboardPage.NUMBER_PAD else KeyboardPage.SYMBOLS
+            resize()
+            return
+        }
         "Эмодзи" -> { surface.emoji = true; surface.compact = false; resize(); return }
-        "⇧" -> { pressShift(shiftHeld); return }
+        "⇧" -> {
+            if (shiftHeld || !cycleSelectionCase(ic)) pressShift(shiftHeld)
+            return
+        }
+        TABLET_CAPS_LOCK -> { pressShift(longPress = true); return }
+        TABLET_CURSOR_LEFT, TABLET_CURSOR_RIGHT -> {
+            clearSlate()
+            val keyCode = if (value == TABLET_CURSOR_LEFT) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            EditorOps.sendEditingKey(ic, keyCode)
+            return
+        }
+        TABLET_TAB -> {
+            clearSlate()
+            val editor = currentInputEditorInfo
+            when {
+                (editor?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_NEXT -> {
+                    if (!ic.performEditorAction(EditorInfo.IME_ACTION_NEXT)) EditorOps.sendEditingKey(ic, KeyEvent.KEYCODE_TAB)
+                    return
+                }
+                (editor?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 -> accepted = ic.commitText(TABLET_TAB, 1)
+                else -> { EditorOps.sendEditingKey(ic, KeyEvent.KEYCODE_TAB); return }
+            }
+        }
         "⌫" -> {
             val undone = if (restoreCorrection || surface.compact) null else {
                 wordEdit.undoSwipe(ic, epoch, ::learningAllowed) {
@@ -91,7 +132,10 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
             } else {
                 clearSlate(keepCandidates = pendingTypedSuggestions, redraw = false)
                 val markWord = !surface.compact && !password && backspace.supportsWords(currentInputEditorInfo, false)
-                accepted = restoreCorrection || backspace.deleteCharacter(ic, markWord)
+                if (!restoreCorrection && canRememberDeletion() && beforeEdit?.let { it.selectionStart != it.selectionEnd } != false) {
+                    deletedSelection = KeyboardDeletionSnapshot.captureSelection(ic)
+                }
+                accepted = restoreCorrection || backspace.deleteCharacter(ic, markWord, currentInputEditorInfo)
                 if (accepted && replacement != null && replacement.text.isNotEmpty()) {
                     wordEdit.replacement = replacement.copy(text = replacement.text.dropLast(1),
                         learnedText = replacement.learnedText.dropLast(1)).takeIf { validReplacement(it, ic) }
@@ -109,11 +153,10 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
         } }
         else -> {
             val separator = wordEdit.needsSeparator && value.firstOrNull()?.isLetterOrDigit() == true
-            val continuing=replacement!=null && value.length==1 && value[0].isLetter()
+            val continuing = replacement != null && letter
             val replacementPrefix=if(continuing && !replacement!!.prefixInserted) replacement.prefix else ""
-            val upper = surface.upper
             val userCase=shift||capsLock
-            val typed=if(upper)value.uppercase() else value
+            val typed = if (surface.upper && !surface.isSymbolPage) value.uppercase() else value
             clearSlate(keepReplacement=continuing, keepCandidates=pendingTypedSuggestions, redraw=false)
             accepted=correction != null || backspace.type(ic, (if(separator) " " else "")+replacementPrefix+typed, !password && backspace.supportsWords(currentInputEditorInfo, false), surface.tapNeighbor, surface.tapOptions, surface.typingTapTime, inBatch = true, beforeEdit = beforeEdit, rapid = rapidPrefix != null)
             if (accepted && surface.isSymbolPage && !surface.emoji && !surface.numeric) surface.hasTypedSymbol = true
@@ -128,6 +171,7 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
     if (accepted && submitAction != null && learningAllowed()) finishSentLearning(ic)
     if (accepted && value != "⇧") {
         if (editorAction?.restore == true) clearEditorAction()
+        deletedSelection?.let { deletionCandidate = ic to it }
         if (value.singleOrNull()?.isTemplateAliasCharacter() == true) scheduleAlias(ic)
     }
     if (accepted) { inputMeter.key(value, value == "↵" && enterEditorAction() != null, restoreCorrection); onAccepted() }
@@ -135,7 +179,7 @@ internal fun KeyboardService.keyInBatch(value: String, ic: android.view.inputmet
     if (accepted && surface.hasTypedSymbol && (value == "Пробел" || value == "↵")) {
         surface.page = KeyboardPage.LETTERS
         resize()
-    } else if (accepted && pendingTypedSuggestions && value.singleOrNull()?.isLetter() == true) {
+    } else if (accepted && pendingTypedSuggestions && letter) {
         if (letterHeaderChanged) scheduleHeaderRefresh()
     } else refreshBar()
 }

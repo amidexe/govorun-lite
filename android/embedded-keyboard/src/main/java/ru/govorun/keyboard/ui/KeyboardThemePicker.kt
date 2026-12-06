@@ -67,17 +67,20 @@ internal fun KeyboardThemePicker(
     mode: String,
     currentTheme: String,
     contours: Boolean,
+    keyDepth: Boolean,
     haze: RecordingHaze,
     birdOnLeft: Boolean,
     save: (SharedPreferences.Editor.() -> Unit) -> Unit,
 ) {
     var previewTheme by rememberSaveable { mutableStateOf<String?>(null) }
     var previewContours by rememberSaveable { mutableStateOf(contours) }
+    var previewKeyDepth by rememberSaveable { mutableStateOf(keyDepth) }
     var previewHaze by rememberSaveable { mutableStateOf(haze) }
     var showOtherColors by rememberSaveable { mutableStateOf(false) }
     val selectedTheme = currentTheme.ifEmpty { SYSTEM_COLOR }
     val open: (String) -> Unit = {
         previewContours = contours
+        previewKeyDepth = keyDepth
         previewHaze = haze
         previewTheme = it
     }
@@ -117,18 +120,27 @@ internal fun KeyboardThemePicker(
                 verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg),
             ) {
                 Text(keyboardThemeName(theme), style = MaterialTheme.typography.titleLarge)
-                KeyboardThemePreview(theme, mode, previewContours, birdOnLeft, previewHaze)
-                SettingsCells(2) { row ->
-                    if (row == 0) SettingsSwitchRow("Контуры клавиш", checked = previewContours,
-                        onCheckedChange = { previewContours = it })
-                    else SettingsSliderRow(
-                        title = "Дымка при записи",
-                        valueText = previewHaze.label,
-                        value = previewHaze.ordinal.toFloat(),
-                        range = 0f..RecordingHaze.entries.lastIndex.toFloat(),
-                        steps = RecordingHaze.entries.size - 2,
-                        onValueChange = { previewHaze = RecordingHaze.entries[it.roundToInt()] },
-                    )
+                KeyboardThemePreview(theme, mode, previewContours, previewKeyDepth, birdOnLeft, previewHaze)
+                SettingsCells(3) { row ->
+                    when (row) {
+                        0 -> SettingsSwitchRow("Контуры клавиш", checked = previewContours,
+                            onCheckedChange = { previewContours = it })
+                        1 -> SettingsSwitchRow(
+                            title = "Объёмные клавиши",
+                            summary = if (previewContours) "Лёгкая тень под клавишами." else "Доступно с контурами клавиш.",
+                            checked = previewContours && previewKeyDepth,
+                            enabled = previewContours,
+                            onCheckedChange = { previewKeyDepth = it },
+                        )
+                        else -> SettingsSliderRow(
+                            title = "Дымка при записи",
+                            valueText = previewHaze.label,
+                            value = previewHaze.ordinal.toFloat(),
+                            range = 0f..RecordingHaze.entries.lastIndex.toFloat(),
+                            steps = RecordingHaze.entries.size - 2,
+                            onValueChange = { previewHaze = RecordingHaze.entries[it.roundToInt()] },
+                        )
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     OutlinedButton(onClick = { previewTheme = null },
@@ -138,6 +150,7 @@ internal fun KeyboardThemePicker(
                             save {
                                 putString("color", theme)
                                 putBoolean("borders", previewContours)
+                                putBoolean(KeyboardPreferences.KEY_DEPTH, previewKeyDepth)
                                 setRecordingHaze(previewHaze)
                             }
                             previewTheme = null
@@ -222,7 +235,9 @@ internal fun themeBrush(id: String, palette: Palette): Brush {
 }
 
 @Composable
-private fun KeyboardThemePreview(id: String, mode: String, contours: Boolean, birdOnLeft: Boolean, haze: RecordingHaze) {
+private fun KeyboardThemePreview(
+    id: String, mode: String, contours: Boolean, keyDepth: Boolean, birdOnLeft: Boolean, haze: RecordingHaze,
+) {
     val context = LocalContext.current
     val palette = Appearance.palette(context, mode, id)
     val russian = Appearance.prefs(context).getString("language", "ru") != "en"
@@ -240,7 +255,7 @@ private fun KeyboardThemePreview(id: String, mode: String, contours: Boolean, bi
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            update = { it.setThemePreview(palette, contours) },
+            update = { it.setThemePreview(palette, contours, keyDepth) },
         )
     }
 }

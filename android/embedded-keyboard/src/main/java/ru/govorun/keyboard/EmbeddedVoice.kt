@@ -18,6 +18,7 @@ interface EmbeddedVoiceProvider {
 
     fun createBird(context: Context): EmbeddedBird
     fun createKeyboardLayout(): EmbeddedKeyboardLayout
+    fun openKeyboardSetupIfNeeded(context: Context): Boolean
     fun openKeyboardPanelSettings(context: Context)
     fun openDictationControls(context: Context)
     fun openGovorun(context: Context)

@@ -97,6 +97,39 @@ internal fun dockedCompactBounds(root: View): Rect {
     return Rect(root.paddingLeft + margin, bottom - height, root.width - root.paddingRight - margin, bottom)
 }
 
+private val navigationInsets = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
+private val dockedInsets = navigationInsets or WindowInsets.Type.captionBar()
+
+@Suppress("DEPRECATION")
+internal fun dockedKeyboardSystemBottom(root: View, window: Window?, insets: WindowInsets?): Int {
+    val reported = insets?.getInsets(dockedInsets)?.bottom ?: 0
+    if (window == null) return reported
+    val decorInsets = window.decorView.rootWindowInsets
+    val decorBottom = decorInsets?.getInsets(dockedInsets)?.bottom ?: 0
+    if (Build.VERSION.SDK_INT <= 32) {
+        val navType = WindowInsets.Type.navigationBars()
+        val windowNav = window.windowManager.currentWindowMetrics.windowInsets.getInsets(navType).bottom
+        val hasBottomBar = windowNav > 0 || (insets?.getInsets(navType)?.bottom ?: 0) > 0 ||
+            (decorInsets?.getInsets(navType)?.bottom ?: 0) > 0
+        if (hasBottomBar) {
+            // Legacy gesture mode can deliver the app inset even while SystemUI draws the full frame over the IME.
+            val resources = root.resources
+            val frameName = if (KeyboardGeometry.landscape(resources)) "navigation_bar_frame_height_landscape"
+                else "navigation_bar_frame_height"
+            val frameId = resources.getIdentifier(frameName, "dimen", "android")
+            val frame = if (frameId != 0) resources.getDimensionPixelSize(frameId) else 0
+            return maxOf(reported, decorBottom, decorInsets?.stableInsetBottom ?: 0, windowNav, frame)
+        }
+    }
+    if (root.height > 0) return reported
+    // An empty startup frame can report a visible bottom bar as being above the view.
+    val displayBottom = window.windowManager.currentWindowMetrics.windowInsets.getInsets(navigationInsets).bottom
+    return maxOf(reported, decorBottom, displayBottom)
+}
+
+internal fun keyboardExtraBottom(root: View): Int =
+    (KeyboardPreferences.extraBottomDp(Appearance.prefs(root.context)) * root.resources.displayMetrics.density).roundToInt()
+
 /** Keep the painted window edge-to-edge; safe areas constrain controls, not its background. */
 internal fun applyKeyboardWindowLayout(root: View, surface: View?, header: View?, compact: Boolean, insets: WindowInsets): Int {
     val floating = (header as? KeyboardHeader)?.floating == true
@@ -107,27 +140,39 @@ internal fun applyKeyboardWindowLayout(root: View, surface: View?, header: View?
     val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
     val left = maxOf(nav.left, cutout.left); val right = maxOf(nav.right, cutout.right)
     val width = root.width.takeIf { it > 0 } ?: root.resources.displayMetrics.widthPixels
-    val landscape = KeyboardGeometry.landscape(root.resources)
     val density = root.resources.displayMetrics.density
-    val unit = KeyboardGeometry.unit(width, root.resources)
-    val bottom = if (floating) maxOf(nav.bottom, cutout.bottom)
-    else if (compact) compactDockBottom(root, insets)
-    else maxOf(nav.bottom, KeyboardGeometry.dockedBottomReserve(unit, root.resources))
+    val systemBottom = if (floating || compact) maxOf(nav.bottom, cutout.bottom)
+    else dockedKeyboardSystemBottom(root, window, insets)
+    val bottom = when {
+        floating -> systemBottom
+        compact -> compactDockBottom(root, insets)
+        else -> systemBottom + keyboardExtraBottom(root)
+    }
     val top = if (floating) maxOf(insets.getInsets(WindowInsets.Type.statusBars()).top, cutout.top)
     else if (capsule) (24 * density).toInt() else keyboardHaloReserve(root.resources, compact)
+    val dockedBottomChanged = !floating && !compact && root.paddingBottom != bottom
     root.setPadding(left, top, right, bottom)
-    val side = if (landscape && !compact) maxOf((width * .05f).toInt(), left, right) else 0
+    // The IME caption can resize during layout, after Android has measured the wrap-content window.
+    // Request a new window measurement with the final bottom padding on the next frame.
+    if (dockedBottomChanged) root.postOnAnimation { root.requestLayout() }
+    // In landscape the cutout and the design gutter share the same space. Match both
+    // sides to the larger requirement unless the window has no safe span around its center.
+    val centeredInset = if (!compact && !floating && KeyboardGeometry.landscape(root.resources)) {
+        maxOf(left, right, KeyboardGeometry.landscapeMargin(width, root.resources)).takeIf { it < width - it }
+    } else null
+    val leftMargin = centeredInset?.minus(left) ?: 0
+    val rightMargin = centeredInset?.minus(right) ?: 0
     fun margin(view: View?, start: Int, end: Int) {
         val params = view?.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         if (params.leftMargin == start && params.rightMargin == end) return
         params.leftMargin = start; params.rightMargin = end; view.layoutParams = params
     }
-    margin(surface, if (side > 0) side - left else 0, if (side > 0) side - right else 0)
+    margin(surface, leftMargin, rightMargin)
     val dockEdge = compactDockMargin(root)
     if (floating) margin(header, 0, 0)
     else if (capsule) margin(header, dockEdge, dockEdge)
-    else margin(header, if (side > 0) side - left else 0, if (side > 0) side - right else 0)
-    return nav.bottom
+    else margin(header, leftMargin, rightMargin)
+    return maxOf(systemBottom, insets.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom)
 }
 
 internal fun keyboardWindowInsets(root: View, out: InputMethodService.Insets, compact: Boolean = false) {
@@ -153,11 +198,14 @@ internal fun keyboardWindowInsets(root: View, out: InputMethodService.Insets, co
     out.touchableRegion.set(location[0], top, location[0] + root.width, location[1] + root.height)
 }
 
+private val needsTransparentSamsungNavigationBar: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+        Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
 /** The opaque input view supplies the navigation background on edge-to-edge Android. */
 @Suppress("DEPRECATION")
 internal fun configureKeyboardWindow(window: Window, background: Int, floating: Boolean = false) {
-    val samsungNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
-        Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    val samsungNavigation = needsTransparentSamsungNavigationBar
     if (initializedKeyboardWindows.put(window, Unit) == null) {
         window.setBackgroundDrawableResource(android.R.color.transparent)
         if (Build.VERSION.SDK_INT >= 30) {

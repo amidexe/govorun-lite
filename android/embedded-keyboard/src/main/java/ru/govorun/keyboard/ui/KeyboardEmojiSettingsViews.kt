@@ -42,7 +42,7 @@ import ru.govorun.keyboard.R
 
 @Composable
 internal fun EmojiCategoryRow(title: String, preview: String, enabled: Boolean, open: () -> Unit, toggle: (Boolean) -> Unit) {
-    SettingsLinkSwitchRow(title, preview, enabled, "Показывать «$title» на клавиатуре", open, toggle)
+    SettingsLinkSwitchRow(title, preview, enabled, "Показывать «$title» в списке категорий", open, toggle)
 }
 
 @Composable

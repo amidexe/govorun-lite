@@ -11,7 +11,7 @@ internal interface SettingsPreferences {
     fun resetAppearance()
 }
 
-internal enum class SettingsEffect { THEME, SIZE, ALPHA, SIDE, EDGE_MARGIN, SELECTION_EDIT }
+internal enum class SettingsEffect { THEME, SIZE, ALPHA, SIDE, EDGE_MARGIN, SELECTION_EDIT, BIRD_AVAILABILITY }
 
 internal fun interface SettingsRuntime {
     fun apply(effects: Set<SettingsEffect>)
@@ -55,6 +55,7 @@ internal class SettingsController(
             is SettingsChange.SetBubbleSide -> SettingsEffect.SIDE
             is SettingsChange.SetEdgeMargin -> SettingsEffect.EDGE_MARGIN
             is SettingsChange.SetBirdSelectionEdit -> SettingsEffect.SELECTION_EDIT
+            is SettingsChange.SetLegacyBirdOptIn -> SettingsEffect.BIRD_AVAILABILITY
             else -> null
         }
         if (effect != null) runtime.apply(setOf(effect))

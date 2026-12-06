@@ -11,7 +11,9 @@ import ru.govorun.keyboard.*
 internal fun KeyboardSurface.layoutKeys() {
     keys.clear(); operatorRail = null
     val w = width.toFloat(); if (w <= 0) return
-    var y = KeyboardGeometry.firstRowInset(d, resources)
+    val page = visiblePage
+    val russian = visibleRussian
+    var y = firstRowInset
     fun row(values: List<String>, weights: List<Float> = values.map { 1f }, side: Float = 0f,
             height: Float = rowHeight, leading: Float = side) {
         val edge = KeyboardGeometry.rowEdge(d, resources, values.size == 10 && values.first() == "1" && height < rowHeight)
@@ -24,13 +26,13 @@ internal fun KeyboardSurface.layoutKeys() {
     }
     if (compact) { invalidate();return }
     if (emoji) {
-        emojiPanel.layout(keys, w, height.toFloat(), d, keyFontSize(14f), KeyboardTypography.typeface(context))
-        invalidate(); return
+        emojiPanel.layout(keys, w, height.toFloat(), emojiToolbarHeight.toFloat(), searchResultsHeight.toFloat(),
+            d, keyFontSize(14f), KeyboardTypography.typeface(context), emojiDrag)
+        if (!emojiSearching) { invalidate(); return }
+        y += emojiToolbarHeight + searchResultsHeight
     }
 
-    val rowHeights = typingRows
-    val numberHeight = if (numberRow) KeyboardGeometry.numberHeight(rowHeight, resources) else 0f
-    val mainRowsHeight = rowHeights.letterHeight + numberHeight
+    val mainRowsHeight = 3f * rowHeight + numberHeight
     val numericRows = when (numericKeyboard) {
         NumericKeyboard.NUMBER -> listOf(
             listOf("1", "2", "3", "-"),
@@ -48,42 +50,59 @@ internal fun KeyboardSurface.layoutKeys() {
         null -> null
     }
     if (numericRows != null) {
-        val numericRowHeight = (mainRowsHeight + rowHeights.bottom) / numericRows.size
+        val numericRowHeight = (mainRowsHeight + bottomRowHeight) / numericRows.size
         for (values in numericRows) row(values, height = numericRowHeight)
         invalidate()
         return
     }
     val bottomTop = y + mainRowsHeight
     val symbolHeight = mainRowsHeight / 3
+    val tabletLetters = page == KeyboardPage.LETTERS && KeyboardGeometry.tabletLetterLayout(resources)
+    val utility = if (emojiKey && !emojiSearching) "Эмодзи" else "Язык"
+    val swapped = Appearance.prefs(context).getBoolean(KeyboardPreferences.SWAP_COMMA_AND_UTILITY, false)
     fun chars(value: String) = value.map { it.toString() }
+    fun tabletRow(first: String, middle: List<String>, last: String, left: Float, right: Float, height: Float = rowHeight) {
+        row(listOf(first) + middle + last, listOf(left) + List(middle.size) { 1f } + right, height = height)
+    }
     when (page) {
         KeyboardPage.LETTERS -> {
-            if (numberRow) row(chars("1234567890"), weights = KeyboardGeometry.numberWeights(resources), height = numberHeight)
-            letterTop = y
             val rows = if (russian) listOf("йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
                 else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-            row(chars(rows[0]), height = rowHeights.first)
-            row(chars(rows[1]), side = if (russian) 0f else .5f, height = rowHeights.second)
-            val outer = if (russian) 1.3f else 1.5f
-            row(listOf("⇧") + chars(rows[2]) + "⌫", listOf(outer) + rows[2].map { 1f } + outer, height = rowHeights.third)
-            if (russian) {
-                val delete = keys.last().rect
-                val boundary = floor(delete.left)
-                keys[keys.lastIndex - 1].rect.right = boundary
-                delete.left = boundary
+            if (tabletLetters) {
+                if (numberRow) {
+                    val digits = if (russian) "1234567890-=" else "1234567890"
+                    tabletRow(if (russian) "ё" else "`", chars(digits), "⌫", 1.2f, 1.2f, numberHeight)
+                }
+                letterTop = y
+                val firstLetters = if (russian) rows[0] + "ъ" else rows[0]
+                tabletRow(TABLET_TAB, chars(firstLetters), if (numberRow) "\\" else "⌫", 1.2f, 1.2f)
+                tabletRow(TABLET_CAPS_LOCK, chars(rows[1]), "↵", 1.4f, 2f)
+                val comma = if (swapped) utility else punctuation
+                tabletRow("⇧", chars(rows[2]) + listOf(comma, "."), "⇧", 2f, 1.4f)
+            } else {
+                if (numberRow) row(chars("1234567890"), weights = KeyboardGeometry.numberWeights(resources), height = numberHeight)
+                letterTop = y
+                row(chars(rows[0]))
+                row(chars(rows[1]), side = if (russian) 0f else .5f)
+                val outer = if (russian) 1.3f else 1.5f
+                row(listOf("⇧") + chars(rows[2]) + "⌫", listOf(outer) + rows[2].map { 1f } + outer)
+                if (russian) {
+                    val delete = keys.last().rect
+                    val boundary = floor(delete.left)
+                    keys[keys.lastIndex - 1].rect.right = boundary
+                    delete.left = boundary
+                }
             }
         }
         KeyboardPage.SYMBOLS, KeyboardPage.MORE_SYMBOLS -> {
             val more = page == KeyboardPage.MORE_SYMBOLS
-            val first = if (more) "~`|•√π÷×§∆" else "1234567890"
             val second = when {
-                more && russian -> "£€\$¢^°={}\\"
-                more -> "£¢€¥^°={}\\"
-                russian -> "@#₽_&-+()/"
-                else -> "@#\$_&-+()/"
+                more -> "×÷^√∆-+<>="
+                russian -> "&#₽%_-+()/"
+                else -> "&#\$%_-+()/"
             }
-            val third = if (more) "%©®™✓[]" else "*\"':;!?"
-            row(chars(first), height = symbolHeight)
+            val third = if (more) "α°•|{}[]" else "@*\"':;!?"
+            row(chars("1234567890"), height = symbolHeight)
             row(chars(second), height = symbolHeight)
             row(listOf(if (more) "?123" else "=\\<") + chars(third) + "⌫",
                 listOf(1.5f) + third.map { 1f } + 1.5f, height = symbolHeight)
@@ -101,14 +120,23 @@ internal fun KeyboardSurface.layoutKeys() {
     y = bottomTop
     letterBottom = y
     val bottom = when (page) {
-        KeyboardPage.LETTERS -> listOf("?123", punctuation, if (emojiKey) "Эмодзи" else "Язык", "Пробел", ".", "↵")
-        KeyboardPage.SYMBOLS -> listOf("АБВ", ",", "Цифры", "Пробел", ".", "↵")
-        KeyboardPage.MORE_SYMBOLS -> listOf("АБВ", "<", "Цифры", "Пробел", ">", "↵")
+        KeyboardPage.LETTERS -> {
+            if (tabletLetters) {
+                listOf("?123", if (swapped) punctuation else utility, "Пробел", TABLET_CURSOR_LEFT, TABLET_CURSOR_RIGHT, "?123")
+            } else {
+                val pair = if (swapped) listOf(utility, punctuation) else listOf(punctuation, utility)
+                listOf("?123") + pair + listOf("Пробел", ".", "↵")
+            }
+        }
+        KeyboardPage.SYMBOLS, KeyboardPage.MORE_SYMBOLS -> listOf("АБВ", "Цифры", ",", "Пробел", ".", "↵")
         KeyboardPage.NUMBER_PAD -> listOf("АБВ", ",", "!?#", "0", "=", ".", "↵")
     }
-    val bottomWeights = if (page == KeyboardPage.NUMBER_PAD) listOf(1.5f, 1f, 4f / 3, 7f / 3, 4f / 3, 1f, 1.5f)
-        else listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f)
-    row(bottom, bottomWeights, height = rowHeights.bottom)
+    val bottomWeights = when {
+        page == KeyboardPage.NUMBER_PAD -> listOf(1.5f, 1f, 4f / 3, 7f / 3, 4f / 3, 1f, 1.5f)
+        tabletLetters -> listOf(1.5f, 1.5f, if (russian) 8.2f else 6.2f, 1f, 1f, 1.2f)
+        else -> listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f)
+    }
+    row(bottom, bottomWeights, height = bottomRowHeight)
     invalidate()
 }
 

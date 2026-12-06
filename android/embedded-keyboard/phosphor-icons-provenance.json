@@ -75,6 +75,76 @@
       "source": "assets/regular/text-aa.svg",
       "gitBlobSha": "ec412dc7dc832fbe4e239c541aae601f6398db77",
       "svgSha256": "e964560ce335191f6bfc660ee8be894d6459561516152f9fceaddb0b8d00b0d2"
+    },
+    "ic_clipboard_clock.xml": {
+      "source": "assets/regular/clock-counter-clockwise.svg",
+      "gitBlobSha": "d05eb178d06a2ba9509196f3d7fddcd596cff1ae",
+      "svgSha256": "06aa1cb0d2664789232f4addb1c5932c8ce14e48465c8e8fb09a651b619b44e3"
+    },
+    "ic_clipboard_bookmark.xml": {
+      "source": "assets/regular/bookmark-simple.svg",
+      "gitBlobSha": "8429ae980f31ab0861403238fa77206bc5053f88",
+      "svgSha256": "493a836009ab98f8d4ca84f088cc03f2785cdee86daa1643e003865ff3168b41"
+    },
+    "ic_clipboard_expand.xml": {
+      "source": "assets/regular/arrows-out-simple.svg",
+      "gitBlobSha": "359b13fb451ee16945fb58e8a4a3690d172e9fb9",
+      "svgSha256": "df766bb615bf2ec178d2fa0e095684b4da0ecc6eba1f228ffba00139f16a4611"
+    },
+    "ic_clipboard_collapse.xml": {
+      "source": "assets/regular/arrows-in-simple.svg",
+      "gitBlobSha": "d18668e7d990d64c3bd235e02abdffd14db252ba",
+      "svgSha256": "07f22540ba343ad71cb9afab17d3bf62c1475c899a1ba6379bcafb738c7a750f"
+    },
+    "ic_clipboard_more.xml": {
+      "source": "assets/regular/dots-three-vertical.svg",
+      "gitBlobSha": "321aa93efb6bdd76bfcb00869e9141419be0f0f2",
+      "svgSha256": "85fdecd2193efcd7e80a83607b66d2680fef8f3d1e93380c26f9851b24edbd01"
+    },
+    "ic_emoji_reactions.xml": {
+      "source": "assets/regular/heart.svg",
+      "gitBlobSha": "c7248cb254afd2e3617098ea27cd2274ccecd550",
+      "svgSha256": "312dee73d1d969631d5498012f619ccf4edbdf31e1be3e65af4f4f1b3ac1b2dd"
+    },
+    "ic_emoji_nature.xml": {
+      "source": "assets/regular/paw-print.svg",
+      "gitBlobSha": "ec1c15277d3bc3cdf34bd59c1d029ad10371d0e0",
+      "svgSha256": "da36f1f7ed3d7f32262863c8d0d21230042f5b023e4ca8802a66f400d889d0f6"
+    },
+    "ic_emoji_food.xml": {
+      "source": "assets/regular/pizza.svg",
+      "gitBlobSha": "25eab5a2dbe06e1ee01270bec79715499d4df8bc",
+      "svgSha256": "f9613812efeac9cc2f2e2c1e5c6ce62c7aa8dd97aebebf2540766451f26e0c8a"
+    },
+    "ic_emoji_activities.xml": {
+      "source": "assets/regular/soccer-ball.svg",
+      "gitBlobSha": "da89dc16a2c6d072efc8a5a925aa763aeebc72a4",
+      "svgSha256": "32f4b1b42d041b9b7ba35cd16230bcb478955259df609402ffd96ea731d115a3"
+    },
+    "ic_emoji_travel.xml": {
+      "source": "assets/regular/car.svg",
+      "gitBlobSha": "b254ea483aaaa80ecb374ea1f86e9d8381ecd54a",
+      "svgSha256": "394e30a020b4e1dbe4dc789f0161e607142211b4b0f65f97855ec1de4ad2397b"
+    },
+    "ic_emoji_objects.xml": {
+      "source": "assets/regular/lightbulb.svg",
+      "gitBlobSha": "bc72b9e2ed5798cfa78b3a0d478101dc6459161b",
+      "svgSha256": "b61e4d9685a1d74e579a7dbbe0d5222bdf8dcdcaf5b67825a17ff45363e4fadd"
+    },
+    "ic_emoji_symbols.xml": {
+      "source": "assets/regular/shapes.svg",
+      "gitBlobSha": "4fd1ac7b0a9dc47fd7971956fdc3568277c4570c",
+      "svgSha256": "c75e2c304e0383be46b1b8e8895baf8d17ef656c9c9a72cb29a3fb95216853df"
+    },
+    "ic_emoji_flags.xml": {
+      "source": "assets/regular/flag.svg",
+      "gitBlobSha": "fa4c65eef1281841b7d21decf7d4a26e058b9e9f",
+      "svgSha256": "2460f65cc31b6c3ab52ff936b56cfd38b3f179aab5c27fbd810f177d0c7ad24d"
+    },
+    "ic_emoji_people.xml": {
+      "source": "assets/regular/hand-waving.svg",
+      "gitBlobSha": "130a200aeafe23e5f3f2834ed7fcc02a6f898a99",
+      "svgSha256": "07c4c9d18c9a4c86508fde52cddaf95aa1499552c99bfeebc404d5b991fdf41f"
     }
   }
 }

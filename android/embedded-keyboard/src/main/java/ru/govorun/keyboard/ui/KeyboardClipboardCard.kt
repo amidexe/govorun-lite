@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package ru.govorun.keyboard.ui
+
+import android.graphics.Rect
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.TouchDelegate
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.compose.ui.unit.dp
+import com.product.ui.ProductTokens
+import kotlin.math.roundToInt
+import ru.govorun.keyboard.Appearance
+import ru.govorun.keyboard.Palette
+import ru.govorun.keyboard.R
+import ru.govorun.keyboard.ui.KeyboardClipboardPanel.Card
+
+internal class KeyboardClipboardCard(
+    private val ui: KeyboardToolViews,
+    onTap: (Card) -> Unit,
+    onHold: (Card) -> Boolean,
+    onMore: (View, Card) -> Unit,
+) : LinearLayout(ui.context) {
+    private val message = ui.text("").apply {
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        includeFontPadding = false
+        breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE
+    }
+    private val alias = ui.text("", 13f).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, ui.px(ProductTokens.Spacing.Xs), 0, 0)
+    }
+    private val marker = ImageView(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val more = ui.icon(R.drawable.ic_clipboard_more, R.string.keyboard_clipboard_item_actions) {}
+    private var entry: Card? = null
+    private var choosing = false
+    private var lastColors: Pair<Int, Int>? = null
+
+    init {
+        orientation = VERTICAL
+        minimumHeight = ui.px(56.dp)
+        gravity = Gravity.CENTER_VERTICAL
+        val horizontal = ui.px(ProductTokens.Spacing.Lg)
+        val vertical = ui.px(ProductTokens.Spacing.Sm)
+        setPaddingRelative(horizontal, vertical, horizontal, vertical)
+        val row = ui.row().apply {
+            gravity = Gravity.TOP
+            addView(message, LayoutParams(0, -2, 1f))
+            val icon = ui.px(ProductTokens.Size.TopBarNavigationIcon)
+            addView(more, LayoutParams(ui.px(32.dp), ui.touch))
+            val actionRow = this
+            more.setOnClickListener { anchor -> entry?.let { onMore(anchor, it) } }
+            more.addOnLayoutChangeListener { button, _, _, _, _, _, _, _, _ ->
+                val area = Rect().also(button::getHitRect)
+                if (actionRow.layoutDirection == LAYOUT_DIRECTION_RTL) area.right = area.left + ui.touch
+                else area.left = area.right - ui.touch
+                actionRow.touchDelegate = object : TouchDelegate(area, button) {
+                    override fun onTouchEvent(event: MotionEvent) = button.visibility == VISIBLE && super.onTouchEvent(event)
+                }
+            }
+            more.setPaddingRelative(ui.px(6.dp), 0, ui.px(6.dp), 0)
+            more.scaleType = ImageView.ScaleType.FIT_CENTER
+            addView(marker, LayoutParams(icon, icon).apply { marginStart = ui.gap })
+        }
+        addView(row, LayoutParams(-1, -2))
+        addView(alias, LayoutParams(-1, -2))
+        isFocusable = true
+        setOnClickListener { entry?.let(onTap) }
+        setOnLongClickListener { entry?.let(onHold) ?: false }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                if (isLongClickable && !choosing) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                    AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                    context.getString(R.string.keyboard_clipboard_expand),
+                ))
+            }
+        }
+    }
+
+    fun bind(card: Card, size: Float, palette: Palette, choosing: Boolean = false, checked: Boolean = false,
+             editable: Boolean = true) {
+        this.entry = card
+        this.choosing = choosing
+        if (message.text != card.text) message.text = card.text
+        if (message.textSize != ui.textPx(size)) {
+            message.textSize = size
+            message.lineHeight = ui.textPx(size * 1.4f).roundToInt()
+        }
+        message.setTextColor(palette.text)
+
+        val shortcut = card.systemClip?.takeUnless { it.used }?.let { context.getString(R.string.keyboard_clipboard_current) }
+            ?: card.template?.alias.orEmpty()
+        message.maxLines = if (card.systemClip?.used == false) 2 else 3
+        if (alias.text != shortcut) alias.text = shortcut
+        alias.visibility = if (shortcut.isEmpty()) GONE else VISIBLE
+        alias.setTextColor(palette.muted)
+
+        more.visibility = if (choosing || !editable) GONE else VISIBLE
+        isLongClickable = editable
+        more.setColorFilter(palette.muted)
+        marker.visibility = if (choosing) VISIBLE else GONE
+        if (choosing) {
+            marker.setImageResource(if (checked) R.drawable.ic_clipboard_selected else R.drawable.ic_clipboard_select)
+            marker.setColorFilter(if (checked) palette.text else palette.muted)
+        }
+        isSelected = checked
+        stateDescription = if (checked) context.getString(R.string.keyboard_clipboard_selected) else null
+        val fill = when {
+            checked -> palette.special
+            choosing -> Appearance.mix(palette.background, palette.key, .6f)
+            else -> palette.key
+        }
+        val colors = fill to palette.pressed
+        if (colors != lastColors) {
+            background = ui.ripple(fill, ProductTokens.Radius.Md)
+            lastColors = colors
+        }
+    }
+}

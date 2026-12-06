@@ -34,7 +34,7 @@ internal fun KeyboardService.startDeleteRepeat(): HeldDeleteAction? {
             main.removeCallbacks(refreshTyped)
             editing.clearTypingOffer()
             clearEditorAction()
-            if (!voice.active && !privateMode && isKeyboardToolTextField(currentInputEditorInfo))
+            if (canRememberDeletion())
                 deletionCandidate = KeyboardDeletionSnapshot.capture(connection)?.let { connection to it }
         }
         if (voice.active) deletionCandidate = null
@@ -49,7 +49,7 @@ internal fun KeyboardService.startDeleteRepeat(): HeldDeleteAction? {
         return true
     }
     return HeldDeleteAction(
-        perform = { edit { backspace.deleteRepeatStep(connection, byWord) } },
+        perform = { edit { backspace.deleteRepeatStep(connection, byWord, currentInputEditorInfo) } },
         clearAll = { historyLearning.discardPending(); edit { backspace.clearAll(connection) } },
         byWord = byWord,
         finish = {
@@ -58,7 +58,7 @@ internal fun KeyboardService.startDeleteRepeat(): HeldDeleteAction? {
                 root.keepScreenOn = false
                 if (current()) {
                     refreshCase()
-                    offerDeletionUndo()
+                    finishDeletionUndo()
                     if (edited) reviseWordAtCursor() else refreshBar()
                 }
                 deletionCandidate = null
@@ -78,7 +78,6 @@ internal fun KeyboardService.invalidateEditor(preserveTypedWord: Boolean = false
     editing.reset()
     closeToolPanel()
     clearEditorAction()
-    if (clipboardHistory.isInitialized()) clipboardHistory.value.listen(false)
     if (headerInitialized) header.resetTools()
     clearInlineAutofill()
     if (!preserveTypedWord) backspace.release(currentInputConnection)
@@ -98,6 +97,9 @@ internal fun KeyboardService.clearSlate(
     suggestions.clear(keepCandidates)
     if (redraw) refreshBar()
 }
+
+internal fun KeyboardService.canReadLearnedWords() = KeyboardTextContext.allowsPersonalVocabulary(currentInputEditorInfo) &&
+    Appearance.prefs(this).getBoolean("learn_words", true)
 
 internal fun KeyboardService.learningAllowed() = !privateMode && KeyboardTextContext.allowsPersonalLearning(currentInputEditorInfo) &&
     Appearance.prefs(this).getBoolean("learn_words", true)

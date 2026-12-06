@@ -71,7 +71,12 @@ internal fun DictationSurfaceStep(
         SurfacePage.IMPROVEMENT -> if (state.surface == DictationSurface.KEYBOARD) "Клавиатура готова" else "Птичка готова"
     }
     val keyboardReady = page == SurfacePage.SETUP && state.surface == DictationSurface.KEYBOARD && nextSetup == null
-    OnboardingHero(title, if (keyboardReady) stringResource(R.string.onb_surface_keyboard_hold_hint) else null)
+    OnboardingHero(title, when {
+        page == SurfacePage.SETUP && state.keyboardOnlySetup && !keyboardReady ->
+            stringResource(R.string.onb_android12_keyboard_only)
+        keyboardReady -> stringResource(R.string.onb_surface_keyboard_hold_hint)
+        else -> null
+    })
     when (page) {
         SurfacePage.CHOICE -> DictationSurfaceChoices(state, onSurface)
         SurfacePage.SETUP -> SettingsMessageCard(

@@ -34,8 +34,12 @@ import ru.govorun.keyboard.EmbeddedVoiceProvider
 import ru.govorun.keyboard.R
 
 internal class GestureStage(lesson: GestureExample, private val phase: Float, val still: Boolean) {
-    val movement = FastOutSlowInEasing.transform(fraction(.22f, .72f))
-    val released = phase >= .78f
+    val movement = FastOutSlowInEasing.transform(when (lesson) {
+        GestureExample.LANGUAGE -> fraction(.17f, .37f)
+        GestureExample.CURSOR -> fraction(.35f, .72f)
+        else -> fraction(.22f, .72f)
+    })
+    val released = phase >= if (lesson == GestureExample.LANGUAGE) .40f else .78f
     val fold = when (lesson) {
         GestureExample.FOLD -> if (still) 0f else fraction(.68f, .91f)
         GestureExample.EXPAND -> if (still) 1f else 1f - fraction(.68f, .91f)
@@ -43,6 +47,7 @@ internal class GestureStage(lesson: GestureExample, private val phase: Float, va
     }
     val contact = when {
         still -> 1f
+        lesson == GestureExample.LANGUAGE -> fraction(.07f, .17f) * (1f - fraction(.37f, .43f))
         else -> fraction(.07f, .2f) * (1f - fraction(.72f, .84f))
     }
     private fun fraction(start: Float, end: Float) = ((phase - start) / (end - start)).coerceIn(0f, 1f)
@@ -79,6 +84,7 @@ private fun routeFor(lesson: GestureExample, birdX: Float): List<Offset> {
     return when (lesson) {
         GestureExample.WORD -> EXAMPLE_WORD.map(::key)
         GestureExample.CURSOR -> listOf(key(' '), key(' ') - Offset(49f, 0f))
+        GestureExample.LANGUAGE -> listOf(key(' '), key(' ') + Offset(54f, 0f))
         GestureExample.DELETE -> listOf(key('⌫'), key('⌫') - Offset(91f, 0f))
         GestureExample.FOLD -> listOf(Offset(WIDTH / 2, BAR_Y), Offset(WIDTH / 2, BAR_Y + 57f))
         GestureExample.EXPAND -> listOf(Offset(WIDTH / 2, BAR_Y + BAR_TRAVEL), Offset(WIDTH / 2, BAR_Y + BAR_TRAVEL - 57f))
@@ -116,6 +122,10 @@ internal fun GestureIllustration(lesson: GestureExample, stage: () -> GestureSta
         if (lesson == GestureExample.WORD) EXAMPLE_WORD.associateWith { measurer.measure(it.toString(), style = glyphStyle) }
         else emptyMap()
     }
+    val languageLabels = remember(measurer, glyphStyle, lesson) {
+        if (lesson == GestureExample.LANGUAGE) listOf("Русский", "English").map { measurer.measure(it, style = glyphStyle) }
+        else emptyList()
+    }
     // A word swipe only needs the four rows of keys.
     val topInset = if (lesson == GestureExample.WORD) 30f else 0f
     val height = (if (lesson.compactRecording) COMPACT_HEIGHT else HEIGHT) - topInset
@@ -150,7 +160,7 @@ internal fun GestureIllustration(lesson: GestureExample, stage: () -> GestureSta
                 clipRect(MARGIN, 10f, WIDTH - MARGIN, HEIGHT - 11f) {
                     translate(top = frame.fold * BAR_TRAVEL) {
                         for ((key, rect) in keyBounds) {
-                            val active = key in glyphs || (lesson == GestureExample.CURSOR && key == ' ') ||
+                            val active = key in glyphs || ((lesson == GestureExample.CURSOR || languageLabels.isNotEmpty()) && key == ' ') ||
                                 (lesson == GestureExample.DELETE && key == '⌫')
                             rounded(rect, if (active) keyAccent else neutral)
                             glyphs[key]?.let { layout ->
@@ -159,9 +169,15 @@ internal fun GestureIllustration(lesson: GestureExample, stage: () -> GestureSta
                             }
                             if (active && key == '⌫') icon(backspace, rect.center, accent, 15f)
                             if (active && key == ' ') {
-                                val p = rect.center + Offset(0f, 3f)
-                                drawLine(accent, p - Offset(10f, 0f), p + Offset(10f, 0f), 1.4f)
-                                for (end in listOf(-10f, 10f)) drawLine(accent, p + Offset(end, 0f), p + Offset(end, -3f), 1.4f)
+                                if (languageLabels.isNotEmpty()) {
+                                    val label = languageLabels[if (frame.released) 1 else 0]
+                                    drawText(label, color = colors.onSurface, topLeft = rect.center -
+                                        Offset(label.size.width / 2f, label.size.height / 2f))
+                                } else {
+                                    val p = rect.center + Offset(0f, 3f)
+                                    drawLine(accent, p - Offset(10f, 0f), p + Offset(10f, 0f), 1.4f)
+                                    for (end in listOf(-10f, 10f)) drawLine(accent, p + Offset(end, 0f), p + Offset(end, -3f), 1.4f)
+                                }
                             }
                         }
                         when (lesson) {

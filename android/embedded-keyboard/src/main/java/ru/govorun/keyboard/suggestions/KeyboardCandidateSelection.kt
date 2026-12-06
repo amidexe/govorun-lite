@@ -67,7 +67,9 @@ internal fun KeyboardService.suggestTypedWord(
     // A picked word is complete even while its trailing space is still virtual.
     val before = if (accepted != null) "$rawBefore " else rawBefore
     val language = if (surface.russian) "ru" else "en"
-    val shortcut = if (accepted == null && !revise && selection != null && selection.first == selection.second)
+    val lookup = isKeyboardLookup(currentInputEditorInfo)
+    val shortcuts = canUseSystemDictionary()
+    val shortcut = if (shortcuts && accepted == null && !revise && selection != null && selection.first == selection.second)
         systemWords(language).shortcutAtEnd(rawBefore) else null
     val recentDigit = typedDigit?.let {
         it.connection === ic && selection == (it.end to it.end) && rawBefore.endsWith(it.word)
@@ -94,10 +96,12 @@ internal fun KeyboardService.suggestTypedWord(
         suggestions.clearWords(); refreshBar(); return
     }
     val type = currentInputEditorInfo?.inputType ?: 0
+    val offerVocabulary = lookup || (KeyboardTextContext.allowsDictionarySuggestions(type) &&
+        type and android.text.InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE == 0)
     val analyzed = KeyboardTextContext.analyze(before, prefix.dropLast(suffix.length), type,
         reachesStart = around?.let { it.offset == 0 && minOf(it.selectionStart, it.selectionEnd) <= 128 }
             ?: (before.length < 128))
-    val textContext = if (isKeyboardLookup(currentInputEditorInfo)) {
+    val textContext = if (lookup) {
         KeyboardTextContext.Context(emptyList(), opening = false, allowsPersonalContinuations = false, lookup = true)
     } else analyzed
     val session = epoch; val rev = revision
@@ -119,7 +123,7 @@ internal fun KeyboardService.suggestTypedWord(
         val current = EditorCommands.surrounding(ic, 128, 1)
         if (current?.let { it.offset + it.selectionStart to it.offset + it.selectionEnd } != selection) return
         val dictionary = systemWords(language)
-        val system = dictionary.completions(prefix, MAX_KEYBOARD_SUGGESTIONS) {
+        val system = if (!offerVocabulary) emptyList() else dictionary.completions(prefix, MAX_KEYBOARD_SUGGESTIONS, includeShortcuts = shortcuts) {
             suggestionFilter.visible(it, filter) && !KeyboardLearning.ignored(this, it)
         }
         val displayed = if (system.isEmpty()) formatted else (system + formatted)
@@ -171,7 +175,7 @@ internal fun KeyboardService.suggestTypedWord(
             ?.let { if (language == "ru") it else it.copy(history = emptyList()) }
     } else null
     typedSuggestions.request(language, prefix, textContext, type, personalize, filter, capitals, taps, correction,
-        checkDictionaryWord = canAddWord && revise, deliver = ::deliver)
+        checkDictionaryWord = canAddWord && revise, readLearnedWords = offerVocabulary && canReadLearnedWords(), deliver = ::deliver)
 }
 
 internal fun KeyboardService.commitCandidate(word: String) {

@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import ru.govorun.keyboard.DictationInsertionKind
 import ru.govorun.keyboard.DictationTrigger
+import ru.govorun.keyboard.VoicePhase
 import ru.govorun.keyboard.TextImprovementResult
 import ru.govorun.keyboard.TextImprovementStatus
 
@@ -67,20 +68,33 @@ class KeyboardEngineService : Service() {
     internal fun volumeTarget(): VolumeDictationTarget? {
         val current = peer?.takeIf { it.volumeAvailable } ?: return null
         val gesture = ++volumeGesture
+        fun start(): (() -> Boolean)? {
+            if (!current.send { volume(gesture, VOLUME_START) }) return null
+            current.volumeRecording = gesture
+            val previousRequest = current.request
+            main.postDelayed({
+                if (current.volumeRecording == gesture && current.request == previousRequest)
+                    current.volumeRecording = null
+            }, VOLUME_START_TIMEOUT_MS)
+            return stop@{
+                if (current.volumeRecording != gesture) return@stop false
+                current.volumeRecording = null
+                current.send { volume(gesture, VOLUME_STOP) }
+            }
+        }
         return VolumeDictationTarget(
+            owner = current,
             prepare = { current.send { volume(gesture, VOLUME_PREPARE) } },
             discardPreparation = { current.send { volume(gesture, VOLUME_DISCARD) } },
-            startHold = {
-                if (current.send { volume(gesture, VOLUME_START) }) {
-                    { current.send { volume(gesture, VOLUME_STOP) }; Unit }
-                } else null
-            },
+            startHold = { start()?.let { stop -> { stop(); Unit } } },
+            startHandsFree = ::start,
         )
     }
 
     private inner class Peer(val callback: IKeyboardClient) {
         val death = IBinder.DeathRecipient { main.post { disconnect(this) } }
         var volumeAvailable = false
+        var volumeRecording: Long? = null
         var request = 0L
         var editRequest = 0L
         var editWork: Job? = null
@@ -90,6 +104,7 @@ class KeyboardEngineService : Service() {
             this@KeyboardEngineService,
             app.keyboardStats,
             { phase, status, keep, canChangeStyle, stylingNotApplied ->
+                if (phase != VoicePhase.CONNECTING && phase != VoicePhase.LISTENING) volumeRecording = null
                 send { state(request, phase.ordinal, status, keep, canChangeStyle, stylingNotApplied) }
             },
             ::insert,
@@ -224,6 +239,7 @@ class KeyboardEngineService : Service() {
     }
 
     internal companion object {
+        private const val VOLUME_START_TIMEOUT_MS = 1_500L
         const val VOLUME_PREPARE = 0
         const val VOLUME_DISCARD = 1
         const val VOLUME_START = 2

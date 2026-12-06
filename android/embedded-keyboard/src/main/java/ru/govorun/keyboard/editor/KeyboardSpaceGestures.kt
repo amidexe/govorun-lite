@@ -11,30 +11,33 @@ import ru.govorun.keyboard.KeyArea
 import ru.govorun.keyboard.KeyboardGeometry
 import ru.govorun.keyboard.KeyboardPage
 import ru.govorun.keyboard.KeyboardSurface
-import ru.govorun.keyboard.spaceCursorEnabled
 import ru.govorun.keyboard.suggestions.TypedLexicon
+import ru.govorun.keyboard.ui.KeyboardPreferences
 import ru.govorun.keyboard.ui.activate
+import ru.govorun.keyboard.ui.supportsSpaceLanguageSwipe
 import ru.govorun.keyboard.ui.isLetter
 import ru.govorun.keyboard.ui.normalized
 
-internal fun KeyboardSurface.holdSpaceLanguage() {
-    if (emojiKey) action("Язык")
-    else context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker()
-}
+private const val LANGUAGE_SWIPE_DISTANCE_DP = 39f
 
 internal fun KeyboardSurface.beginBottomGesture(e: MotionEvent) {
     recentLetterAtDown = false
-    cursorEnabledForTouch = down?.value == "Пробел" && !numeric && Appearance.prefs(context).spaceCursorEnabled()
-    spaceCursor.reset()
+    val key = down
+    val prefs = Appearance.prefs(context)
+    cursorEnabledForTouch = key?.value == "Пробел" && !numeric && !emoji &&
+        KeyboardPreferences.spaceGesturesEnabled(prefs)
+    spaceLanguageSwipeForTouch = cursorEnabledForTouch && key != null && supportsSpaceLanguageSwipe(key.value) &&
+        e.y in (key.rect.top + keyFaceInset(key))..(key.rect.bottom - keyFaceInset(key))
+    spaceCursor.reset(if (cursorEnabledForTouch) SpaceCursorGesture.HOLD_DELAY_MS else 0L)
     spaceTraceCeiling = Float.POSITIVE_INFINITY
     seamLetter = null
     seamSpace = null
-    val key = down ?: return
+    if (key == null) return
     if (!wordSwipeLayout || !russian || KeyboardGeometry.landscape(resources) ||
         key.rect.bottom < letterBottom || e.y < letterBottom - key.rect.height() * .13f) return
     val space = if (key.value == "Пробел") key else keys.lastOrNull { it.value == "Пробел" } ?: return
     if (e.x < space.rect.left - touchSlop || e.x > space.rect.right + touchSlop) return
-    val top = space.rect.top + KeyboardGeometry.verticalInset(d, resources)
+    val top = space.rect.top + keyFaceInset(space)
     recentLetterAtDown = !privateField && suppressGlobe(e.eventTime)
     seamSpace = space
     if (e.y <= top + .5f) {
@@ -75,32 +78,27 @@ internal fun KeyboardSurface.routeBottomDrag(e: MotionEvent) {
 }
 
 private fun KeyboardSurface.horizontalSpaceRelease(key: KeyArea, x: Float, y: Float): Boolean {
-    if (!cursorEnabledForTouch || spaceCursorBlocked || !nearSpace(key, x, y)) return false
+    if (rawKeyEditor || !cursorEnabledForTouch || spaceCursorBlocked || !nearSpace(key, x, y)) return false
     return abs(y - downY) <= touchSlop || SpaceCursorGesture.isHorizontal(x - downX, y - downY)
 }
 
 internal fun KeyboardSurface.canReleaseTap(key: KeyArea, e: MotionEvent): Boolean =
     if (key.value == "Пробел" && !numeric && page != KeyboardPage.NUMBER_PAD) {
-        !spaceAbandoned && spaceTap(key, e.x, e.y) || horizontalSpaceRelease(key, e.x, e.y)
+        !spaceCursor.consumesTap(e.eventTime - e.downTime) &&
+            (!spaceAbandoned && spaceTap(key, e.x, e.y) || horizontalSpaceRelease(key, e.x, e.y))
     } else !spaceAbandoned
 
 internal fun KeyboardSurface.spaceEntryDistance(): Float {
     val space = seamSpace ?: return rowHeight * .55f
-    val drawnTop = space.rect.top + KeyboardGeometry.verticalInset(d, resources)
+    val drawnTop = space.rect.top + keyFaceInset(space)
     return minOf(rowHeight * .55f, maxOf(touchSlop, downY - drawnTop + touchSlop))
 }
 
 internal fun KeyboardSurface.moveOnSpace(e: MotionEvent) {
     val wasBlocked = spaceCursorBlocked
-    var pending = 0
+    var offset: Int? = null
     fun sample(x: Float, y: Float, time: Long) {
-        val steps = moveSpaceSample(x, y, time, e.downTime)
-        if (steps == 0) return
-        if (pending != 0 && (pending < 0) != (steps < 0)) {
-            cursor(pending)
-            pending = 0
-        }
-        pending += steps
+        moveSpaceSample(x, y, time, e.downTime)?.let { offset = it }
     }
     for (i in 0 until e.historySize) {
         sample(e.getHistoricalX(i), e.getHistoricalY(i), e.getHistoricalEventTime(i))
@@ -108,28 +106,44 @@ internal fun KeyboardSurface.moveOnSpace(e: MotionEvent) {
     sample(e.x, e.y, e.eventTime)
     if (spaceCursorBlocked) {
         if (!wasBlocked && movedSpace) finishCursor(true)
-    } else if (pending != 0) {
-        cursor(pending)
+    } else {
+        offset?.let(cursor)
     }
 }
 
-private fun KeyboardSurface.moveSpaceSample(x: Float, y: Float, time: Long, downTime: Long): Int {
-    val key = down ?: return 0
+private fun KeyboardSurface.moveSpaceSample(x: Float, y: Float, time: Long, downTime: Long): Int? {
+    val key = down ?: return null
     val dx = x - downX
     if ((wordSwipeLayout && !spaceTap(key, x, y)) || abs(dx) >= spaceCursor.cellPixels) spaceAbandoned = true
-    if (spaceCursorBlocked || !cursorEnabledForTouch) return 0
-    val spaceTop = key.rect.top + KeyboardGeometry.verticalInset(d, resources)
-    if (spaceCursor.aboveTrackingArea(y, spaceTop, movedSpace)) {
+    if (spaceCursorBlocked || !cursorEnabledForTouch || spaceCursor.holdDelayMs == 0L) return null
+    val elapsed = time - downTime
+    val spaceTop = key.rect.top + keyFaceInset(key)
+    if (spaceLanguageSwipeForTouch) {
+        if (spaceCursor.startedBeforeHold(dx, y - downY, touchSlop, elapsed) != false) return null
+    } else if (spaceCursor.aboveTrackingArea(y, spaceTop, movedSpace)) {
         spaceCursorBlocked = true
         spaceAbandoned = true
-        return 0
+        return null
     }
     if (!movedSpace) {
-        if (spaceFollowsLetter || time - downTime < SpaceCursorGesture.START_DELAY_MS || abs(dx) < spaceCursor.cellPixels) return 0
+        if (spaceLanguageSwipeForTouch) {
+            if (maxOf(abs(dx), abs(y - downY)) < touchSlop) return null
+        } else if (abs(dx) < spaceCursor.cellPixels || elapsed < spaceCursor.holdDelayMs || spaceFollowsLetter) {
+            return null
+        }
         movedSpace = true
         handler.removeCallbacks(alternate)
     }
-    return spaceCursor.move(dx, time)
+    return spaceCursor.offset(dx)
+}
+
+internal fun KeyboardSurface.swipesLanguage(key: KeyArea, e: MotionEvent): Boolean {
+    val dx = e.x - downX
+    val dy = e.y - downY
+    val minDistance = maxOf(2 * touchSlop, LANGUAGE_SWIPE_DISTANCE_DP * resources.displayMetrics.density)
+    if (!spaceLanguageSwipeForTouch || e.y < key.rect.top - touchSlop ||
+        abs(dx) < minDistance || abs(dy) > abs(dx) / 2f) return false
+    return spaceCursor.startedBeforeHold(dx, dy, touchSlop, e.eventTime - e.downTime) == true
 }
 
 internal fun KeyboardSurface.nearSpace(key: KeyArea, x: Float, y: Float): Boolean =
@@ -201,7 +215,7 @@ private fun KeyboardSurface.bottomRowHit(nominal: KeyArea, x: Float, y: Float): 
     val letter = keys.firstOrNull { isLetter(it) && it.rect.contains(x, rect.top - 1f) } ?: return nominal
     val letterWidth = letter.rect.width()
     val row = letter.rect.height()
-    val inset = KeyboardGeometry.verticalInset(d, resources)
+    val inset = keyFaceInset(space)
     val top = ceil(rect.top + inset)
     val globe = below.value == "Язык"
     val lowerTop = if (globe) ceil(rect.top + 1.1f * inset) else top
@@ -255,7 +269,13 @@ private fun KeyboardSurface.bottomRowHit(nominal: KeyArea, x: Float, y: Float): 
 internal fun KeyboardSurface.hitKey(x: Float, touchY: Float): KeyArea? {
     // The strip and the keyboard are adjacent Android views. Inside the keyboard the
     // space above the first row belongs to its keys, including the optional number row.
-    val y = if (touchY >= 0f && wordSwipeLayout) maxOf(touchY, keys.firstOrNull()?.rect?.top ?: 0f) else touchY
+    val y = when {
+        !emoji &&
+            touchY >= 0f && touchY < height && keys.isNotEmpty() ->
+            touchY.coerceAtLeast(keys.first().rect.top).coerceAtMost(Math.nextDown(keys.last().rect.bottom))
+        touchY >= 0f && wordSwipeLayout -> maxOf(touchY, keys.firstOrNull()?.rect?.top ?: 0f)
+        else -> touchY
+    }
     keys.firstOrNull { it.rect.contains(x, y) }?.let { return bottomRowHit(it, x, y) }
     if (emoji) return null
     if (wordSwipeLayout) keys.firstOrNull {

@@ -20,7 +20,7 @@ internal fun KeyboardService.hardwareKeyboardMode(): HardwareKeyboardMode {
 }
 
 internal fun KeyboardService.landscapeOpensCompact(): Boolean? =
-    if (KeyboardGeometry.landscape(resources)) Appearance.prefs(this).getBoolean(COMPACT_IN_LANDSCAPE, true)
+    if (KeyboardGeometry.landscape(resources)) KeyboardPreferences.compactInLandscape(Appearance.prefs(this))
     else null
 
 internal fun KeyboardService.changeCompactDock(movable: Boolean) {

@@ -46,6 +46,7 @@ internal fun KeyboardHeader.layoutHeaderChildren(changed: Boolean, l: Int, t: In
             bird.view.top + bird.view.height / 2f)
         recordingBar.setLightBounds(0, rowHeight, 0f, extendHalo = true)
     }
+    place(quickPasteButton, birdX(widthUnits) - quickPasteButton.measuredWidth / u)
     place(candidateStrip, middle)
     place(commandBar, middle)
     place(aliasSuggestion, middle)
@@ -83,12 +84,19 @@ private fun KeyboardHeader.layoutCompactControls(top: Int, row: Int, vertical: B
     if (dockedCompact) compactPanel.layout(top)
 }
 
+/** The microphone doubles as the existing drag handle. Other controls keep the pointer stream. */
+internal fun KeyboardHeader.isFloatingControlAt(x: Float, y: Float): Boolean =
+    listOf(collapseButton, deleteButton, editorActionButton, compactEditButton, restoreButton, cancelButton).any {
+        it.visibility == VISIBLE && x >= it.x && x < it.x + it.width && y >= it.y && y < it.y + it.height
+    }
+
 internal fun KeyboardHeader.acceptsSwipeOrigin(x: Float, y: Float): Boolean =
     !compactMode && !active && !overInlineAutofill(x, y) && x >= 0 && x < width && y >= 0 && y < height &&
         !(x >= collapseButton.left && x < collapseButton.right && y >= collapseButton.top && y < collapseButton.bottom) &&
         !((commandBar.visibility == VISIBLE || candidateStrip.visibility == VISIBLE) &&
             x >= candidateStrip.left && x < candidateStrip.right) &&
         !(aliasSuggestion.visibility == VISIBLE && x >= aliasSuggestion.left && x < aliasSuggestion.right) &&
+        !(quickPasteButton.visibility == VISIBLE && x >= quickPasteButton.left && x < quickPasteButton.right) &&
         !(restoreButton.visibility == VISIBLE && x >= restoreButton.left && x < restoreButton.right) &&
         !(x >= microphone.left && x < microphone.right && y >= microphone.top && y < microphone.bottom)
 

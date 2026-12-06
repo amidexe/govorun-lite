@@ -59,7 +59,8 @@ internal fun KeyboardService.continueTypingEdit(delta: Int, caret: Int?) {
 internal fun KeyboardService.scheduleTypedRefresh() {
     if (!pendingTypedSuggestions && !wantsTypingEditSnapshot() && !backspace.needsRapidConfirmation) return
     main.removeCallbacks(refreshTyped)
-    main.postDelayed(refreshTyped, 60)
+    if (pendingTypedSuggestions || reviseWord) main.post(refreshTyped)
+    else main.postDelayed(refreshTyped, 60)
 }
 
 internal fun KeyboardService.restoreSelectionForTextEdit(info: EditorInfo?) {
@@ -91,6 +92,13 @@ internal fun KeyboardService.refreshBar() {
     val floating = surface.compact && (compactUndocked || shortBottom)
     if (header.setFloatingDock(floating, compactUndocked, shortBottom)) {
         root.requestApplyInsets()
+    }
+    val toolOpen = toolPane?.visibility == android.view.View.VISIBLE
+    surface.emojiToolbarHeight = header.rowHeight
+    header.visibility = when {
+        toolOpen -> android.view.View.INVISIBLE
+        surface.emoji -> android.view.View.GONE
+        else -> android.view.View.VISIBLE
     }
     val p = Appearance.palette(this)
     val redrawKeys = renderedPalette != p

@@ -1,4 +1,7 @@
 <resources>
+    <string name="keyboard_select_all">Выделить всё</string>
+    <string name="keyboard_copy_selection">Скопировать</string>
+    <string name="keyboard_quick_paste">Вставить из буфера</string>
     <string name="keyboard_close_commands">Показать подсказки слов</string>
     <string name="keyboard_proofread">Исправить ошибки</string>
     <string name="keyboard_improve">Улучшить текст</string>
@@ -22,13 +25,25 @@
     <string name="keyboard_clipboard_paste_failed">Не удалось вставить текст</string>
     <string name="keyboard_toolbar_settings">Верхняя панель</string>
     <string name="keyboard_tools_back">Вернуться к клавиатуре</string>
+    <string name="keyboard_clipboard_current">Текущий фрагмент</string>
     <string name="keyboard_clipboard_recent">Недавние</string>
     <string name="keyboard_clipboard_item_actions">Действия с карточкой</string>
-    <string name="keyboard_clipboard_enable_history">Включить историю</string>
-    <string name="keyboard_clipboard_history_off">История буфера выключена</string>
-    <string name="keyboard_clipboard_history_hint">До 10 копий на телефоне. Каждая хранится до часа.</string>
+    <string name="keyboard_clipboard_enable_history">Включить</string>
+    <string name="keyboard_clipboard_history_off">Включите буфер обмена</string>
+    <string name="keyboard_clipboard_history_hint">По умолчанию здесь будут до 25 последних записей за 3 дня.</string>
     <string name="keyboard_clipboard_history_setting">История буфера</string>
-    <string name="keyboard_clipboard_history_summary">До 10 копий на час. Выключение очищает недавние копии. Сохранённые шаблоны остаются на этом телефоне.</string>
+    <string name="keyboard_clipboard_close_after_paste">Закрывать буфер после вставки</string>
+    <string name="keyboard_clipboard_history_summary">Недавние копии хранятся на устройстве. При выключении истории останутся только закрепы.</string>
+    <string name="keyboard_clipboard_templates_tab">Закрепы</string>
+    <string name="keyboard_clipboard_size_setting">Размер истории</string>
+    <string name="keyboard_clipboard_retention_setting">Срок хранения</string>
+    <string name="keyboard_clipboard_font_setting">Размер текста карточек</string>
+    <string name="keyboard_clipboard_retention_hour">1 час</string>
+    <string name="keyboard_clipboard_retention_day">1 день</string>
+    <string name="keyboard_clipboard_retention_three_days">3 дня</string>
+    <string name="keyboard_clipboard_font_small">Мелкий</string>
+    <string name="keyboard_clipboard_font_normal">Обычный</string>
+    <string name="keyboard_clipboard_font_large">Крупный</string>
     <string name="keyboard_clipboard_insert">Вставить</string>
     <string name="keyboard_clipboard_delete">Удалить</string>
     <string name="keyboard_template_empty">Создайте шаблон кнопкой «+».</string>
@@ -116,4 +131,9 @@
     <string name="keyboard_dictionary_add_word">Добавить «%1$s» в личный словарь</string>
     <string name="keyboard_dictionary_added">Слово добавлено в личный словарь</string>
     <string name="keyboard_dictionary_add_failed">Не удалось сохранить слово в словаре Android</string>
+    <string name="keyboard_clipboard_expand">Развернуть</string>
+    <string name="keyboard_clipboard_collapse">Вернуться к записям</string>
+    <string name="keyboard_quick_paste_setting">Предлагать вставку над клавишами</string>
+    <string name="keyboard_quick_paste_hint">Значок появляется у края и исчезает после вставки или через минуту с момента копирования.</string>
+    <string name="keyboard_quick_paste_hide">Скрыть подсказку для вставки</string>
 </resources>
