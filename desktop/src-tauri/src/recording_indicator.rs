@@ -142,12 +142,13 @@ impl Adapter {
                         }
                     }
                 }
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 {
                     if frame.snapshot.phase == Phase::Idle {
                         let _ = window.hide();
                     } else {
                         let _ = window.show();
+                        #[cfg(target_os = "windows")]
                         if let Ok(hwnd) = window.hwnd() {
                             raise(hwnd.0);
                         }
@@ -372,8 +373,13 @@ fn create(app: &AppHandle) -> Result<(), &'static str> {
             .map_err(|_| "recording_indicator_unavailable")?;
         panel.hide();
     }
-    #[cfg(target_os = "windows")]
-    tauri::WebviewWindowBuilder::new(app, "recording", WebviewUrl::App("recording.html".into()))
+    #[cfg(target_os = "linux")]
+    if !govorun_os_runtime::keyboard::permission_ready() {
+        return Ok(());
+    }
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let window = tauri::WebviewWindowBuilder::new(app, "recording", WebviewUrl::App("recording.html".into()))
         .title("Говорун")
         .inner_size(WINDOW_WIDTH, 44.)
         .decorations(false)
@@ -384,11 +390,20 @@ fn create(app: &AppHandle) -> Result<(), &'static str> {
         .skip_taskbar(true)
         .always_on_top(true)
         .visible(false)
-        .additional_browser_args(crate::windows::BROWSER_ARGUMENTS)
         .on_navigation(local)
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-        .build()
-        .map_err(|_| "recording_indicator_unavailable")?;
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+        #[cfg(target_os = "windows")]
+        window.additional_browser_args(crate::windows::BROWSER_ARGUMENTS)
+            .build().map_err(|_| "recording_indicator_unavailable")?;
+        #[cfg(target_os = "linux")]
+        {
+            let Ok(window) = window.build() else { return Ok(()) };
+            if let Ok(gtk_window) = window.gtk_window() {
+                use gtk::prelude::GtkWindowExt;
+                gtk_window.set_focus_on_map(false);
+            }
+        }
+    }
     if let (Some(window), Ok(Some(monitor))) =
         (app.get_webview_window("recording"), app.primary_monitor())
     {

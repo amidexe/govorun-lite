@@ -78,6 +78,16 @@ impl Host {
                 },
             }
         };
+        #[cfg(target_os = "linux")]
+        let files = {
+            let native = crate::model_store::linux_runtime_dir(&resources);
+            Files {
+                model: crate::model_store::recognizer_model(models),
+                vad: models.join("silero_vad.onnx"),
+                runtime: crate::model_store::recognizer_runtime(&native),
+                vad_runtime: native,
+            }
+        };
         let model = Arc::new(Model::new(files, settings.compute, idle_timeout(settings.model_unload_minutes)));
         // The indicator exists in background launches too. Clipboard ownership
         // must not depend on a settings/home window having been opened.
@@ -93,7 +103,9 @@ impl Host {
                 .ok_or("clipboard_owner_invalid")
                 .and_then(|window| window.hwnd().map_err(|_| "clipboard_owner_invalid"))
                 .and_then(|window| govorun_os_runtime::insertion::Windows::new(window.0 as usize));
-            #[cfg(target_os = "macos")]
+            #[cfg(target_os = "linux")]
+            let port = govorun_os_runtime::insertion::Linux::new();
+            #[cfg(not(target_os = "windows"))]
             let _ = app_for_insert;
             let _ = send.send(port.map(|port| Arc::new(Inserter::new(port))));
         })
@@ -153,8 +165,14 @@ impl Host {
             tauri::async_runtime::spawn(async move { diagnostics.recording_capture_ready(detail).await; });
         }));
         let view = feedback.clone();
+        #[cfg(target_os = "linux")]
+        let shortcut_app = app.clone();
         let runtime = tokio::task::spawn_blocking(move || {
-            Runtime::start(model, settings, Vec::new(), processor, view)
+            Runtime::start(
+                #[cfg(target_os = "linux")]
+                shortcut_app,
+                model, settings, Vec::new(), processor, view,
+            )
         })
         .await
         .map_err(|_| "dictation_setup_unavailable")??;
@@ -200,6 +218,13 @@ impl Host {
                 owner.publish();
             }
         }));
+        #[cfg(target_os = "linux")]
+        {
+            let owner = Arc::downgrade(&host);
+            host.runtime.attach_wayland(app.config().identifier.clone(), Arc::new(move || {
+                if let Some(owner) = owner.upgrade() { owner.publish(); }
+            }));
+        }
         Ok(host)
     }
     fn projected(&self, mut value: Value) -> Result<Value, &'static str> {
@@ -213,6 +238,8 @@ impl Host {
         value["readiness"] = json!({"model":match self.runtime.model_readiness(){Readiness::Standby=>"standby",Readiness::Loading=>"loading",Readiness::Ready=>"ready",Readiness::Failed=>"failed"},
             "microphone":self.ports.microphone_ready(),"microphoneAvailable":!setup.microphones.is_empty(),
             "accessibility":self.runtime.hook_ready(),"hotkey":self.runtime.hook_ready()});
+        #[cfg(target_os = "linux")]
+        if let Some(wayland) = self.runtime.wayland_shortcut() { value["waylandShortcut"] = wayland; }
         Ok(value)
     }
     pub fn project(&self, value: Value) -> Result<Value, &'static str> {

@@ -1,6 +1,7 @@
-use crate::{dictionary_document, Error, Result};
+use crate::{dictionary_document, dictionary_regex, Error, Result};
 use govorun_terms::{Matcher, VariantMatching};
 use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
+use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock};
 
 struct Rule {
@@ -33,6 +34,7 @@ struct Compiled {
     raw: String,
     candidates: RegexSet,
     rules: Vec<Rule>,
+    regex: OnceLock<Vec<dictionary_regex::Rule>>,
     phonetic: OnceLock<Option<Arc<Matcher>>>,
 }
 
@@ -74,6 +76,7 @@ fn compile(raw: &str) -> Result<Arc<Compiled>> {
         raw: raw.to_owned(),
         candidates,
         rules,
+        regex: OnceLock::new(),
         phonetic: OnceLock::new(),
     });
     *cache = Some(compiled.clone());
@@ -104,14 +107,14 @@ pub(crate) fn phonetic_matcher(raw: &str) -> Result<Option<Arc<Matcher>>> {
     }).clone())
 }
 
-pub(crate) fn apply(raw: &str, text: &str, enabled: bool) -> Result<String> {
-    apply_with(raw, text, enabled, None).map(|(text, _)| text)
+pub(crate) fn apply(raw: &str, text: &str, enabled: bool, regex_enabled: bool) -> Result<String> {
+    apply_with(raw, text, enabled, regex_enabled, None).map(|(text, _)| text)
 }
 
 /// Keep the exact-replacement result for comparison. A term can only cover a continuous
 /// slice left untouched by every explicit rule, including a zero-length deletion.
 pub(crate) fn apply_with(
-    raw: &str, text: &str, enabled: bool, terms: Option<&mut dyn FnMut(&str) -> String>,
+    raw: &str, text: &str, enabled: bool, regex_enabled: bool, terms: Option<&mut dyn FnMut(&str) -> String>,
 ) -> Result<(String, Option<String>)> {
     if !enabled || raw.trim().is_empty() || text.trim().is_empty() {
         let updated = terms.map(|apply| apply(text)).filter(|s| s != text);
@@ -127,15 +130,9 @@ pub(crate) fn apply_with(
         let mut out = String::new();
         let mut cursor = 0;
         let mut next_open = Vec::new();
-        let copy = |start: usize, end: usize, out: &mut String, next: &mut Vec<std::ops::Range<usize>>| {
+        let copy = |start: usize, end: usize, out: &mut String, next: &mut Vec<Range<usize>>| {
             if let Some(open) = &open {
-                let offset = out.len();
-                for range in &open[open.partition_point(|r| r.end <= start)..] {
-                    if range.start >= end { break; }
-                    let left = start.max(range.start);
-                    let right = end.min(range.end);
-                    if left < right { next.push(offset + (left-start)..offset + (right-start)); }
-                }
+                move_open(open, start..end, out.len(), next);
             }
             out.push_str(&result[start..end]);
         };
@@ -176,6 +173,26 @@ pub(crate) fn apply_with(
             candidates = compiled.candidates.matches(&result);
         }
     }
+    if regex_enabled {
+        let rules = compiled.regex.get_or_init(|| dictionary_regex::rules(raw));
+        let deadline = dictionary_regex::deadline();
+        for rule in rules {
+            let Some((updated, changes)) = rule.apply(&result, deadline) else { continue; };
+            if let Some(open) = open.as_mut() {
+                let mut next = Vec::new();
+                let (mut input, mut output) = (0, 0);
+                for change in &changes {
+                    move_open(open, input..change.input.start, output, &mut next);
+                    input = change.input.end;
+                    output = change.output.end;
+                }
+                move_open(open, input..result.len(), output, &mut next);
+                *open = next;
+            }
+            layout |= changes.iter().any(|change| updated[change.output.clone()].contains(['\n', '\t']));
+            result = updated;
+        }
+    }
     let mut corrected = None;
     if let (Some(apply), Some(ranges)) = (terms, open) {
         let mut output = String::new();
@@ -206,6 +223,15 @@ pub(crate) fn apply_with(
     let plain = tidy(&result, layout);
     let changed = corrected.filter(|v| v != &plain);
     Ok((plain, changed))
+}
+
+fn move_open(open: &[Range<usize>], source: Range<usize>, output: usize, next: &mut Vec<Range<usize>>) {
+    for range in &open[open.partition_point(|r| r.end <= source.start)..] {
+        if range.start >= source.end { break; }
+        let left = source.start.max(range.start);
+        let right = source.end.min(range.end);
+        if left < right { next.push(output + (left - source.start)..output + (right - source.start)); }
+    }
 }
 
 fn tidy(text: &str, layout: bool) -> String {

@@ -9,15 +9,18 @@
   import { aboutSnapshot } from './model';
   import { desktopBuild } from '../../build';
   import { useNativeSnapshot } from '../../shared/state/native-snapshot.svelte';
-  let { platform = 'windows' }: { platform?: 'macos' | 'windows' } = $props();
+  let { platform = 'windows' }: { platform?: 'macos' | 'windows' | 'linux' } = $props();
   import DebugOptions from './DebugOptions.svelte';
+  import ExperimentalOptions from './ExperimentalOptions.svelte';
   let debugOpen = $state(false);
+  let experimentsOpen = $state(false);
   let taps = 0, lastTap = 0;
   function versionTap() {
     const now = Date.now();
     taps = (now - lastTap < 1800 ? taps : 0) + 1;
     lastTap = now;
-    if (taps >= 5) { taps = 0; debugOpen = true; }
+    if (taps === 5) debugOpen = true;
+    if (taps === 7) { taps = 0; experimentsOpen = true; }
   }
   const api = useDesktopApi();
   const info = useNativeSnapshot('about.snapshot', aboutSnapshot, 'about.changed');
@@ -62,7 +65,13 @@
     <p class="secondary">Голосовой ввод без интернета</p>
   </div>
 </section>
-{#if debugOpen}<DebugOptions />{/if}
+{#if debugOpen}
+  <section class="surface">
+    <h2>Дополнительные настройки</h2>
+    {#if experimentsOpen}<ExperimentalOptions />{/if}
+    <DebugOptions />
+  </section>
+{/if}
 <UpdateCard />
 {#if info.failed}<div class="notice" role="alert">
     Не удалось получить сведения о движке. <button onclick={info.refresh}>Повторить</button>

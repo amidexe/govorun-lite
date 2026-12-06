@@ -7,6 +7,8 @@ use crate::features::dictation::{
     queue::{Completion, Queue},
     run,
 };
+#[cfg(target_os = "linux")]
+use govorun_os_runtime::insertion::Linux as Physical;
 #[cfg(target_os = "macos")]
 use govorun_os_runtime::insertion::Mac as Physical;
 #[cfg(target_os = "windows")]
@@ -26,13 +28,13 @@ pub struct Work {
 /// Windows captures a window at recording admission; macOS captures the
 /// foreground at insertion. These are physical target semantics, not rules.
 pub struct Destination {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     window: Target,
 }
 impl Destination {
     pub fn capture() -> Self {
         Self {
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             window: Target::capture(),
         }
     }
@@ -40,6 +42,10 @@ impl Destination {
         #[cfg(target_os = "windows")]
         {
             self.window
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.window.clone()
         }
         #[cfg(target_os = "macos")]
         {

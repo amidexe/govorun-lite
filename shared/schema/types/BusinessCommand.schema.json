@@ -683,6 +683,29 @@
         {
           "additionalProperties": false,
           "properties": {
+            "before": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "validateEdit"
+              ],
+              "type": "string"
+            },
+            "raw": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "before",
+            "kind",
+            "raw"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "kind": {
               "enum": [
                 "readStorage"
@@ -782,6 +805,10 @@
             },
             "raw": {
               "type": "string"
+            },
+            "regexEnabled": {
+              "default": false,
+              "type": "boolean"
             },
             "text": {
               "type": "string"

@@ -7,14 +7,19 @@
   let { compact = false }: { compact?: boolean } = $props();
   const updates = useUpdates();
   let release = $derived(updates.snapshot?.release);
-  let visible = $derived(!compact || (release && !updates.snapshot?.dismissed));
   let status = $derived(updates.snapshot?.status);
+  let visible = $derived(
+    status && status !== 'disabled' && status !== 'portable' &&
+    (!compact || (release && !updates.snapshot?.dismissed)),
+  );
   let notes = $derived(release ? releaseNotes(release.notes) : []);
   function update() { void updates.act(status === 'ready' ? 'install' : 'download'); }
   let active = $derived(status === 'downloading' || status === 'installing');
 </script>
 
-{#if visible}
+{#if status === 'portable' && !compact}
+  <p class="secondary">{updateMessage(status)}</p>
+{:else if visible}
   <section
     class="surface update-card"
     class:compact

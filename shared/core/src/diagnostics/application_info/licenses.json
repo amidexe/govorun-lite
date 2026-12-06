@@ -157,5 +157,58 @@
       "copyright": "Copyright © 2023 Phosphor Icons",
       "url": "https://github.com/phosphor-icons/core"
     }
+  ],
+  "linux": [
+    {
+      "id": "gigaam",
+      "name": "GigaAM v3",
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2024 GigaChat Team",
+      "url": "https://github.com/salute-developers/GigaAM",
+      "model": "v3"
+    },
+    {
+      "id": "gigaam",
+      "name": "GigaAM v4",
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2026 Giga",
+      "url": "https://huggingface.co/ai-sage/GigaAM-v4",
+      "model": "v4"
+    },
+    {
+      "id": "sherpa",
+      "name": "sherpa-onnx",
+      "spdx": "Apache-2.0",
+      "copyright": "Copyright (c) k2-fsa / Next-gen Kaldi contributors",
+      "url": "https://github.com/k2-fsa/sherpa-onnx"
+    },
+    {
+      "id": "onnx",
+      "name": "ONNX Runtime",
+      "spdx": "MIT",
+      "copyright": "Copyright (c) Microsoft Corporation",
+      "url": "https://github.com/microsoft/onnxruntime"
+    },
+    {
+      "id": "silero",
+      "name": "Silero VAD",
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2020–present Silero Team",
+      "url": "https://github.com/snakers4/silero-vad"
+    },
+    {
+      "id": "geist",
+      "name": "Geist",
+      "spdx": "OFL-1.1",
+      "copyright": "Copyright 2024 The Geist Project Authors",
+      "url": "https://github.com/vercel/geist-font"
+    },
+    {
+      "id": "phosphor",
+      "name": "Phosphor Icons",
+      "spdx": "MIT",
+      "copyright": "Copyright © 2023 Phosphor Icons",
+      "url": "https://github.com/phosphor-icons/core"
+    }
   ]
 }

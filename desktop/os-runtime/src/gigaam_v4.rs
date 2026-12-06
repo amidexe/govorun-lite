@@ -7,6 +7,11 @@ use ort::{
 use std::path::{Path, PathBuf};
 use crate::model_cache::Compute;
 
+#[cfg(target_os = "linux")]
+#[path = "gigaam_v4/linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::installed_runtimes;
 #[cfg(target_os = "macos")]
 #[path = "gigaam_v4/macos.rs"]
 mod macos;
@@ -28,6 +33,8 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub backend: String,
+    #[cfg(target_os = "linux")]
+    linux_device: Option<String>,
     #[cfg(target_os = "windows")]
     adapter: Option<i32>,
     #[cfg(target_os = "windows")]
@@ -36,6 +43,8 @@ pub struct Device {
 
 enum Encoder {
     Onnx(Graph),
+    #[cfg(target_os = "linux")]
+    OpenVino(linux::OpenVinoEncoder),
     #[cfg(target_os = "windows")]
     DirectMl(windows::Encoder),
     #[cfg(target_os = "macos")]
@@ -57,6 +66,10 @@ impl Encoder {
     fn open(model: &Path, _runtime: &Path, device: &Device) -> Result<Self, &'static str> {
         match device.backend.as_str() {
             "cpu" => cpu_graph(model).map(Self::Onnx),
+            #[cfg(target_os = "linux")]
+            "cuda" => linux::graph(model, device, None).map(Self::Onnx),
+            #[cfg(target_os = "linux")]
+            "openvino" => linux::OpenVinoEncoder::open(model, device, None).map(Self::OpenVino),
             #[cfg(target_os = "macos")]
             "coreml" => macos::Encoder::open(_runtime, model).map(Self::CoreMl),
             #[cfg(target_os = "windows")]
@@ -73,6 +86,8 @@ impl Encoder {
     fn encode(&mut self, samples: &[f32]) -> Result<(DynValue, DynValue), Failure> {
         let graph = match self {
             Self::Onnx(graph) => graph,
+            #[cfg(target_os = "linux")]
+            Self::OpenVino(encoder) => return encoder.encode(samples),
             #[cfg(target_os = "windows")]
             Self::DirectMl(encoder) => return encoder.encode(samples),
             #[cfg(target_os = "macos")]
@@ -113,6 +128,11 @@ impl Session {
     }
 
     pub fn load(model: &Path, runtime: &Path, compute: Compute) -> Result<Self, &'static str> {
+        #[cfg(target_os = "linux")]
+        let selected = Self::linux_dictation_runtime(runtime)?;
+        #[cfg(target_os = "linux")]
+        let runtime = selected.as_path();
+        #[cfg(not(target_os = "linux"))]
         Self::initialize_onnx_runtime(runtime)?;
         if compute != Compute::Cpu {
             #[cfg(target_os = "windows")]
@@ -130,6 +150,25 @@ impl Session {
             }
         }
         Self::from_encoder(model, Encoder::Onnx(cpu_graph(model)?), "cpu".into(), false)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn linux_dictation_runtime(cpu: &Path) -> Result<PathBuf, &'static str> {
+        // ORT owns one API per process. Keep a compatible library for both
+        // CPU and GPU settings and retry on the next admission after a failure.
+        static RUNTIME: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+        let mut selected = RUNTIME.lock().map_err(|_| "recognition_runtime_invalid")?;
+        if let Some(path) = selected.as_ref() {
+            return Ok(path.clone());
+        }
+        let candidates = linux::installed_runtimes(cpu).into_iter().map(|(_, path)| path);
+        for path in candidates.chain(std::iter::once(cpu.to_owned())) {
+            if Self::initialize_onnx_runtime(&path).is_ok() {
+                *selected = Some(path.clone());
+                return Ok(path);
+            }
+        }
+        Err("recognition_runtime_unavailable")
     }
 
     fn from_encoder(
@@ -247,7 +286,11 @@ impl Session {
         {
             windows::devices(_runtime)
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "linux")]
+        {
+            linux::devices(_runtime)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         {
             Vec::new()
         }
@@ -259,17 +302,23 @@ impl Session {
 
     pub fn devices_with_model(runtime: &Path, model: Option<&Path>) -> Result<Vec<Device>, &'static str> {
         Self::initialize_onnx_runtime(runtime)?;
-        let mut devices = vec![Device {
+        let mut devices = vec![Self::cpu_device()];
+        devices.extend(Self::accelerators(runtime, model));
+        Ok(devices)
+    }
+
+    pub(crate) fn cpu_device() -> Device {
+        Device {
             id: "cpu".into(),
             name: "CPU".into(),
             backend: "cpu".into(),
+            #[cfg(target_os = "linux")]
+            linux_device: None,
             #[cfg(target_os = "windows")]
             adapter: None,
             #[cfg(target_os = "windows")]
             discrete: false,
-        }];
-        devices.extend(Self::accelerators(runtime, model));
-        Ok(devices)
+        }
     }
 
     pub fn load_selected(
@@ -284,6 +333,28 @@ impl Session {
             device.backend.clone(),
             false,
         )
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn verify_linux_gpu(
+        model: &Path,
+        runtime: &Path,
+        samples: &[f32],
+        device: &Device,
+    ) -> Result<usize, &'static str> {
+        Self::initialize_onnx_runtime(runtime)?;
+        let folder = tempfile::tempdir().map_err(|_| "benchmark_profile_unavailable")?;
+        let prefix = folder.path().join("encoder");
+        let mut encoder = match device.backend.as_str() {
+            "cuda" => Encoder::Onnx(linux::graph(model, device, Some(&prefix))?),
+            "openvino" => Encoder::OpenVino(linux::OpenVinoEncoder::open(model, device, Some(prefix))?),
+            _ => return Err("recognition_compute_backend_unavailable"),
+        };
+        encoder.encode(samples).map_err(|_| "recognition_failed")?;
+        match &mut encoder {
+            Encoder::Onnx(graph) => linux::finish_profile(graph, device),
+            Encoder::OpenVino(encoder) => encoder.finish_profile(),
+        }
     }
 
     pub fn decode_selected(

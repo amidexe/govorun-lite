@@ -6,14 +6,20 @@ set -euo pipefail
 
 RELEASE_TAG="model-gigaam-v4-rnnt-int8-pc-r3"
 BASE_URL="${GOVORUN_MODEL_BASE_URL:-https://github.com/amidexe/govorun-lite/releases/download/${RELEASE_TAG}}"
-DEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/app/src/main/assets/models/gigaam-v4"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEST_DIR="${SCRIPT_DIR}/../app/src/main/assets/models/gigaam-v4"
+STOCK_DECODER_SHA="db691eda65d762e8aeab25b58ccbc6d23d535ff584823b25b8de59d4441df26c"
+DECODER_SHA="$STOCK_DECODER_SHA"
+if [[ "${1:-}" == --desktop ]]; then
+  DECODER_SHA="e92cd311b5a941d2f2e7cc1864548faa8318dc4d87613c262cedb5094afaad4b"
+fi
 
 mkdir -p "${DEST_DIR}"
 
-# Pinned SHA-256 hashes — must match the files published under the release tag above.
+# Pinned package hashes. Only the decoder is patched after download.
 FILES=(
   "encoder.int8.onnx|1af20471da2556a18af2438b0729c62a020475f72b2f4fce5e01b6fc8f4357c3"
-  "decoder.onnx|db691eda65d762e8aeab25b58ccbc6d23d535ff584823b25b8de59d4441df26c"
+  "decoder.onnx|${DECODER_SHA}"
   "tokens.txt|612c6364586d5f263bff74576767e4282729f1bc7ff89d112ac2300cead6f0d9"
 )
 
@@ -32,6 +38,18 @@ sha256_file() {
   fi
 }
 
+# The delta adds +4 to blank in the last two encoder frames before any token.
+# Keep the upstream release immutable and verify the input and output separately.
+patch_decoder() (
+  local file="$1" work
+  work="$(mktemp -d "${DEST_DIR}/.decoder.XXXXXX")"
+  trap 'rm -rf -- "$work"' EXIT
+  cp -- "$file" "$work/decoder.onnx"
+  git -C "$work" init --quiet --template=""
+  git -C "$work" -c apply.whitespace=nowarn apply "$SCRIPT_DIR/gigaam-v4-blank-tail.patch"
+  mv -f -- "$work/decoder.onnx" "$file"
+)
+
 for entry in "${FILES[@]}"; do
   filename="${entry%%|*}"
   expected="${entry#*|}"
@@ -42,15 +60,22 @@ for entry in "${FILES[@]}"; do
     continue
   fi
 
-  echo "Fetch  ${filename}"
   temporary="$(mktemp "${DEST_DIR}/.${filename}.download.XXXXXX")"
   trap '[[ -z "${temporary:-}" ]] || rm -f -- "${temporary}"' EXIT
-  if [[ -n "${GOVORUN_MODEL_BASE_URL:-}" ]]; then
-    curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$temporary" "$BASE_URL/$filename"
-  elif command -v gh >/dev/null && gh release download "$RELEASE_TAG" --pattern "$filename" --output - > "$temporary" 2>/dev/null; then
-    :
+  if [[ "$filename" == decoder.onnx && -f "$dest" ]] && check_hash "$dest" "$STOCK_DECODER_SHA"; then
+    cp -- "$dest" "$temporary"
   else
-    curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$temporary" "$BASE_URL/$filename"
+    echo "Fetch  ${filename}"
+    if [[ -n "${GOVORUN_MODEL_BASE_URL:-}" ]]; then
+      curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$temporary" "$BASE_URL/$filename"
+    elif command -v gh >/dev/null && gh release download "$RELEASE_TAG" --pattern "$filename" --output - > "$temporary" 2>/dev/null; then
+      :
+    else
+      curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$temporary" "$BASE_URL/$filename"
+    fi
+  fi
+  if [[ "$filename" == decoder.onnx && "$expected" != "$STOCK_DECODER_SHA" ]] && check_hash "$temporary" "$STOCK_DECODER_SHA"; then
+    patch_decoder "$temporary"
   fi
 
   if ! check_hash "${temporary}" "${expected}"; then

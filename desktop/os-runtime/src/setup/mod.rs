@@ -2,6 +2,10 @@
 //! Enumeration never opens a microphone, requests access or persists a choice.
 pub mod access;
 pub mod login;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{login_status, microphone, set_login};
 #[cfg(target_os = "macos")]
 mod macos_login;
 #[cfg(target_os = "macos")]

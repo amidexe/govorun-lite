@@ -182,3 +182,6 @@ pub fn current() -> String {
         read("SystemProductName").as_deref(),
     )
 }
+
+#[cfg(target_os = "linux")]
+pub fn current() -> String { "Linux".into() }

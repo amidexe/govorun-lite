@@ -64,14 +64,20 @@ pub struct AuthConfig {
 impl AuthConfig {
     pub fn new(origin: &str, platform: &str) -> Result<Self> {
         let origin = crate::configuration::accounts_origin(origin)?;
-        let platform = match platform { "windows" => "windows", "macos" => "macos", "android" => "android", _ => return Err(Error::InvalidRequest) };
+        let platform = match platform.trim().to_ascii_lowercase().as_str() {
+            "windows" => "windows",
+            "macos" => "macos",
+            "android" => "android",
+            "linux" => "linux",
+            _ => "unknown",
+        };
         let scheme = crate::configuration::callback_scheme(&origin)?;
         Ok(Self { origin, platform, scheme, refresh_import: false })
     }
 
     /// Trusted composition only; a command or file cannot enable credential import.
     pub fn with_refresh_import(mut self) -> Self {
-        self.refresh_import = true;
+        self.refresh_import = matches!(self.platform, "windows" | "macos" | "android");
         self
     }
 

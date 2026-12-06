@@ -138,7 +138,7 @@ impl Physical {
                 let _ = (identity, executable);
                 setup::login_status()
             };
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             let login = setup::login_status(&identity, &executable);
             Ok((setup::microphone(), login))
         })
@@ -240,7 +240,7 @@ impl Ports for Physical {
                             let _ = (identity, executable);
                             setup::set_login(enabled)
                         }
-                        #[cfg(target_os = "windows")]
+                        #[cfg(any(target_os = "windows", target_os = "linux"))]
                         {
                             setup::set_login(&identity, &executable, enabled)
                         }
@@ -257,10 +257,16 @@ impl Ports for Physical {
                         {
                             crate::features::about::open::open("ms-settings:startupapps")
                         }
+                        #[cfg(target_os = "linux")]
+                        { Err("invalid_command") }
                     })
                     .await
                 }
                 Command::Permission { permission } => {
+                    #[cfg(target_os="linux")]
+                    if matches!(permission, Permission::Accessibility) {
+                        return self.runtime()?.enable_wayland_shortcut();
+                    }
                     let refreshed = self.refreshed();
                     main(&self.app,move || {
                         #[cfg(target_os="macos")]
@@ -273,6 +279,15 @@ impl Ports for Physical {
                                 "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
                             } else { "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" }
                         };crate::features::about::open::open(url) }
+                        #[cfg(target_os="linux")]
+                        {
+                            let _ = refreshed;
+                            match permission {
+                                Permission::Microphone => std::process::Command::new("gnome-control-center")
+                                    .arg("sound").spawn().map(|_| ()).map_err(|_| "link_unavailable"),
+                                Permission::Accessibility => Err("invalid_command"),
+                            }
+                        }
                         #[cfg(target_os="windows")]
                         {let _=refreshed;match permission {Permission::Microphone=>crate::features::about::open::open("ms-settings:privacy-microphone"),Permission::Accessibility=>Err("invalid_command")}}
                     }).await

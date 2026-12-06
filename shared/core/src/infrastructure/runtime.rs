@@ -23,7 +23,7 @@ pub fn project(mut snapshot: Value, documents_available: bool) -> Result<Value, 
         if *route != Route::Agent
             && crate::features::capabilities::renderer_command_allowed(method)
             && (if *route == Route::Clipboard {
-                matches!(snapshot["platform"].as_str(), Some("macos" | "windows"))
+                matches!(snapshot["platform"].as_str(), Some("macos" | "windows" | "linux"))
                     && (capabilities.iter().any(|v| v == "clipboard.snapshot")
                         || ["storage.read", "storage.write"]
                             .iter()

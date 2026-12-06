@@ -4,7 +4,7 @@
   let {
     platform,
     recordingBusy = false,
-  }: { platform: 'macos' | 'windows'; recordingBusy?: boolean } = $props();
+  }: { platform: 'macos' | 'windows' | 'linux'; recordingBusy?: boolean } = $props();
   import Icon from '../../shared/ui/Icon.svelte';
   import Modal from '../../shared/ui/Modal.svelte';
   import { diagnosticsSnapshot } from './model';

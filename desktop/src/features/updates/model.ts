@@ -12,6 +12,7 @@ export function updateSnapshot(value: unknown): UpdateSnapshot {
       'current',
       'unavailable',
       'disabled',
+      'portable',
       'downloading',
       'ready',
       'installing',
@@ -72,6 +73,8 @@ export function updateMessage(status: UpdateStatus): string {
       return 'Не удалось проверить обновления. Попробуйте позже.';
     case 'disabled':
       return 'Проверка обновлений пока недоступна.';
+    case 'portable':
+      return 'Для обновления портативной версии распакуйте новый ZIP и перенесите в него папку Data.';
     case 'available':
       return 'Доступна новая версия';
     case 'downloading':

@@ -45,7 +45,12 @@ pub fn open(url: &str) -> Result<(), &'static str> {
             Err("link_unavailable")
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::process::Command::new("xdg-open").arg(url).status().map_err(|_| "link_unavailable")?;
+        if status.success() { Ok(()) } else { Err("link_unavailable") }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = url;
         Err("link_unavailable")

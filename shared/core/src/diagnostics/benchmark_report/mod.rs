@@ -2,6 +2,7 @@
 pub mod run;
 mod report;
 mod system;
+use crate::benchmark_protocol::{AUDIO_SET, LONG, PROTOCOL, SHORT};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 pub use system::{Adapter, SystemFacts};
@@ -104,7 +105,7 @@ impl Facts {
                     }))
                 || !text(&device.name, 160)
                 || device.name.is_empty()
-                || !["cpu", "metal", "vulkan", "coreml", "directml"].contains(&device.backend.as_str())
+                || !["cpu", "metal", "vulkan", "coreml", "directml", "cuda", "openvino"].contains(&device.backend.as_str())
                 || (device.id == "cpu") != (device.backend == "cpu")
                 || !["pending", "running", "done", "failed", "cancelled"]
                     .contains(&device.state.as_str())
@@ -173,14 +174,15 @@ impl Facts {
 }
 impl Measurement {
     pub fn checked(&self, backend: &str) -> bool {
-        self.suite == "gigaam-samples-v1"
-            && ["macos", "windows"].contains(&self.platform.as_str())
+        [AUDIO_SET, PROTOCOL].contains(&self.suite.as_str())
+            && ["macos", "windows", "linux"].contains(&self.platform.as_str())
             && self.requested_backend == if backend == "cpu" { "cpu" } else { "automatic" }
             && (!matches!(backend, "metal" | "coreml") || self.platform == "macos")
             && (!matches!(backend, "vulkan" | "directml") || self.platform == "windows")
+            && (!matches!(backend, "cuda" | "openvino") || self.platform == "linux")
             && text(&self.model, 160)
-            && self.short_audio_ms == 11290.0
-            && self.long_audio_ms == 71250.0
+            && self.short_audio_ms == SHORT.audio_ms()
+            && self.long_audio_ms == LONG.audio_ms()
             && self.load_ms.is_finite()
             && self.load_ms >= 0.0
             && [&self.cold, &self.warm, &self.longer].iter().all(|timing| {

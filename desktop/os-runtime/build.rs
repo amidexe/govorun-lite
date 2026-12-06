@@ -15,7 +15,8 @@ fn main() {
         }
         println!("cargo:rerun-if-changed=src/gigaam_v4/coreml.m");
     }
-    // The build supplies the verified native runtime directory.
+    // Supplied by the private build/packaging gate; no model or native binary
+    // is committed or downloaded by this adapter.
     let runtime = std::path::PathBuf::from(
         std::env::var_os("GOVORUN_SHERPA_RUNTIME")
             .expect("pinned Sherpa runtime directory required"),

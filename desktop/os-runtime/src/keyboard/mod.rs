@@ -2,7 +2,10 @@
 //! modes and the tap/hold threshold stay in Core, outside the OS adapter.
 pub mod assignment;
 mod focus;
+#[cfg(not(target_os = "linux"))]
 mod hook;
+#[cfg(target_os = "linux")]
+pub mod linux_keys;
 pub use focus::permission_ready;
 #[cfg(not(target_os = "macos"))]
 pub use focus::host_focused;
@@ -12,6 +15,7 @@ pub use labels::key_label;
 mod pairing;
 mod tracker;
 use handy_keys::{Key, Modifiers};
+#[cfg(not(target_os = "linux"))]
 pub use hook::Hook;
 pub use pairing::{Packet, Pairing};
 pub use tracker::{Action, Event, Target, Tracker};

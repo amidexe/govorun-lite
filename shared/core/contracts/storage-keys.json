@@ -118,6 +118,12 @@
       "macos": {"store": "govorun.db", "key": "dictionary.phonetics.v1"},
       "windows": {"store": "govorun.db", "key": "dictionary.phonetics.v1"}
     },
+    "dictionary.regex.v1": {
+      "fixedKey": "dictionary.regex.v1",
+      "maximumValueBytes": 131072,
+      "macos": {"store": "govorun.db", "key": "dictionary.regex.v1"},
+      "windows": {"store": "govorun.db", "key": "dictionary.regex.v1"}
+    },
     "dictionary.document": {
       "fixedKey": "dictionary.document",
       "maximumValueBytes": 8388608,

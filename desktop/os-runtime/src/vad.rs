@@ -65,7 +65,7 @@ struct Api {
     flush: Destroy,
     detected: Empty,
     destroy_segment: DestroySegment,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     _library: libloading::Library,
 }
 impl Api {
@@ -83,20 +83,25 @@ impl Api {
             destroy_segment: SherpaOnnxDestroySpeechSegment,
         })
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
-        // Resolve dependencies next to this verified DLL, ahead of Windows'
-        // own onnxruntime.dll. PATH alone allows the incompatible system ORT.
-        use libloading::os::windows::{
-            Library, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+        #[cfg(windows)]
+        let library: libloading::Library = {
+            // Resolve dependencies next to this verified DLL, ahead of Windows'
+            // own onnxruntime.dll. PATH alone allows the incompatible system ORT.
+            use libloading::os::windows::{
+                Library, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+            };
+            unsafe {
+                Library::load_with_flags(
+                    path.join("sherpa-onnx-c-api.dll"),
+                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+                )?
+                .into()
+            }
         };
-        let library: libloading::Library = unsafe {
-            Library::load_with_flags(
-                path.join("sherpa-onnx-c-api.dll"),
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
-            )?
-            .into()
-        };
+        #[cfg(target_os = "linux")]
+        let library = unsafe { libloading::Library::new(path.join("libsherpa-onnx-c-api.so"))? };
         unsafe {
             Ok(Self {
                 create: *library.get(b"SherpaOnnxCreateVoiceActivityDetector\0")?,

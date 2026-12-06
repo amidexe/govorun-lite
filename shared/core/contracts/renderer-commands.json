@@ -26,6 +26,8 @@
   "dictionary.saveText": {},
   "dictionary.phonetics.snapshot": {},
   "dictionary.setPhonetics": {},
+  "dictionary.regex.snapshot": {},
+  "dictionary.setRegex": {},
   "dictionary.snapshot": {},
   "dictionary.setEnabled": {},
   "dictionary.replace": {},

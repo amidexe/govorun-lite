@@ -1,5 +1,7 @@
 //! Local hardware facts already shown in the recognition report. No identifiers,
 //! paths, account fields, network requests or report formatting live here.
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
@@ -25,6 +27,10 @@ pub fn clean(value: &str) -> String {
         .collect()
 }
 pub fn read() -> Info {
+    #[cfg(target_os = "linux")]
+    {
+        linux::read()
+    }
     #[cfg(target_os = "macos")]
     {
         macos::read()

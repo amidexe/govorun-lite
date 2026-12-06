@@ -9,7 +9,7 @@ use crate::{
 use govorun_os_runtime::{
     capture::{admission::Admission, cpal_owner::RecorderDriver, executor::Executor},
     inference::Job,
-    keyboard::{Binding, Hook, Target},
+    keyboard::{Binding, Target},
 };
 use std::{
     sync::{
@@ -19,13 +19,22 @@ use std::{
     time::Instant,
 };
 use tokio::sync::{mpsc, oneshot};
+#[cfg(not(target_os = "linux"))]
+use govorun_os_runtime::keyboard::Hook;
+#[cfg(target_os = "linux")]
+use crate::x11::Hook;
 
+#[path = "runtime_hotkeys.rs"]
+mod hotkeys;
 #[path = "settings.rs"]
 mod settings;
 pub use govorun_os_runtime::inference_model::Model;
 pub use settings::Settings;
 #[path = "configuration.rs"]
 mod configuration;
+#[cfg(target_os = "linux")]
+#[path = "wayland.rs"]
+mod wayland;
 use govorun_core::features::dictation::hook_registration;
 pub trait View: Send + Sync {
     fn presentation(&self, lease: Lease) -> Arc<dyn Presentation>;
@@ -210,6 +219,10 @@ pub struct Runtime {
     processor: Arc<Processor>,
     clock: Instant,
     model: Arc<Model>,
+    #[cfg(target_os = "linux")]
+    app: tauri::AppHandle,
+    #[cfg(target_os = "linux")]
+    wayland: std::sync::OnceLock<wayland::Portal>,
 }
 fn now(clock: Instant) -> u64 {
     clock.elapsed().as_nanos().min(u64::MAX as u128) as u64
@@ -225,6 +238,7 @@ impl Runtime {
     /// Compose on a blocking executor after native input ownership was stopped.
     /// Debug inspection never calls this constructor or opens an input device.
     pub fn start(
+        #[cfg(target_os = "linux")] app: tauri::AppHandle,
         model: Arc<Model>,
         settings: Settings,
         bindings: Vec<(Target, Binding)>,
@@ -275,11 +289,15 @@ impl Runtime {
         }
         let mut hook = hook_registration::Registration::new(bindings.clone());
         let keys = send.clone();
+        #[cfg(target_os = "linux")]
+        let shortcut_app = app.clone();
         if let Err(code) = hook.configure(
             bindings,
             govorun_os_runtime::keyboard::permission_ready(),
             move |bindings| {
                 Hook::start(
+                    #[cfg(target_os = "linux")]
+                    shortcut_app,
                     bindings.clone(),
                     clock,
                     Arc::new(move |event| {
@@ -301,6 +319,10 @@ impl Runtime {
             processor: processor.clone(),
             clock,
             model,
+            #[cfg(target_os = "linux")]
+            app,
+            #[cfg(target_os = "linux")]
+            wayland: std::sync::OnceLock::new(),
         });
         let actor = capture::Owner::new(Physical {
             clock,
@@ -336,76 +358,6 @@ impl Runtime {
     pub fn busy(&self) -> bool {
         self.busy.load(Ordering::Acquire) || self.processor.count() > 0
     }
-    pub fn capture_keys(
-        &self,
-        id: String,
-        focus: Arc<dyn Fn() -> bool + Send + Sync>,
-        sink: Arc<dyn Fn(govorun_os_runtime::keyboard::assignment::CaptureEvent) + Send + Sync>,
-    ) -> Result<(), &'static str> {
-        if !govorun_os_runtime::keyboard::permission_ready() {
-            return Err("hotkeys_permission_required");
-        }
-        if self.busy() {
-            return Err("hotkeys_capture_unavailable");
-        }
-        self.hook
-            .lock()
-            .map_err(|_| "hotkeys_unavailable")?
-            .hook
-            .as_ref()
-            .ok_or("hotkeys_unavailable")?
-            .capture(
-                id,
-                focus,
-                sink,
-            )
-    }
-    pub fn stop_key_capture(&self, id: &str) -> Result<(), &'static str> {
-        self.hook
-            .lock()
-            .map_err(|_| "hotkeys_unavailable")?
-            .hook
-            .as_ref()
-            .ok_or("hotkeys_unavailable")?
-            .stop_capture(id)
-    }
-    pub fn hook_ready(&self) -> bool {
-        self.hook
-            .lock()
-            .is_ok_and(|registration| registration.hook.is_some())
-            && govorun_os_runtime::keyboard::permission_ready()
-    }
-    fn register_bindings(
-        &self,
-        registration: &mut hook_registration::Registration<Vec<(Target, Binding)>, Hook>,
-        bindings: Vec<(Target, Binding)>,
-    ) -> Result<(), &'static str> {
-        let keys = self.send.clone();
-        let clock = self.clock;
-        registration.configure(
-            bindings,
-            govorun_os_runtime::keyboard::permission_ready(),
-            move |bindings| {
-                Hook::start(
-                    bindings.clone(),
-                    clock,
-                    Arc::new(move |event| {
-                        let _ = keys.send(Command::Key(event));
-                    }),
-                )
-            },
-            |hook, bindings| hook.replace(bindings.clone()),
-        )
-    }
-    pub fn refresh_hook(&self) -> Result<(), &'static str> {
-        let mut registration = self.hook.lock().map_err(|_| "hotkeys_unavailable")?;
-        let bindings = registration.bindings.clone();
-        self.register_bindings(&mut registration, bindings)
-    }
-    pub fn configure_bindings(&self, bindings: Vec<(Target, Binding)>) -> Result<(), &'static str> {
-        let mut registration = self.hook.lock().map_err(|_| "hotkeys_unavailable")?;
-        self.register_bindings(&mut registration, bindings)
-    }
     pub async fn quiesce(&self) -> Result<(), &'static str> {
         let (send, done) = oneshot::channel();
         self.send
@@ -421,6 +373,8 @@ impl Runtime {
         let _ = self.send.send(Command::Resume);
     }
     pub async fn shutdown(self: &Arc<Self>) {
+        #[cfg(target_os = "linux")]
+        if let Some(portal) = self.wayland.get() { portal.stop(); }
         let (send, done) = oneshot::channel();
         if self.send.send(Command::Shutdown(send)).is_ok() {
             let _ = done.await;

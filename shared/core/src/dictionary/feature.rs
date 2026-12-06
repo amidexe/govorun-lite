@@ -1,6 +1,6 @@
 //! One document owner for UI, synchronization and agent configuration.
-#[path="phonetics.rs"]
-mod phonetics;
+#[path="local_toggle.rs"]
+mod local_toggle;
 pub use govorun_terms::WordIndex;
 pub type TermLexicon = fn() -> Option<&'static WordIndex<'static>>;
 use crate::features::{dto::dto, snapshot_gate::SnapshotGate};
@@ -36,7 +36,8 @@ pub type Configure = Arc<
 pub type Events = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 pub struct DictionaryFeature {
-    phonetics: phonetics::Phonetics,
+    phonetics: local_toggle::LocalToggle,
+    regex: local_toggle::LocalToggle,
     repository: DictionaryRepository,
     configure: Configure,
     events: Events,
@@ -61,10 +62,11 @@ impl DictionaryFeature {
         let enabled = storage["enabled"]
             .as_bool()
             .ok_or("dictionary_invalid_response")?;
+        let regex_enabled = enabled && self.regex.enabled().await;
         if let Some(lookup) = lexicon.filter(|_| enabled) {
             if self.phonetics.enabled().await {
                 let mut changes = changes;
-                return crate::dictionary_repository::apply_spoken_variants(raw, text, "ru",
+                return crate::dictionary_repository::apply_spoken_variants(raw, text, "ru", regex_enabled,
                     || lookup().map(|index| move |word: &str| index.contains(word)),
                     |from, to| {
                         if let Some(items) = &mut changes { items.push((from.into(), to.into())); }
@@ -72,13 +74,14 @@ impl DictionaryFeature {
                     .map_err(|_| "dictionary_invalid_response");
             }
         }
-        crate::dictionary_repository::apply(raw, text, enabled)
+        crate::dictionary_replacement::apply(raw, text, enabled, regex_enabled)
             .map(|plain| (plain, None))
             .map_err(|_| "dictionary_invalid_response")
     }
     pub fn new(store: Arc<dyn DocumentStore>, configure: Configure, events: Events) -> Arc<Self> {
         Arc::new(Self {
-            phonetics: phonetics::Phonetics::new(store.clone()),
+            phonetics: local_toggle::LocalToggle::new(store.clone(), "dictionary.phonetics.v1"),
+            regex: local_toggle::LocalToggle::new(store.clone(), "dictionary.regex.v1"),
             repository: DictionaryRepository::new(store, "dictionary.document".into()),
             configure,
             events,
@@ -96,6 +99,14 @@ impl DictionaryFeature {
         if method == "dictionary.setPhonetics" {
             let value = self.phonetics.set(params).await?;
             (self.events)("dictionary.phonetics.changed", value.clone());
+            return Ok(value);
+        }
+        if method == "dictionary.regex.snapshot" && params == json!({}) {
+            return self.regex.snapshot().await;
+        }
+        if method == "dictionary.setRegex" {
+            let value = self.regex.set(params).await?;
+            (self.events)("dictionary.regex.changed", value.clone());
             return Ok(value);
         }
         let (command, revision) = match method {

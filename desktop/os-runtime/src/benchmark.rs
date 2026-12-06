@@ -5,10 +5,18 @@ use crate::{
     pinned_asr::Session,
     recognition::{Cancellation, Failure},
 };
+use govorun_core::benchmark_protocol::{median_ms, LONG, PASSES, SHORT};
 use sha2::{Digest, Sha256};
 use std::{path::Path, time::Instant};
-pub const SHORT_SHA: &str = "d8aaaa18a5098d7c6de0595ae7ac1e64cacd0d4022af3595213bdaf23be77e69";
-pub const LONG_SHA: &str = "1868ece0195dfa9fc2394be24865d1133c8452a8292a397db45ba8c3ed9e01e3";
+#[cfg(all(target_os = "linux", feature = "gigaam-v4"))]
+pub fn linux_runtimes(cpu: &Path) -> Vec<(Device, std::path::PathBuf)> {
+    std::iter::once((Session::cpu_device(), cpu.to_owned()))
+        .chain(crate::pinned_asr::installed_runtimes(cpu))
+        .collect()
+}
+pub const SHORT_SHA: &str = SHORT.sha256;
+pub const LONG_SHA: &str = LONG.sha256;
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Timing {
     pub load_ms: f64,
     pub cold_ms: f64,
@@ -85,8 +93,10 @@ pub fn run(
         let bytes = std::fs::read(fixtures.join(name)).map_err(|_| "samples_unavailable")?;
         fixture(&bytes, hash)
     };
-    let short = read("benchmark.wav", SHORT_SHA)?;
-    let long = read("benchmark_long.wav", LONG_SHA)?;
+    let short = read(SHORT.name, SHORT_SHA)?;
+    let long = read(LONG.name, LONG_SHA)?;
+    let short = SHORT.split(&short).ok_or("samples_unavailable")?;
+    let long = LONG.split(&long).ok_or("samples_unavailable")?;
     check()?;
     if !model.is_file() {
         return Err("model_missing");
@@ -96,45 +106,40 @@ pub fn run(
     let mut session = Session::load_selected(model, runtime, device).map_err(classify_runtime)?;
     let load_ms = start.elapsed().as_secs_f64() * 1000.0;
     check()?;
-    let decode = |session: &mut Session, pcm: &[f32]| {
-        let text = session.decode_selected(pcm, cancel).map_err(|failure| {
-            if failure == Failure::Cancelled {
-                "recording_cancelled"
-            } else {
-                "recognition_failed"
-            }
-        })?;
-        if text.trim().is_empty() {
+    let measure = |session: &mut Session, parts: &[&[f32]]| {
+        let start = Instant::now();
+        let mut recognized_speech = false;
+        for pcm in parts {
+            check()?;
+            let text = session.decode_selected(pcm, cancel).map_err(|failure| {
+                if failure == Failure::Cancelled {
+                    "recording_cancelled"
+                } else {
+                    "recognition_failed"
+                }
+            })?;
+            recognized_speech |= !text.trim().is_empty();
+        }
+        check()?;
+        if !recognized_speech {
             return Err("recognition_failed");
         }
-        Ok(())
+        Ok(start.elapsed().as_secs_f64() * 1000.0)
+    };
+    let repeat = |session: &mut Session, parts: &[&[f32]]| {
+        let mut runs = [0.0; PASSES];
+        for elapsed in &mut runs {
+            *elapsed = measure(session, parts)?;
+        }
+        median_ms(runs).ok_or("recognition_failed")
     };
     progress("cold");
-    decode(&mut session, &short)?;
-    let cold_ms = start.elapsed().as_secs_f64() * 1000.0;
-    let mut measure = |session: &mut Session, pcm: &[f32], stage| {
-        check()?;
-        progress(stage);
-        let start = Instant::now();
-        decode(session, pcm)?;
-        Ok::<f64, &'static str>(start.elapsed().as_secs_f64() * 1000.0)
-    };
-    // GPU backends build pipelines and buffers on the first input of each length
-    // (seconds on Vulkan) and ramp clocks up. That belongs to cold start, not to
-    // speed: warm the long input untimed and report the median of three runs.
-    let rounds = if device.backend == "cpu" { 1 } else { 3 };
-    if rounds > 1 {
-        measure(&mut session, &long, "warm")?;
-    }
-    let mut repeat = |pcm: &[f32], stage| {
-        let mut runs = (0..rounds)
-            .map(|_| measure(&mut session, pcm, stage))
-            .collect::<Result<Vec<_>, _>>()?;
-        runs.sort_by(f64::total_cmp);
-        Ok::<f64, &'static str>(runs[runs.len() / 2])
-    };
-    let warm_ms = repeat(&short, "warm")?;
-    let long_ms = repeat(&long, "long")?;
+    let cold_ms = load_ms + measure(&mut session, &short)?;
+    progress("warm");
+    measure(&mut session, &long)?;
+    let warm_ms = repeat(&mut session, &short)?;
+    progress("long");
+    let long_ms = repeat(&mut session, &long)?;
     check()?;
     if session.backend.to_ascii_lowercase() != device.backend {
         return Err("recognition_failed");
@@ -144,8 +149,20 @@ pub fn run(
         cold_ms,
         warm_ms,
         long_ms,
-        short_audio_ms: short.len() as f64 / 16.0,
-        long_audio_ms: long.len() as f64 / 16.0,
+        short_audio_ms: SHORT.audio_ms(),
+        long_audio_ms: LONG.audio_ms(),
         backend: device.backend.clone(),
     })
+}
+
+#[cfg(all(target_os = "linux", feature = "gigaam-v4"))]
+pub fn verify_linux_gpu(
+    model: &Path,
+    runtime: &Path,
+    fixtures: &Path,
+    device: &Device,
+) -> Result<usize, &'static str> {
+    let bytes = std::fs::read(fixtures.join(SHORT.name)).map_err(|_| "samples_unavailable")?;
+    let samples = fixture(&bytes, SHORT_SHA)?;
+    Session::verify_linux_gpu(model, runtime, &samples, device)
 }

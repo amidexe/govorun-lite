@@ -36,7 +36,7 @@ async fn read(agent: &AgentClient) -> Result<Journal, &'static str> {
         serde_json::from_value::<Journal>(value).map_err(|_| "diagnostics_invalid_facts")?;
     let count = match &journal {
         Journal::Macos(entries) => entries.len(),
-        Journal::Windows(entries) => entries.len(),
+        Journal::Windows(entries) | Journal::Linux(entries) => entries.len(),
     };
     if count > govorun_core::journal_report::MAXIMUM {
         return Err("diagnostics_invalid_facts");

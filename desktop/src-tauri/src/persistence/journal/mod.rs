@@ -1,7 +1,7 @@
 //! Physical journal and explicit clipboard effects; filtering/append policy is Core.
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 mod windows;
 use govorun_core::journal_report::{
     input::{self, Input},
@@ -15,7 +15,7 @@ pub struct Journal {
     changed: OnceLock<Changed>,
     #[cfg(target_os = "macos")]
     store: super::database_defaults::Journal<Arc<super::macos_defaults::Defaults>>,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     store: Arc<super::database_files::Documents>,
 }
 impl Journal {
@@ -28,7 +28,7 @@ impl Journal {
             changed: OnceLock::new(),
         }
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     pub fn new(store: Arc<super::database_files::Documents>) -> Self {
         Self {
             store,
@@ -46,16 +46,20 @@ impl Journal {
         {
             Ok(Report::Macos(macos::read(&self.store)?))
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             let mut events = windows::read(&self.store.scope(windows::OWNER))?;
             events.reverse();
-            Ok(Report::Windows(events))
+            #[cfg(target_os = "windows")]
+            return Ok(Report::Windows(events));
+            #[cfg(target_os = "linux")]
+            return Ok(Report::Linux(events));
         }
     }
     fn facts(&self) -> Result<Value, &'static str> {
         match self.report()? {
             Report::Macos(entries) => Ok(json!({"platform":"macos","entries":entries})),
+            Report::Linux(entries) => Ok(json!({"platform":"linux","entries":entries})),
             Report::Windows(entries) => Ok(json!({"platform":"windows","entries":entries})),
         }
     }
@@ -146,7 +150,7 @@ impl Journal {
                 deduplicate,
             )
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             use chrono::Timelike;
             use govorun_core::journal_report::WindowsEvent;
@@ -209,7 +213,7 @@ impl Journal {
             }
             #[cfg(target_os = "macos")]
             macos::clear(&self.store)?;
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             windows::clear(&self.store.scope(windows::OWNER))?;
             json!({"accepted":true})
         } else {

@@ -21,7 +21,7 @@ foreach ($key in @('GOVORUN_BUILD_ID', 'GOVORUN_UPDATE_FEED_URL', 'GOVORUN_ACCOU
 Push-Location $desktop
 try {
     $env:GOVORUN_BUILD_ID = [DateTime]::UtcNow.ToString('yyyyMMdd.HHmmZ')
-    $env:GOVORUN_UPDATE_FEED_URL = 'https://govorun.club/updates/tauri/test.json'
+    if (!$env:GOVORUN_UPDATE_FEED_URL) { $env:GOVORUN_UPDATE_FEED_URL = 'https://govorun.club/updates/tauri/test.json' }
     $env:GOVORUN_ACCOUNT_ORIGIN = $null
     $env:GOVORUN_AUTH_SCHEME = $null
     $env:TAURI_CONFIG = @{identifier='com.govorun.app'; productName='Говорун'} | ConvertTo-Json -Compress
@@ -39,7 +39,7 @@ try {
     $features = 'custom-protocol'
     if ($GigaAmV4) {
         . "$PSScriptRoot\windows-v4-assets.ps1"
-        Invoke-Build 'bash' @("$root/android/scripts/download-model.sh")
+        Invoke-Build 'bash' @("$root/android/scripts/download-model.sh", "--desktop")
         New-GovorunV4Assets -Directory "$output\native" -Gate $gate -AndroidAssets "$root\android\app\src\main\assets" `
             -GraphDirectory "$desktop\resources\gigaam-v4" -Cache "$env:CARGO_TARGET_DIR\v4-native-packages"
         $features += ',gigaam-v4'
@@ -69,6 +69,9 @@ try {
     $configPath = Join-Path $output 'local-tauri-bundle.json'
     $config | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $configPath
     Invoke-Build 'npm.cmd' @('exec', '--', 'tauri', 'build', '--ci', '--features', $features, '--config', $configPath, '--', '--no-default-features')
+    if ($GigaAmV4) {
+        & "$desktop\packaging\windows\build-portable-launcher.ps1" -OutputPath "$output\portable\Govorun.exe"
+    }
     if($PrepareExternalSigning){
         Save-GovorunNsisRecipe 'full'
         # Same host and installer identity; omit only the separately retained model.

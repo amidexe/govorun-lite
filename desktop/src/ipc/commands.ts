@@ -1,5 +1,5 @@
 import type { DictationDebugOptions } from '../features/about/model';
-import type { PhoneticsSnapshot, EditorSnapshot } from '../features/dictionary/model';
+import type { DictionaryOptionSnapshot, EditorSnapshot } from '../features/dictionary/model';
 import type { RuntimeSnapshot } from '../features/dictation/runtime';
 import type { DictionarySnapshot, DictionaryToggle } from './generated/dictionary';
 import type { StatisticsSnapshot } from '../features/statistics/model.ts';
@@ -60,8 +60,10 @@ export interface DesktopCommands {
   'hotkeys.action': Command<HotkeyAction, HotkeySnapshot>;
   'dictionary.editor.snapshot': Command<undefined, EditorSnapshot>;
   'dictionary.saveText': Command<EditorSnapshot, EditorSnapshot>;
-  'dictionary.phonetics.snapshot': Command<undefined, PhoneticsSnapshot>;
-  'dictionary.setPhonetics': Command<PhoneticsSnapshot, PhoneticsSnapshot>;
+  'dictionary.phonetics.snapshot': Command<undefined, DictionaryOptionSnapshot>;
+  'dictionary.setPhonetics': Command<DictionaryOptionSnapshot, DictionaryOptionSnapshot>;
+  'dictionary.regex.snapshot': Command<undefined, DictionaryOptionSnapshot>;
+  'dictionary.setRegex': Command<DictionaryOptionSnapshot, DictionaryOptionSnapshot>;
   'dictionary.snapshot': Command<undefined, DictionarySnapshot>;
   'dictionary.replace': Command<DictionarySnapshot, DictionarySnapshot>;
   'dictionary.setEnabled': Command<DictionaryToggle, DictionarySnapshot>;

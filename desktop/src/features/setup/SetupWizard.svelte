@@ -60,6 +60,9 @@
           onclick={() => go('welcome')}>Назад</button
         >{/if}
       <span class="spacer"></span>
+      {#if step === 'dictation' && runtime?.platform === 'linux' && !ready}
+        <button disabled={setup.pending} onclick={() => go('done')}>Настроить позже</button>
+      {/if}
       <button
         class="primary"
         disabled={setup.pending || (step !== 'welcome' && !ready)}

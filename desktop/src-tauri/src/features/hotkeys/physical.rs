@@ -41,10 +41,14 @@ impl Physical {
                 if params["storage"]["source"] != expected {
                     return Err("hotkeys_storage_invalid");
                 }
+                #[cfg(target_os = "linux")]
+                let ready = runtime.can_assign_hotkeys();
+                #[cfg(not(target_os = "linux"))]
+                let ready = runtime.hook_ready();
                 let facts = hotkey_gestures::facts(
                     &params["storage"],
                     runtime.busy(),
-                    runtime.hook_ready(),
+                    ready,
                 )?;
                 serde_json::to_value(facts).map_err(|_| "hotkeys_invalid_facts")
             }
@@ -58,8 +62,19 @@ impl Physical {
                         let owner = self.owner.clone();
                         runtime.capture_keys(id,self.focus.clone(),Arc::new(move|event|{
                             let owner=owner.clone();
-                            let preview=event.preview.map(|value|hotkey_gestures::preview(platform(),value)).unwrap_or_default();
-                            let gesture=event.gesture.map(|value|hotkey_gestures::describe(platform(),value));
+                            let platform_candidate = |mut value: govorun_os_runtime::keyboard::assignment::Candidate| {
+                                if cfg!(target_os = "linux") { value.control_side = 0; }
+                                value
+                            };
+                            let preview=event.preview.map(|value|hotkey_gestures::preview(platform(),platform_candidate(value))).unwrap_or_default();
+                            let gesture=event.gesture.map(platform_candidate).map(|value|{
+                                let mut gesture=hotkey_gestures::describe(platform(),value);
+                                #[cfg(target_os = "linux")]
+                                if value.modifier_only && value.key != govorun_os_runtime::keyboard::linux_keys::RIGHT_ALT {
+                                    gesture.valid = false;
+                                }
+                                gesture
+                            });
                             let value=json!({"captureID":event.id,"sequence":event.sequence,"preview":preview,"gesture":gesture,"cancelled":event.cancelled});
                             tauri::async_runtime::spawn(async move {if let Some(owner)=owner.upgrade(){let _=owner.captured(value).await;}});
                         })).map(|_|true)?

@@ -19,8 +19,8 @@
     finally {control.checked=debug.value?.[key] ?? false;busy=false;}
   }
 </script>
-<section class="surface">
-  <h2>Отладка диктовки</h2>
+<section>
+  <h3>Отладка диктовки</h3>
   <p>Выбранные сведения добавляются прямо во вставляемый текст. Режим действует до выхода из Говоруна.</p>
   {#if debug.value}
     {#each options as option (option.key)}

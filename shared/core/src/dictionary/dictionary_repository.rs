@@ -8,9 +8,10 @@ pub fn apply_spoken_rules<F: FnMut(&str) -> bool>(
     raw: &str,
     text: &str,
     language: &str,
+    regex_enabled: bool,
     open_lexicon: impl FnOnce() -> Option<F>,
 ) -> crate::Result<String> {
-    let (exact, phonetic) = apply_spoken_variants(raw, text, language, open_lexicon, |_, _| {})?;
+    let (exact, phonetic) = apply_spoken_variants(raw, text, language, regex_enabled, open_lexicon, |_, _| {})?;
     Ok(phonetic.unwrap_or(exact))
 }
 
@@ -18,6 +19,7 @@ pub(crate) fn apply_spoken_variants<F: FnMut(&str) -> bool>(
     raw: &str,
     text: &str,
     language: &str,
+    regex_enabled: bool,
     open_lexicon: impl FnOnce() -> Option<F>,
     mut on_change: impl FnMut(&str, &str),
 ) -> crate::Result<(String, Option<String>)> {
@@ -28,16 +30,13 @@ pub(crate) fn apply_spoken_variants<F: FnMut(&str) -> bool>(
                 let mut correct = |part: &str| matcher
                     .correct_observed(language, part, &mut is_common, &mut on_change)
                     .into_owned();
-                return apply_with(raw, text, true, Some(&mut correct));
+                return apply_with(raw, text, true, regex_enabled, Some(&mut correct));
             }
         }
     }
-    apply_with(raw, text, true, None)
+    apply_with(raw, text, true, regex_enabled, None)
 }
 
-pub fn apply(raw: &str, text: &str, enabled: bool) -> crate::Result<String> {
-    crate::dictionary_replacement::apply(raw, text, enabled)
-}
 use crate::{DocumentStore, StoreError};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -114,7 +113,11 @@ impl DictionaryRepository {
                     .map_err(|_| DictionaryDocumentError::InvalidAction)?;
                 prepare(edited, enabled)?
             }
-            Action::ReplaceText { raw, enabled } => prepare(raw, enabled)?,
+            Action::ReplaceText { raw: changed, enabled } => {
+                crate::dictionary_regex::validate_edit(raw, &changed)
+                    .map_err(|_| DictionaryDocumentError::InvalidAction)?;
+                prepare(changed, enabled)?
+            }
         };
         // Reading or repeating an unchanged preference does not import, rewrite,
         // clear a return document, or publish another mutation.

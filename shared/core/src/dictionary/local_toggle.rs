@@ -5,8 +5,6 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-const KEY: &str = "dictionary.phonetics.v1";
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Edit {
@@ -14,14 +12,15 @@ struct Edit {
     revision: Option<String>,
 }
 
-pub(super) struct Phonetics {
+pub(super) struct LocalToggle {
     store: Arc<dyn DocumentStore>,
+    key: &'static str,
     state: Mutex<Option<(bool, Option<String>)>>,
 }
 
-impl Phonetics {
-    pub(super) fn new(store: Arc<dyn DocumentStore>) -> Self {
-        Self { store, state: Mutex::new(None) }
+impl LocalToggle {
+    pub(super) fn new(store: Arc<dyn DocumentStore>, key: &'static str) -> Self {
+        Self { store, key, state: Mutex::new(None) }
     }
 
     async fn read(&self, refresh: bool) -> Result<(bool, Option<String>), &'static str> {
@@ -29,7 +28,7 @@ impl Phonetics {
         if !refresh {
             if let Some(value) = &*state { return Ok(value.clone()); }
         }
-        let doc = self.store.read_document(KEY.into()).await.map_err(|e| code(e.into()))?;
+        let doc = self.store.read_document(self.key.into()).await.map_err(|e| code(e.into()))?;
         let value = match doc {
             Some(doc) => (doc.value["enabled"].as_bool().ok_or("dictionary_storage_invalid")?, Some(doc.revision)),
             None => (false, None),
@@ -50,7 +49,7 @@ impl Phonetics {
     pub(super) async fn set(&self, params: Value) -> Result<Value, &'static str> {
         let edit: Edit = serde_json::from_value(params).map_err(|_| "dictionary_invalid_request")?;
         let mut state = self.state.lock().await;
-        let doc = self.store.write_document(KEY.into(), edit.revision, json!({ "enabled": edit.enabled }))
+        let doc = self.store.write_document(self.key.into(), edit.revision, json!({ "enabled": edit.enabled }))
             .await.map_err(|e| code(e.into()))?;
         *state = Some((edit.enabled, Some(doc.revision.clone())));
         Ok(json!({ "enabled": edit.enabled, "revision": doc.revision }))

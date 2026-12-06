@@ -1,7 +1,8 @@
 mod build_update_feed;
 
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
+    if target_os == "macos" {
         println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
     }
     // Tauri embeds the web assets into the host binary. UI-only edits must
@@ -9,12 +10,15 @@ fn main() {
     println!("cargo:rerun-if-changed=../dist");
     println!("cargo:rerun-if-env-changed=GOVORUN_UPDATE_FEED_URL");
     println!("cargo:rerun-if-env-changed=GOVORUN_BUILD_ID");
+    println!("cargo:rerun-if-env-changed=GOVORUN_LINUX_LIBDIR");
     println!("cargo:rerun-if-changed=build_update_feed.rs");
     let packaged = std::env::var("PROFILE").as_deref() == Ok("release")
         || std::env::var_os("CARGO_FEATURE_CUSTOM_PROTOCOL").is_some();
-    build_update_feed::require_update_feed(
-        packaged, std::env::var("GOVORUN_UPDATE_FEED_URL").ok().as_deref(),
-    ).expect("refusing to build an application that cannot receive updates");
+    if target_os != "linux" {
+        build_update_feed::require_update_feed(
+            packaged, std::env::var("GOVORUN_UPDATE_FEED_URL").ok().as_deref(),
+        ).expect("refusing to build an application that cannot receive updates");
+    }
     // The UI and native tray share one vector. Rasterization is a build dependency only.
     let bird = "../src/assets/bird.svg";
     println!("cargo:rerun-if-changed={bird}");

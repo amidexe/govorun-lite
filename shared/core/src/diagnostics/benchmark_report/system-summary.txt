@@ -1,0 +1,5 @@
+{title} {version} · {build_id}
+{platform}: {os_version} · {architecture}
+CPU: {cpu} · потоков: {cpu_threads}
+Память: {ram}
+Видеоадаптеры по сведениям {platform}: {adapters}

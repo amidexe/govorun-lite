@@ -12,9 +12,12 @@ export interface RuntimeReadiness {
   accessibility: boolean;
   hotkey: boolean;
 }
+export type WaylandShortcut =
+  | { state: 'checking' | 'unsupported' | 'available' | 'pending' | 'failed' }
+  | { state: 'registered'; label: string };
 export interface RuntimeSnapshot {
   protocolVersion: 1;
-  platform: 'macos' | 'windows';
+  platform: 'macos' | 'windows' | 'linux';
   phase: 'idle' | 'starting' | 'recording' | 'processing' | 'fallback';
   capabilities: string[];
   styleStatus?: 'idle' | 'processing' | 'failed';
@@ -23,6 +26,7 @@ export interface RuntimeSnapshot {
   hasLocalDictation?: boolean | null;
   displayName?: string;
   storageUnavailable?: boolean;
+  waylandShortcut?: WaylandShortcut;
 }
 
 export function runtimeSnapshot(value: unknown): RuntimeSnapshot {
@@ -30,7 +34,7 @@ export function runtimeSnapshot(value: unknown): RuntimeSnapshot {
   const snapshot = value as Partial<RuntimeSnapshot>;
   if (
     snapshot.protocolVersion !== 1 ||
-    !['macos', 'windows'].includes(snapshot.platform ?? '') ||
+    !['macos', 'windows', 'linux'].includes(snapshot.platform ?? '') ||
     !['idle', 'starting', 'recording', 'processing', 'fallback'].includes(snapshot.phase ?? '') ||
     !Array.isArray(snapshot.capabilities) ||
     !snapshot.capabilities.every((item) => typeof item === 'string')
@@ -64,6 +68,12 @@ export function runtimeSnapshot(value: unknown): RuntimeSnapshot {
     throw new Error('Invalid setup history');
   if (snapshot.storageUnavailable !== undefined && snapshot.storageUnavailable !== true)
     throw new Error('Invalid storage state');
+  if (snapshot.waylandShortcut !== undefined) {
+    const shortcut = snapshot.waylandShortcut;
+    if (!shortcut || !['checking', 'unsupported', 'available', 'pending', 'failed', 'registered'].includes(shortcut.state) ||
+        (shortcut.state === 'registered' && (typeof shortcut.label !== 'string' || shortcut.label.length > 256)))
+      throw new Error('Invalid system shortcut');
+  }
   if (
     snapshot.displayName !== undefined &&
     (typeof snapshot.displayName !== 'string' || snapshot.displayName.length > 64)

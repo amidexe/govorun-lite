@@ -26,7 +26,6 @@ pub(crate) mod physical_hotkeys;
 pub mod agent;
 mod persistence;
 mod account_host;
-#[cfg(any(target_os="macos",target_os="windows"))]
 #[path="features/dictation/term_lexicon.rs"]
 mod term_lexicon;
 mod dictation_debug;
@@ -34,9 +33,11 @@ mod dictation_debug;
 mod local_dictation;
 #[path="features/dictation/connection.rs"]
 mod prepared_connection;
-#[cfg(any(target_os="macos",target_os="windows"))]
 #[path="features/dictation/runtime.rs"]
 mod recording_runtime;
+#[cfg(target_os = "linux")]
+#[path = "features/dictation/x11.rs"]
+mod x11;
 #[cfg(not(feature = "private-fixtures"))]
 mod recording_indicator;
 #[cfg(feature = "private-fixtures")]
@@ -72,6 +73,8 @@ pub fn set_private_callback_adapter(app: &tauri::AppHandle,
 }
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Manager, RunEvent, WindowEvent};
+#[cfg(all(target_os = "linux", feature = "gigaam-v4"))]
+mod linux_benchmark;
 
 struct Lifecycle { quitting: AtomicBool, stopped: AtomicBool }
 
@@ -123,6 +126,10 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             }
         })
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            if govorun_os_runtime::keyboard::permission_ready() {
+                x11::install_global_shortcuts(app.handle())?;
+            }
             app.handle().plugin(tauri_plugin_updater::Builder::new()
                 .pubkey(update_install::public_key(&app.config().identifier)?).build())?;
             #[cfg(target_os = "macos")]
@@ -181,6 +188,10 @@ pub fn lifecycle(app: &tauri::AppHandle, event: RunEvent) {
 pub fn run() {
     let context = tauri::generate_context!();
     let arguments: Vec<_> = std::env::args().skip(1).collect();
+    #[cfg(all(target_os = "linux", feature = "gigaam-v4"))]
+    if arguments.first().is_some_and(|argument| argument == linux_benchmark::ARGUMENT) {
+        std::process::exit(linux_benchmark::worker(&arguments[1..]));
+    }
     let bundled_mode = !cfg!(debug_assertions) || cfg!(feature = "packaged-native");
     if arguments == ["--desktop-build-info"] {
         println!("{}", serde_json::json!({
@@ -194,7 +205,7 @@ pub fn run() {
         let runtime = tokio::runtime::Builder::new_current_thread().build()
             .expect("stateless package probe runtime");
         let result = runtime.block_on(features::runtime::inspection::report(
-            if cfg!(target_os = "macos") { "macos" } else { "windows" },
+            std::env::consts::OS,
             &context.config().identifier,
             context.config().product_name.as_deref().unwrap_or("Говорун"),
             env!("CARGO_PKG_VERSION"), option_env!("GOVORUN_BUILD_ID").unwrap_or("")));

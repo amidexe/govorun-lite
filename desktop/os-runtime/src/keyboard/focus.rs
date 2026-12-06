@@ -26,7 +26,13 @@ pub fn permission_ready() -> bool {
     }
     unsafe { AXIsProcessTrusted() }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
 pub fn permission_ready() -> bool {
     true
+}
+#[cfg(target_os = "linux")]
+pub fn permission_ready() -> bool {
+    !std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
+        && std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland")
+        && std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty())
 }

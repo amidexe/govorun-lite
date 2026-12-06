@@ -62,7 +62,7 @@ fn parse_windows(raw: &str) -> Option<Candidate> {
         key,
         modifiers: mask,
         modifier_only: mask == 0 && matches!(key, 0xA0..=0xA5 | 0x5B | 0x5C),
-        control_side: side,
+        control_side: if cfg!(target_os = "linux") { 0 } else { side },
     })
 }
 fn parse_mac(value: &Value) -> Option<Candidate> {
@@ -121,7 +121,7 @@ pub fn facts(document: &Value, busy: bool, permission_ready: bool) -> Result<Fac
                 key: 0x20,
                 modifiers: 1,
                 modifier_only: false,
-                control_side: 1,
+                control_side: if cfg!(target_os = "linux") { 0 } else { 1 },
             }
         },
     );

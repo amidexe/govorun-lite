@@ -12,3 +12,4 @@ strip = true
 
 [patch.crates-io]
 handy-keys = { path = "vendor/handy-keys" }
+pulseaudio = { path = "vendor/pulseaudio" }

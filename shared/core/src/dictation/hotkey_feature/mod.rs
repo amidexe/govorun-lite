@@ -9,7 +9,12 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use tokio::time::Instant;
 
 struct State { flow: Workflow, facts: Facts, document: Document }
+/// Some hooks must claim the shortcut before its assignment can be persisted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RegistrationOrder { BeforeSave, AfterSave }
+
 pub struct Hotkeys {
+    registration: RegistrationOrder,
     agent: AgentClient,
     physical: std::sync::RwLock<Option<Arc<dyn crate::agent::AgentTransport>>>,
     store: AgentStore,
@@ -21,9 +26,9 @@ pub struct Hotkeys {
     instance: u64,
 }
 impl Hotkeys {
-    pub fn new(agent: AgentClient, events: Events) -> Arc<Self> {
+    pub fn new(agent: AgentClient, events: Events, registration: RegistrationOrder) -> Arc<Self> {
         static INSTANCES: AtomicU64 = AtomicU64::new(0);
-        Arc::new(Self { store: AgentStore::new(agent.clone()), agent, physical: Default::default(), serial: Default::default(),
+        Arc::new(Self { registration, store: AgentStore::new(agent.clone()), agent, physical: Default::default(), serial: Default::default(),
             gate: Default::default(), events, started: Instant::now(), next_id: AtomicU64::new(0), instance: INSTANCES.fetch_add(1, Ordering::Relaxed) })
     }
     pub fn attach_physical(&self, ports: Arc<dyn crate::agent::AgentTransport>) {
@@ -34,9 +39,7 @@ impl Hotkeys {
         // An unreadable preferences file reads as the default keys: dictation stays available.
         let document = self.store.read_document(settings::KEY.into()).await.map_err(ports::storage_error)?
             .ok_or("hotkeys_storage_unavailable")?;
-        let facts = serde_json::from_value::<Facts>(self.call("hotkeys.localFacts", serde_json::json!({"storage":self.facts_storage(&document.value).await})).await?)
-            .map_err(|_| "hotkeys_invalid_facts")?.normalized();
-        if !facts.checked() { return Err("hotkeys_invalid_facts"); }
+        let facts = self.read_facts(&document.value).await?;
         if let Some(state) = state { state.facts = facts; state.document = document; }
         else { *state = Some(State { flow: Workflow::default(), facts, document }); }
         Ok(())

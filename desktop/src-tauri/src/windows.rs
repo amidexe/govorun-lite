@@ -105,6 +105,8 @@ pub fn show(app: &AppHandle, kind: &str, route: &str) -> Result<(), &'static str
     #[cfg(target_os = "windows")]
     let builder = builder.additional_browser_args(BROWSER_ARGUMENTS);
     let window = builder.build().map_err(|_| "window_unavailable")?;
+    #[cfg(target_os = "linux")]
+    crate::x11::connect_assignment(&window);
     #[cfg(target_os = "windows")]
     if let (Ok(hwnd), Ok(theme)) = (window.hwnd(), window.theme()) { crate::appearance::paint_title_bar(hwnd.0, theme) }
     let _ = crate::tray::refresh_window(app);

@@ -5,7 +5,7 @@
   const api = useDesktopApi();
   let {
     recordingBusy = false,
-  }: { platform: 'macos' | 'windows'; recordingBusy?: boolean } = $props();
+  }: { platform: 'macos' | 'windows' | 'linux'; recordingBusy?: boolean } = $props();
   const benchmark = useNativeSnapshot('benchmark.snapshot', benchmarkSnapshot, 'benchmark.changed');
   let busy = $state(false),
     error = $state(false),

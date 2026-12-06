@@ -46,7 +46,7 @@ fn devices(list: &Value, now: &DateTime<Local>) -> Result<Vec<AccountDevice>, &'
     values.iter().map(|value| {
         let read = |key| value[key].as_str().ok_or("account_invalid_response");
         let current = value["current"] == true;
-        let platform = match read("platform")? {"android"=>"Android","macos"=>"macOS","windows"=>"Windows",_=>"Устройство"};
+        let platform = match read("platform")? {"android"=>"Android","macos"=>"macOS","windows"=>"Windows","linux"=>"Linux",_=>"Устройство"};
         let activity = moment(read("lastSeenAt")?,true,now)?;
         let activation = moment(read("activatedAt")?,false,now)?;
         Ok(AccountDevice {id:read("id")?.into(),name:read("displayName")?.into(),current,

@@ -23,12 +23,12 @@ pub const PRODUCTION: Specification = GIGAAM_V3;
 
 #[cfg(feature = "gigaam-v4")]
 pub const PRODUCTION: Specification = Specification {
-    revision: "gigaam-v4-rnnt-int8-1af20471-silero63-59892301",
+    revision: "gigaam-v4-rnnt-int8-1af20471-blank-tail-e92cd311-silero63-59892301",
     files: &[
         ModelFile { name: "encoder.int8.onnx", bytes: 242_986_632,
             sha256: "1af20471da2556a18af2438b0729c62a020475f72b2f4fce5e01b6fc8f4357c3" },
-        ModelFile { name: "decoder.onnx", bytes: 6_417_298,
-            sha256: "db691eda65d762e8aeab25b58ccbc6d23d535ff584823b25b8de59d4441df26c" },
+        ModelFile { name: "decoder.onnx", bytes: 6_423_427,
+            sha256: "e92cd311b5a941d2f2e7cc1864548faa8318dc4d87613c262cedb5094afaad4b" },
         ModelFile { name: "tokens.txt", bytes: 5_961,
             sha256: "612c6364586d5f263bff74576767e4282729f1bc7ff89d112ac2300cead6f0d9" },
         ModelFile { name: "silero_vad.onnx", bytes: 1_250_932,
@@ -71,6 +71,8 @@ pub fn recognizer_runtime(directory: &Path) -> PathBuf {
     let name = if directory.join("runtimes/win-x64/native/onnxruntime.dll").is_file() {
         "runtimes/win-x64/native/onnxruntime.dll"
     } else { "onnxruntime.dll" };
+    #[cfg(target_os = "linux")]
+    let name = "libonnxruntime.so.1.24.4";
     directory.join(name)
 }
 
@@ -236,6 +238,10 @@ impl Specification {
     }
 
     pub fn prepare(&self, bundled: &Path, root: &Path) -> Result<PathBuf, &'static str> {
+        #[cfg(target_os = "linux")]
+        if self.verified(bundled) {
+            return Ok(bundled.to_owned());
+        }
         match self.retain(bundled, root) {
             Ok(path) => {
                 #[cfg(feature = "gigaam-v4")]
@@ -262,5 +268,25 @@ pub fn model_root(local_data: &Path, identifier: &str) -> Result<PathBuf, &'stat
 
 pub fn application_paths(resources: &Path, local_data: &Path, identifier: &str) -> Result<(PathBuf, PathBuf), &'static str> {
     let bundled = resources.join(if cfg!(target_os = "macos") { "Model" } else { "native/Models" });
+    #[cfg(target_os = "linux")]
+    let bundled = if option_env!("GOVORUN_LINUX_LIBDIR").is_some() {
+        PathBuf::from("/usr/share/govorun/models").join(PRODUCTION.revision)
+    } else {
+        bundled
+    };
     Ok((bundled, model_root(local_data, identifier)?))
+}
+
+#[cfg(target_os = "linux")]
+pub fn linux_runtime_dir(resources: &Path) -> PathBuf {
+    option_env!("GOVORUN_LINUX_LIBDIR").map_or_else(|| resources.join("native"), PathBuf::from)
+}
+
+#[cfg(target_os = "linux")]
+pub fn linux_benchmark_dir(resources: &Path) -> PathBuf {
+    if option_env!("GOVORUN_LINUX_LIBDIR").is_some() {
+        PathBuf::from("/usr/share/govorun/benchmark")
+    } else {
+        resources.join("native/Benchmark")
+    }
 }

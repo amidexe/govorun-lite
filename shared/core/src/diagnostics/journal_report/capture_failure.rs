@@ -45,6 +45,8 @@ const CODES: &[CauseRow] = &[
     ("hotkeys_capture_unavailable", "Запуск", "Горячая клавиша недоступна"),
     ("hotkeys_permission_required", "Доступ", "Нет разрешения на горячую клавишу"),
     ("hotkeys_unavailable", "Запуск", "Горячие клавиши не работают"),
+    ("hotkeys_registration_pending", "Запуск", include_str!("labels/hotkeys-registration-pending.txt").trim_ascii_end()),
+    ("hotkeys_shortcut_taken", "Запуск", include_str!("labels/hotkeys-shortcut-taken.txt").trim_ascii_end()),
     ("recognition_model_unavailable", "Подготовка", "Модель распознавания недоступна"),
     ("recognition_worker_failed", "Обработка", "Сбой службы распознавания"),
     ("recognition_job_consumed", "Обработка", "Задача распознавания уже использована"),

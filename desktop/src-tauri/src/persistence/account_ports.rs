@@ -57,7 +57,12 @@ impl AccountPorts {
             let executable = std::env::current_exe().map_err(|_| "storage_unavailable")?;
             super::windows_protocol::register(scheme, &executable)
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        {
+            let scheme = self.scheme.get().ok_or("account_invalid_configuration")?;
+            register_linux_callback(scheme)
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         {
             Ok(())
         }
@@ -65,9 +70,38 @@ impl AccountPorts {
 }
 
 pub fn facts(storage: &str, device_name: String, isolated_mac: bool) -> Value {
+    let notice = isolated_mac.then_some("account_provider_unavailable");
     json!({"deviceName":device_name,"storageState":storage,
         "providers":[{"id":"yandex","enabled":true},{"id":"vk","enabled":!isolated_mac}],
-        "providerNoticeCode":if isolated_mac {Some("account_provider_unavailable")} else {None}})
+        "providerNoticeCode":notice})
+}
+
+#[cfg(target_os = "linux")]
+fn register_linux_callback(scheme: &str) -> Result<(), &'static str> {
+    use std::process::Command;
+
+    const DESKTOP: &str = "com.govorun.app.desktop";
+    let mime = format!("x-scheme-handler/{scheme}");
+    let registered = || {
+        Command::new("xdg-mime")
+            .args(["query", "default", &mime])
+            .output()
+            .is_ok_and(|result| {
+                result.status.success() && String::from_utf8_lossy(&result.stdout).trim() == DESKTOP
+            })
+    };
+    if registered() {
+        return Ok(());
+    }
+    let result = Command::new("xdg-mime")
+        .args(["default", DESKTOP, &mime])
+        .output()
+        .map_err(|_| "link_unavailable")?;
+    if result.status.success() && registered() {
+        Ok(())
+    } else {
+        Err("link_unavailable")
+    }
 }
 
 pub fn windows_access(session: &Value, vault: &Value) -> &'static str {

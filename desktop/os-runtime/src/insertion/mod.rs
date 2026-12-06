@@ -27,11 +27,32 @@ mod windows_text;
 #[cfg(all(feature = "insertion", target_os = "windows"))]
 pub use windows::{watch_foreground, Target, Windows};
 
+#[cfg(all(feature = "insertion", target_os = "linux"))]
+mod linux;
+#[cfg(all(feature = "insertion", target_os = "linux"))]
+pub use linux::{Linux, Target};
+
 pub trait Port {
     type Snapshot;
     type Target;
     type Keys;
     type Revision: Copy + Eq;
+    #[cfg(target_os = "linux")]
+    fn wait_for_input_release(
+        &mut self, _target: &Self::Target, _cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), &'static str> {
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    fn insert_directly(
+        &mut self,
+        _text: &str,
+        _target: &Self::Target,
+        _keep_clipboard: bool,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> Option<Outcome> {
+        None
+    }
     fn capture(&mut self) -> Result<Self::Snapshot, &'static str>;
     fn keys(&mut self) -> Result<Self::Keys, &'static str>;
     /// Eagerly allocate replacement and recovery before mutation. A failed
@@ -53,12 +74,14 @@ pub trait Port {
     fn target(&mut self, target: &Self::Target, cancelled: &dyn Fn() -> bool) -> bool;
     fn press(&mut self, keys: &Self::Keys) -> bool;
     /// Always called after press, including a partial send or a panic. Releases
-    /// both physical keys when necessary; cancellation cannot skip this.
+    /// the physical keys when necessary; cancellation cannot skip this.
     fn release(&mut self, keys: &Self::Keys, pressed: bool) -> bool;
+    /// Restore the previous contents unless the user asked to keep the transcript.
     fn restore(
         &mut self,
         saved: &Self::Snapshot,
         expected: Self::Revision,
+        keep_clipboard: bool,
     ) -> Result<bool, &'static str>;
     fn wait(&mut self, duration: Duration);
 }
@@ -104,8 +127,16 @@ impl<P: Port> Inserter<P> {
         if cancelled() {
             return Outcome::failed("insertion_cancelled");
         }
+        #[cfg(target_os = "linux")]
+        if let Some(outcome) = port.insert_directly(text, target, keep, cancelled) {
+            return outcome;
+        }
         if !port.admissible(target) {
             return Outcome::failed("insertion_target_changed");
+        }
+        #[cfg(target_os = "linux")]
+        if let Err(code) = port.wait_for_input_release(target, cancelled) {
+            return Outcome::failed(code);
         }
         let saved = match port.capture() {
             Ok(value) => value,
@@ -156,11 +187,7 @@ impl<P: Port> Inserter<P> {
         // failure is visible even when the recipient might have consumed text.
         let cleanup = catch_unwind(AssertUnwindSafe(|| {
             port.wait(Duration::from_millis(60));
-            if keep && sent {
-                Ok(false)
-            } else {
-                port.restore(&saved, revision)
-            }
+            port.restore(&saved, revision, keep && sent)
         }))
         .unwrap_or(Err("clipboard_restore_failed"));
         match cleanup {

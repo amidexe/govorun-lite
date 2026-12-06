@@ -14,6 +14,10 @@ pub(crate) enum Command {
     Parse {
         raw: String,
     },
+    ValidateEdit {
+        before: String,
+        raw: String,
+    },
     ReadStorage {
         stored: Value,
     },
@@ -34,6 +38,8 @@ pub(crate) enum Command {
         raw: String,
         text: String,
         enabled: bool,
+        #[serde(default, rename = "regexEnabled")]
+        regex_enabled: bool,
     },
     Normalize {
         text: String,
@@ -67,6 +73,11 @@ pub(crate) fn evaluate(command: Command) -> Result<Value> {
     use crate::{dictionary_replacement as replacement, dictionary_voice as voice};
     Ok(match command {
         Command::Parse { raw } => json!({"entries": document::parse(&raw)?}),
+        Command::ValidateEdit { before, raw } => {
+            document::parse(&raw)?;
+            crate::dictionary_regex::validate_edit(&before, &raw)?;
+            json!({})
+        }
         Command::ReadStorage { stored } => crate::dictionary_storage::read(stored)?,
         Command::WriteStorage { raw, enabled } => crate::dictionary_storage::write(raw, enabled)?,
         Command::ImportStable {
@@ -75,8 +86,8 @@ pub(crate) fn evaluate(command: Command) -> Result<Value> {
             enabled,
         } => crate::dictionary_storage::read_split(entries, portable, enabled)?,
         Command::Edit { raw, entries } => json!({"raw": document::edit(&raw, entries)?}),
-        Command::Apply { raw, text, enabled } => {
-            json!({"text": replacement::apply(&raw, &text, enabled)?})
+        Command::Apply { raw, text, enabled, regex_enabled } => {
+            json!({"text": replacement::apply(&raw, &text, enabled, regex_enabled)?})
         }
         Command::Normalize { text } => json!({"text": voice::normalize(&text)}),
         Command::Variants { text } => json!({"variants": voice::variants(&text)}),

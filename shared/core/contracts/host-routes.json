@@ -32,6 +32,8 @@
   "dictionary.saveText": "documents",
   "dictionary.phonetics.snapshot": "documents",
   "dictionary.setPhonetics": "documents",
+  "dictionary.regex.snapshot": "documents",
+  "dictionary.setRegex": "documents",
   "dictionary.snapshot": "documents",
   "dictionary.setEnabled": "documents",
   "dictionary.replace": "documents",

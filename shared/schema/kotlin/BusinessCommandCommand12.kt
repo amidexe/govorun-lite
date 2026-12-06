@@ -5,6 +5,10 @@ sealed interface BusinessCommandCommand12 { val `kind`: String }
 data class BusinessCommandCommand12_parse(
     val `raw`: String
 ) : BusinessCommandCommand12 { override val `kind`: String = "parse" }
+data class BusinessCommandCommand12_validateEdit(
+    val `before`: String,
+    val `raw`: String
+) : BusinessCommandCommand12 { override val `kind`: String = "validateEdit" }
 data class BusinessCommandCommand12_readStorage(
     val `stored`: Any?
 ) : BusinessCommandCommand12 { override val `kind`: String = "readStorage" }
@@ -24,6 +28,7 @@ data class BusinessCommandCommand12_edit(
 data class BusinessCommandCommand12_apply(
     val `enabled`: Boolean,
     val `raw`: String,
+    val `regexEnabled`: Boolean,
     val `text`: String
 ) : BusinessCommandCommand12 { override val `kind`: String = "apply" }
 data class BusinessCommandCommand12_normalize(

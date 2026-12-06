@@ -31,13 +31,13 @@ export function dictionarySnapshot(value: unknown): DictionarySnapshot {
   return item as unknown as DictionarySnapshot;
 }
 
-export type PhoneticsSnapshot = { enabled: boolean; revision: string | null };
+export type DictionaryOptionSnapshot = { enabled: boolean; revision: string | null };
 export type EditorSnapshot = { enabled: boolean; revision: string; text: string };
 
-export function phoneticsSnapshot(value: unknown): PhoneticsSnapshot {
+export function dictionaryOptionSnapshot(value: unknown): DictionaryOptionSnapshot {
   const item = record(value);
   if (typeof item.enabled !== 'boolean' || !(item.revision === null || typeof item.revision === 'string'))
-    throw new Error('invalid_phonetics_snapshot');
+    throw new Error('invalid_dictionary_option');
   return { enabled: item.enabled, revision: item.revision };
 }
 

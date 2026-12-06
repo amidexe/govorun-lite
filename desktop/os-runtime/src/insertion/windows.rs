@@ -245,7 +245,15 @@ impl Port for Windows {
     fn release(&mut self, _: &(), pressed: bool) -> bool {
         keyboard::release(pressed)
     }
-    fn restore(&mut self, saved: &Self::Snapshot, expected: u32) -> Result<bool, &'static str> {
+    fn restore(
+        &mut self,
+        saved: &Self::Snapshot,
+        expected: u32,
+        keep_clipboard: bool,
+    ) -> Result<bool, &'static str> {
+        if keep_clipboard {
+            return Ok(false);
+        }
         clipboard::restore(self.owner as HWND, saved, expected)
     }
     fn wait(&mut self, duration: Duration) {

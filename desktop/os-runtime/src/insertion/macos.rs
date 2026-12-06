@@ -122,7 +122,15 @@ impl Port for Mac {
         CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&keys.0[3]));
         true
     }
-    fn restore(&mut self, saved: &Self::Snapshot, expected: i64) -> Result<bool, &'static str> {
+    fn restore(
+        &mut self,
+        saved: &Self::Snapshot,
+        expected: i64,
+        keep_clipboard: bool,
+    ) -> Result<bool, &'static str> {
+        if keep_clipboard {
+            return Ok(false);
+        }
         clipboard::restore(&self.name, saved, expected)
     }
     fn wait(&mut self, duration: Duration) {

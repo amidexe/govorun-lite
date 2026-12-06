@@ -19,12 +19,14 @@ pub struct Updates { path: PathBuf, feed: Option<url::Url>, value: Mutex<Value>,
 impl Updates {
     pub fn load(app: &AppHandle) -> Result<Self, &'static str> {
         let profile = Profile::from_identifier(&app.config().identifier).ok();
+        let portable = cfg!(windows) && std::env::var("GOVORUN_PORTABLE").is_ok_and(|value| value == "1");
         let path = app.path().app_config_dir().map_err(|_| "updates_unavailable")?.join("updates.json");
         let mut preferences = std::fs::File::open(&path).ok().and_then(|file| {
             let mut bytes = Vec::new(); file.take((update_policy::MAX_PREFERENCES_BYTES + 1) as u64).read_to_end(&mut bytes).ok()?;
             (bytes.len() <= update_policy::MAX_PREFERENCES_BYTES).then(|| serde_json::from_slice::<Preferences>(&bytes).ok()).flatten()
         }).unwrap_or_default();
-        let feed = option_env!("GOVORUN_UPDATE_FEED_URL").filter(|url| !url.is_empty() && profile.is_some())
+        let feed = option_env!("GOVORUN_UPDATE_FEED_URL")
+            .filter(|url| !portable && !cfg!(target_os = "linux") && !url.is_empty() && profile.is_some())
             .and_then(|url| update_policy::official_url(url).ok());
         let channel_selectable = matches!(profile, Some(Profile::Ordinary)) && feed.is_some();
         if !channel_selectable { preferences.channel = Some(Channel::Test); }
@@ -36,7 +38,7 @@ impl Updates {
             // A cached legacy manifest must not appear in another channel.
             update_policy::Preferences::select_channel(&mut preferences, channel);
         }
-        let status = if feed.is_none() { "disabled" } else { "idle" };
+        let status = if portable { "portable" } else if feed.is_none() { "disabled" } else { "idle" };
         Ok(Self { path, feed, value: Mutex::new(Value { preferences, status, release: None, available: None,
             candidate: None, cancel: None, transfer: None, error: None, channel_selectable }), operation: AtomicBool::new(false) })
     }
@@ -80,12 +82,15 @@ impl Updates {
     }
 
     async fn check(&self, app: &AppHandle, reason: CheckReason) -> Result<Snapshot, &'static str> {
+        if self.feed.is_none() {
+            return self.value.lock().map(|value| Self::snapshot(&value)).map_err(|_| "updates_unavailable");
+        }
         let account = app.state::<crate::service::Services>().account_session().await;
         let signed_in = account.as_ref().is_some_and(|owner| {
             let state = owner.snapshot(); state.signed_in && state.storage_available && !state.logout_pending
         });
         let mut boundary = account.as_ref().map(|owner| owner.subscribe_boundary());
-        if self.feed.is_none() || !CheckReason::allowed(reason, signed_in) {
+        if !CheckReason::allowed(reason, signed_in) {
             return self.value.lock().map(|value| Self::snapshot(&value)).map_err(|_| "updates_unavailable");
         }
         let feed = {
@@ -149,6 +154,7 @@ async fn check_update(app: &AppHandle, feed: url::Url) -> Result<Option<Update>,
 async fn command(app: AppHandle, window: WebviewWindow, state: State<'_, Updates>, action: Option<String>, version: Option<String>, manual: Option<bool>, channel: Option<Channel>) -> Result<Snapshot, &'static str> {
     if !windows::trusted(&window) { return Err("invalid_origin"); }
     let action = action.as_deref().unwrap_or("snapshot");
+    if state.feed.is_none() && !matches!(action, "snapshot" | "check") { return Err("updates_unavailable"); }
     if action == "channel" { return state.select_channel(channel.ok_or("updates_invalid_channel")?); }
     if action == "check" {
         let reason = if manual.unwrap_or(false) { CheckReason::Manual } else { CheckReason::Automatic };

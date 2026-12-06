@@ -106,6 +106,7 @@
 
 <OnboardingGate runtime={snapshot} {failure} {reconnecting} onreconnect={reconnect}>
   <DesktopShell
+    waylandShortcut={snapshot?.waylandShortcut}
     platform={snapshot?.platform ?? 'macos'}
     storageUnavailable={snapshot?.storageUnavailable === true}
     {failure}
@@ -141,7 +142,9 @@
       {#if prepareError}<p class="error" role="alert">{prepareError}</p>{/if}
     </section>
     {#if repairing && !failure}<SetupDictation runtime={snapshot} />{/if}
-    {#if allReady && snapshot?.capabilities.includes('statistics.snapshot')}<HotkeyHint />{/if}
+    {#if allReady && snapshot?.capabilities.includes('statistics.snapshot')}
+      <HotkeyHint systemLabel={snapshot.waylandShortcut?.state === 'registered' ? snapshot.waylandShortcut.label : undefined} />
+    {/if}
     {#if snapshot?.capabilities.includes('lastDictation.snapshot')}<LastDictationCard
         phase={snapshot.phase}
       />{/if}

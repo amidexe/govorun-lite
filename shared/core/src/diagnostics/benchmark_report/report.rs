@@ -1,4 +1,5 @@
 use super::{Device, Facts, Measurement, SystemFacts, STAGES};
+use crate::benchmark_protocol::{self, PROTOCOL};
 const LABELS: &[&str] = &[
     "Примеры и контрольные суммы",
     "Загрузка модели",
@@ -86,13 +87,21 @@ fn summary(facts: &Facts) -> String {
         "directml" => "DirectML",
         "metal" => "Metal",
         "vulkan" => "Vulkan",
+        "cuda" => "CUDA",
+        "openvino" => "OpenVINO",
         _ => "CPU",
     };
     let (version, platform) = match &facts.system {
         SystemFacts::Macos { version, .. } => (version, "macOS"),
         SystemFacts::Windows { version, .. } => (version, "Windows"),
+        SystemFacts::Linux { version, .. } => (version, "Linux"),
     };
     let mut text = format!("Говорун {version} — тест скорости распознавания на {platform}\n");
+    if measured.iter().any(|(device, _)| {
+        device.result.as_ref().is_some_and(|result| result.suite == PROTOCOL)
+    }) {
+        text += &format!("Методика: {PROTOCOL}\n");
+    }
     for (device, speed) in measured {
         let speed = if speed >= 10.0 {
             format!("{speed:.0}")
@@ -107,23 +116,24 @@ fn summary(facts: &Facts) -> String {
     text + "Во столько раз распознавание быстрее самой речи. Голосовой ввод на русском без интернета: govorun.club\n\nПодробности:\n"
 }
 fn speed(result: &Measurement) -> f64 {
-    (result.short_audio_ms + result.long_audio_ms)
-        / (result.warm.milliseconds + result.longer.milliseconds)
+    benchmark_protocol::speed(result.warm.milliseconds, result.longer.milliseconds)
 }
 // Reports are pasted into cp1251 forums, where «×» becomes «Ч»: the shared text uses a Latin x.
 pub(super) fn measurement(result: &Measurement) -> String {
     let speed = speed(result);
     let numeric = |value: f64| {
-        if result.platform == "macos" {
+        if result.suite == PROTOCOL {
+            format!("{value:.3}")
+        } else if result.platform == "macos" {
             format!("{:.0}", value.trunc())
         } else {
             format!("{value:.0}")
         }
     };
-    let platform = if result.platform == "macos" {
-        "macOS"
-    } else {
-        "Windows"
+    let platform = match result.platform.as_str() {
+        "macos" => "macOS",
+        "linux" => "Linux",
+        _ => "Windows",
     };
     let model = &result.model;
     format!("Говорун — тест скорости · {}\n{platform} · {model}\nРежим: {}\nСкорость: x{speed:.1}\nПервый запуск: {} мс ({})\nЗагрузка модели: {} мс\nПовторный: {} мс ({})\nДлинный: {} мс ({})\nАудио: {} / {} мс\nМикрофон не использовался. Только встроенные примеры.",result.suite,result.requested_backend,

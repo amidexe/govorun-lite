@@ -30,7 +30,11 @@ export function runtimeStatus(snapshot: RuntimeSnapshot | null) {
       retry: false,
     };
   if (!ready.accessibility)
-    return {
+    return snapshot.platform === 'linux' ? {
+      title: 'Горячая клавиша недоступна',
+      detail: 'Можно открыть настройки и проверить распознавание на аудиофайле.',
+      retry: false,
+    } : {
       title: 'Нужен доступ к вставке текста',
       detail: 'Разрешите Говоруну доступ в «Универсальном доступе».',
       retry: false,

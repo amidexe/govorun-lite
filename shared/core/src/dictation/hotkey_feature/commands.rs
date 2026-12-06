@@ -69,7 +69,11 @@ impl Hotkeys {
                     let _ = self.save(state, change).await;
                 }
             }
-            None => { self.configure(state).await?; }
+            None => match self.configure(state).await {
+                Ok(()) => {}
+                Err("hotkeys_shortcut_taken") if self.registration == super::RegistrationOrder::BeforeSave => {}
+                Err(code) => return Err(code),
+            },
         }
         Ok(self.publish(state))
     }

@@ -2,7 +2,7 @@
 pub mod account_ports;
 #[cfg(target_os = "macos")]
 pub mod database_defaults;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub mod database_files;
 pub mod defaults_documents;
 pub mod document_db;
@@ -28,6 +28,8 @@ pub mod windows_protocol;
 #[cfg(target_os = "windows")]
 pub mod windows_profile;
 pub mod windows_secrets;
+#[cfg(target_os = "linux")]
+mod linux_secrets;
 use crate::agent::{AgentFuture, AgentTransport};
 use crate::features::runtime::session::Session as HostSession;
 use serde_json::Value;
@@ -41,7 +43,7 @@ pub fn mark_storage(snapshot: &mut Value) {
 }
 #[cfg(target_os = "macos")]
 type Base = database_defaults::Documents<Arc<macos_defaults::Defaults>>;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 type Base = database_files::Documents;
 /// The journal that hears about moves: the one of the newest transport over the base.
 type Listener = Arc<std::sync::Mutex<std::sync::Weak<journal::Journal>>>;
@@ -80,7 +82,7 @@ fn notice(journal: Listener) -> document_db::Notice {
         };
         #[cfg(target_os = "macos")]
         std::thread::spawn(move || objc2::rc::autoreleasepool(|_| write()));
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         std::thread::spawn(write);
     })
 }
@@ -91,10 +93,12 @@ pub struct Transport {
     journal: Arc<journal::Journal>,
     benchmark: std::sync::Mutex<Option<Arc<crate::features::benchmark::runner::Runner>>>,
     observations: Arc<os_facts::Observations>,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     documents: Arc<database_files::Documents>,
     #[cfg(target_os = "windows")]
     protected: Arc<secure_files::Store<windows_dpapi::Dpapi>>,
+    #[cfg(target_os = "linux")]
+    protected: Arc<linux_secrets::Store>,
     #[cfg(target_os = "macos")]
     defaults: Arc<macos_defaults::Defaults>,
     #[cfg(target_os = "macos")]
@@ -161,6 +165,17 @@ impl Transport {
             root.join("secure"),
             windows_dpapi::Dpapi::new(namespace.entropy),
         ));
+        #[cfg(target_os = "linux")]
+        let (root, protected) = {
+            use std::os::unix::fs::DirBuilderExt;
+            crate::profile::Profile::from_identifier(identity)?;
+            let root = dirs::data_local_dir().ok_or("storage_unavailable")?.join(identity);
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&root)
+                .map_err(|_| "storage_unavailable")?;
+            crate::model_store::plain_path(&root).map_err(|_| "storage_unavailable")?;
+            let protected = Arc::new(linux_secrets::Store::new(identity, &root));
+            (root, protected)
+        };
         #[cfg(target_os = "macos")]
         let folder = dirs::data_dir().ok_or("storage_unavailable")?.join(identity);
         #[cfg(target_os = "macos")]
@@ -173,7 +188,7 @@ impl Transport {
             macos_secrets::Files::with_user_keys(folder.join("secrets"), macos_secrets::SystemUserKeys),
             identity.into(),
         ));
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         let (documents, listener) = shared_base(root.join(document_db::FILE), |notice| {
             database_files::Documents::new(root, Some(notice))
         });
@@ -243,7 +258,7 @@ impl AgentTransport for Transport {
                     {
                         objc2::rc::autoreleasepool(|_| journal.invoke(&method, &params))
                     }
-                    #[cfg(target_os = "windows")]
+                    #[cfg(any(target_os = "windows", target_os = "linux"))]
                     {
                         journal.invoke(&method, &params)
                     }
@@ -271,7 +286,7 @@ impl AgentTransport for Transport {
                             observations.load(&os_facts::saved(documents.as_ref()))
                         })
                     }
-                    #[cfg(target_os = "windows")]
+                    #[cfg(any(target_os = "windows", target_os = "linux"))]
                     {
                         observations.load(&[])
                     }
@@ -294,7 +309,7 @@ impl AgentTransport for Transport {
                     self.account.prepare_sign_in()?;
                     return Ok(Value::Null);
                 }
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 let documents = self.documents.clone();
                 let store = self.protected.clone();
                 let recovery = effect == Some("recoverVault");
@@ -306,8 +321,10 @@ impl AgentTransport for Transport {
                         if recovery { return store.recover_vault().map(|_| Value::Null); }
                         Ok(account_ports::facts(store.account_access(), device_name::current(),isolated))
                     }) }
-                    #[cfg(target_os = "windows")]
+                    #[cfg(any(target_os = "windows", target_os = "linux"))]
                     {
+                        #[cfg(target_os = "linux")]
+                        if recovery { store.unlock().map_err(|_| "storage_unavailable")?; }
                         let vault = windows_secrets::invoke(store.as_ref(),&documents.scope("account"),"secret.read",
                             &serde_json::json!({"key":"stylePass.vault","allowInteraction":recovery}));
                         if recovery {
@@ -326,7 +343,7 @@ impl AgentTransport for Transport {
                 if !params.as_object().is_some_and(|fields| fields.is_empty()) {
                     return Err("invalid_parameters");
                 }
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 let protected = self.protected.clone();
                 #[cfg(target_os = "macos")]
                 let defaults = self.defaults.clone();
@@ -335,13 +352,15 @@ impl AgentTransport for Transport {
                 return tokio::task::spawn_blocking(move || {
                     #[cfg(target_os = "windows")]
                     let id = installation_identity::windows(protected.as_ref());
+                    #[cfg(target_os = "linux")]
+                    let id = protected.installation_id();
                     #[cfg(target_os = "macos")]
                     let id = objc2::rc::autoreleasepool(|_| installation_identity::macos(defaults.as_ref(), &installation_identity::SystemPreviousIdentity(identity)));
                     id.map(|id|serde_json::json!({"installationId":id,"deviceName":device_name::current()}))
                         .map_err(|_| "storage_unavailable")
                 }).await.map_err(|_| "storage_unavailable")?;
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             if params["key"].as_str().is_some_and(windows_secrets::handles) {
                 let store = self.protected.clone();
                 let documents = self.documents.clone();
@@ -362,7 +381,7 @@ impl AgentTransport for Transport {
                 .await
                 .map_err(|_| "storage_unavailable");
             }
-            if method.starts_with("storage.") && params["key"] == "dictionary.phonetics.v1" {
+            if method.starts_with("storage.") && matches!(params["key"].as_str(), Some("dictionary.phonetics.v1" | "dictionary.regex.v1")) {
                 let store = self.documents.clone();
                 let method = method.to_owned();
                 return tokio::task::spawn_blocking(move || {
@@ -372,7 +391,8 @@ impl AgentTransport for Transport {
                             Some((params["expectedRevision"].as_str(), &params["value"])),
                         _ => return Err("invalid_parameters"),
                     };
-                    store.db.local_document("dictionary.phonetics.v1", update)
+                    let key = params["key"].as_str().ok_or("invalid_parameters")?;
+                    store.db.local_document(key, update)
                         .map_err(|_| "storage_unavailable")
                 }).await.map_err(|_| "storage_unavailable")?;
             }
@@ -380,7 +400,7 @@ impl AgentTransport for Transport {
                 let method = method.to_string();
                 let store = self.documents.clone();
                 return tokio::task::spawn_blocking(move || {
-                    #[cfg(target_os = "windows")]
+                    #[cfg(any(target_os = "windows", target_os = "linux"))]
                     {
                         let owner = params["key"].as_str().unwrap_or_default().to_owned();
                         file_documents::invoke(&store.scope(&owner), &method, &params)

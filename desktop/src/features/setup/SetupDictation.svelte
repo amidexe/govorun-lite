@@ -18,6 +18,8 @@
 <section class="surface">
   {#if state.settings.value}<PermissionSetup
       permissions={state.settings.value.permissions}
+      platform={runtime?.platform}
+      waylandShortcut={runtime?.waylandShortcut}
       busy={state.busy}
       onopen={(permission) => state.act({ action: 'permission', permission })}
       onrefresh={() => state.settings.refresh()}
@@ -51,7 +53,7 @@
       Проверяем горячую клавишу. Если доступ выдан, а она не подключается, перезапустите Говорун.
     </p>{/if}
 </section>
-<HotkeysPanel primaryOnly />
+{#if !runtime?.waylandShortcut}<HotkeysPanel primaryOnly />{/if}
 <details><summary>Выбрать микрофон</summary><MicrophonePicker {state} /></details>
 {#if state.error}<p class="error" role="alert">{state.error}</p>{/if}
 

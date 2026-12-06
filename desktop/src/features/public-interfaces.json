@@ -1,6 +1,6 @@
 {
   "about": {
-    "dependencies": ["updates", "statistics"],
+    "dependencies": ["updates", "statistics", "dictionary"],
     "exports": ["AboutPage.svelte", "model.ts"]
   },
   "account": {

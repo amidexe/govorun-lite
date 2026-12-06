@@ -1,6 +1,6 @@
 <script lang="ts">
   import { useDesktopApi } from '../../shared/state/desktop-context';
-  import { editorSnapshot, phoneticsSnapshot, type EditorSnapshot } from './model';
+  import { editorSnapshot, dictionaryOptionSnapshot, type EditorSnapshot } from './model';
   import { addEntry } from './document';
   import { useNativeSnapshot } from '../../shared/state/native-snapshot.svelte';
   import { dictionaryDraft as draft } from './draft.svelte';
@@ -13,7 +13,7 @@
   );
   const phonetics = useNativeSnapshot(
     'dictionary.phonetics.snapshot',
-    phoneticsSnapshot,
+    dictionaryOptionSnapshot,
     'dictionary.phonetics.changed',
   );
   let entry = $state(''),

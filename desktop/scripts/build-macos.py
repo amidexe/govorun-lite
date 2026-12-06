@@ -16,7 +16,7 @@ def run(command, cwd, env):
 
 def v4_model_resources(root, target, env):
     desktop = root / "desktop"
-    run(["bash", "scripts/download-model.sh"], root / "android", env)
+    run(["bash", "scripts/download-model.sh", "--desktop"], root / "android", env)
     run(["bash", "scripts/download-runtime-assets.sh"], root / "android", env)
     assets = root / "android/app/src/main/assets"
     prepare = [sys.executable, str(desktop / "scripts/prepare-v4-coreml.py"), "--model",
@@ -67,8 +67,8 @@ def main():
         info.setdefault("LSEnvironment", {})["MallocLargeCache"] = "0"
         info_plist = target / "gigaam-v4-Info.plist"
         info_plist.write_bytes(plistlib.dumps(info))
-    env.update(CARGO_TARGET_DIR=str(target), GOVORUN_SHERPA_RUNTIME=str(sdk),
-               GOVORUN_UPDATE_FEED_URL="https://govorun.club/updates/tauri/test.json")
+    env.update(CARGO_TARGET_DIR=str(target), GOVORUN_SHERPA_RUNTIME=str(sdk))
+    env.setdefault("GOVORUN_UPDATE_FEED_URL", "https://govorun.club/updates/tauri/test.json")
     for key in ("GOVORUN_ACCOUNT_ORIGIN", "GOVORUN_AUTH_SCHEME"):
         env.pop(key, None)
     onnx = sdk / "libonnxruntime.1.24.4.dylib"

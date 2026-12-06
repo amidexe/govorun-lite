@@ -46,6 +46,7 @@ pub struct Row {
 pub enum Journal {
     Macos(Vec<MacEvent>),
     Windows(Vec<WindowsEvent>),
+    Linux(Vec<WindowsEvent>),
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -72,7 +73,7 @@ impl Journal {
     pub fn rows(&self) -> Vec<Row> {
         match self {
             Self::Macos(entries) => macos::rows(entries),
-            Self::Windows(entries) => windows::rows(entries),
+            Self::Windows(entries) | Self::Linux(entries) => windows::rows(entries),
         }
     }
     pub fn export(&self) -> String {
@@ -82,13 +83,14 @@ impl Journal {
         let mut rows = self.rows();
         rows.truncate(maximum.min(MAXIMUM));
         let windows = matches!(self, Self::Windows(_));
-        if !windows {
+        let structured = windows || matches!(self, Self::Linux(_));
+        if !structured {
             rows.reverse();
         }
         let separator = if windows { "\r\n" } else { "\n" };
         rows.iter()
             .map(|row| {
-                let mut text = if windows {
+                let mut text = if structured {
                     format!("{} · {} · {}", row.date, row.category, row.summary)
                 } else {
                     format!(

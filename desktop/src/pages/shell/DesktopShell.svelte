@@ -16,6 +16,7 @@
   import { initialNavigation, navigateDesktop } from './navigation';
   import { balancedScrollInsets } from '../../scrollbar';
   import type { Snippet } from 'svelte';
+  import type { WaylandShortcut } from '../../features/dictation/runtime';
   const api = useDesktopApi();
   let {
     platform,
@@ -25,16 +26,18 @@
     displayName = 'Говорун',
     recordingDiagnostics = false,
     recordingBusy = false,
+    waylandShortcut,
     onreconnect,
     children,
   }: {
-    platform: 'macos' | 'windows';
+    platform: 'macos' | 'windows' | 'linux';
     failure?: boolean;
     storageUnavailable?: boolean;
     reconnecting?: boolean;
     displayName?: string;
     recordingDiagnostics?: boolean;
     recordingBusy?: boolean;
+    waylandShortcut?: WaylandShortcut;
     onreconnect: () => Promise<void>;
     children: Snippet;
   } = $props();
@@ -197,6 +200,7 @@
           {#if page.id === 'general'}<DictationPage
               {platform}
               {recordingBusy}
+              {waylandShortcut}
             />{:else if page.id === 'account'}<AccountPage
               subscriptionOpen={selected === 'subscription'}
             />{:else if page.id === 'styles'}<StylesPanel

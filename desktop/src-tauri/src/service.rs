@@ -140,7 +140,7 @@ impl Services {
             let private_runtime = self.private_runtime;
             let service = if rust_recording {
                 let facts=crate::features::runtime::session::facts(
-                    if cfg!(target_os="macos"){ "macos" }else{ "windows" },
+                    std::env::consts::OS,
                     worker.identity.as_deref().ok_or("native_identity_mismatch")?,
                     app.config().product_name.as_deref().unwrap_or("Говорун"),
                     env!("CARGO_PKG_VERSION"), option_env!("GOVORUN_BUILD_ID").unwrap_or(""));
@@ -232,8 +232,10 @@ impl Services {
                     Ok(client) => {
                         account.attach_physical_agent(client.clone())?;
                         let hotkeys_app = app.clone();
-                        let hotkeys = crate::features::hotkeys::Hotkeys::new(client.clone(),
-                            Arc::new(move |event, data| deliver(&hotkeys_app, NativeEvent {event:event.into(),data})));
+                        use crate::features::hotkeys::{Hotkeys, RegistrationOrder};
+                        let registration = if cfg!(target_os = "linux") { RegistrationOrder::BeforeSave } else { RegistrationOrder::AfterSave };
+                        let hotkeys = Hotkeys::new(client.clone(),
+                            Arc::new(move |event, data| deliver(&hotkeys_app, NativeEvent {event:event.into(),data})), registration);
                         *self.hotkeys.lock().await = Some(hotkeys.clone());
                         *capture_owner.lock().await = Some(Arc::downgrade(&hotkeys));
                         if !rust_recording && client.supports(&crate::agent::Capability::named("hotkeys.localFacts")?) {

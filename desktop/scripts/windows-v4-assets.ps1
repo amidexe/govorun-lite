@@ -50,7 +50,7 @@ function New-GovorunV4Assets {
     if (Test-Path -LiteralPath $Directory) { throw 'Runtime asset output must be new' }
     $models = @{
         'encoder.int8.onnx'='1af20471da2556a18af2438b0729c62a020475f72b2f4fce5e01b6fc8f4357c3'
-        'decoder.onnx'='db691eda65d762e8aeab25b58ccbc6d23d535ff584823b25b8de59d4441df26c'
+        'decoder.onnx'='e92cd311b5a941d2f2e7cc1864548faa8318dc4d87613c262cedb5094afaad4b'
         'tokens.txt'='612c6364586d5f263bff74576767e4282729f1bc7ff89d112ac2300cead6f0d9'
         'silero_vad.onnx'='59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b'
     }

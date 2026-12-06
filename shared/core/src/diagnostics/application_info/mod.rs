@@ -84,6 +84,7 @@ pub fn snapshot(
         key_storage: match platform {
             "macos" => "keychain",
             "windows" => "dpapi",
+            "linux" => "secret-service",
             _ => return Err("invalid_about"),
         }
         .into(),

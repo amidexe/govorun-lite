@@ -40,7 +40,7 @@ impl Session {
             || facts["recordingOwner"] != "rust"
             || facts["protocolVersion"] != 1
             || facts["maintenanceProtocol"] != 1
-            || !matches!(facts["platform"].as_str(), Some("macos" | "windows"))
+            || !matches!(facts["platform"].as_str(), Some("macos" | "windows" | "linux"))
             || !facts["capabilities"].is_array()
         {
             return Err("native_invalid_runtime");

@@ -18,7 +18,7 @@ struct Physical {
     model: PathBuf,
     library: PathBuf,
     fixtures: PathBuf,
-    devices: Mutex<Vec<benchmark::Device>>,
+    devices: Mutex<Vec<(benchmark::Device, PathBuf)>>,
 }
 impl Ports for Physical {
     fn acquire(&self) -> Lease<'_> {
@@ -47,11 +47,19 @@ impl Ports for Physical {
         })
     }
     fn discover(&self) -> Result<Vec<Device>, &'static str> {
-        let devices = benchmark::discover_with_model(&self.library, &self.model)?;
+        #[cfg(not(all(target_os = "linux", feature = "gigaam-v4")))]
+        let devices: Vec<_> = benchmark::discover_with_model(&self.library, &self.model)?
+            .into_iter().map(|device| (device, self.library.clone())).collect();
+        #[cfg(all(target_os = "linux", feature = "gigaam-v4"))]
+        let devices = benchmark::linux_runtimes(&self.library);
         let rows = devices
             .iter()
-            .map(|device| Device {
-                id: device.id.clone(),
+            .map(|(device, _)| Device {
+                id: match device.backend.as_str() {
+                    "cuda" => "gpu-1".into(),
+                    "openvino" => "gpu-2".into(),
+                    _ => device.id.clone(),
+                },
                 name: device.name.clone(),
                 backend: device.backend.clone(),
                 state: "pending".into(),
@@ -70,16 +78,21 @@ impl Ports for Physical {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Measurement, &'static str> {
-        let device = self
+        let (device, library) = self
             .devices
             .lock()
             .map_err(|_| "initialization_failed")?
             .get(index)
             .cloned()
             .ok_or("initialization_failed")?;
+        #[cfg(all(target_os = "linux", feature = "gigaam-v4"))]
+        let t = crate::linux_benchmark::measure(
+            &library, &self.model, &self.fixtures, &device, cancel, progress,
+        )?;
+        #[cfg(not(all(target_os = "linux", feature = "gigaam-v4")))]
         let t = benchmark::run(
             &self.model,
-            &self.library,
+            &library,
             &self.fixtures,
             &device,
             cancel,
@@ -90,16 +103,13 @@ impl Ports for Physical {
             backend: t.backend.clone(),
         };
         Ok(Measurement {
-            suite: "gigaam-samples-v1".into(),
-            platform: if cfg!(target_os = "macos") {
-                "macos"
-            } else {
-                "windows"
-            }
-            .into(),
+            suite: govorun_core::benchmark_protocol::PROTOCOL.into(),
+            platform: std::env::consts::OS.into(),
             model: match (cfg!(feature = "gigaam-v4"), device.backend.as_str()) {
                 (true, "coreml") => "GigaAM v4 E2E RNN-T · Core ML + ONNX Runtime",
                 (true, "directml") => "GigaAM v4 E2E RNN-T · DirectML + ONNX Runtime",
+                (true, "cuda") => "GigaAM v4 E2E RNN-T · CUDA + ONNX Runtime",
+                (true, "openvino") => "GigaAM v4 E2E RNN-T · OpenVINO + ONNX Runtime",
                 (true, _) => "GigaAM v4 E2E RNN-T · INT8 · ONNX Runtime",
                 (false, _) => "GigaAM v3 E2E RNNT · GGUF Q8_0 · transcribe.cpp 0.2.1",
             }.into(),
@@ -137,6 +147,11 @@ pub fn compose(
         crate::model_store::recognizer_runtime(&resources.join("native")),
         resources.join("native/Benchmark"),
     );
+    #[cfg(target_os = "linux")]
+    let (library, fixtures) = (
+        crate::model_store::recognizer_runtime(&crate::model_store::linux_runtime_dir(&resources)),
+        crate::model_store::linux_benchmark_dir(&resources),
+    );
     let info = benchmark_system::read();
     let version = env!("CARGO_PKG_VERSION").into();
     let build_id = option_env!("GOVORUN_BUILD_ID")
@@ -163,6 +178,24 @@ pub fn compose(
     };
     #[cfg(target_os = "windows")]
     let system = SystemFacts::Windows {
+        version,
+        build_id,
+        os_version: info.os_version,
+        architecture: info.architecture,
+        cpu: info.cpu,
+        cpu_threads: info.cpu_threads,
+        memory_mi_b: info.memory_mib,
+        adapters: info
+            .adapters
+            .into_iter()
+            .map(|adapter| govorun_core::benchmark_report::Adapter {
+                name: adapter.name,
+                driver: adapter.driver,
+            })
+            .collect(),
+    };
+    #[cfg(target_os = "linux")]
+    let system = SystemFacts::Linux {
         version,
         build_id,
         os_version: info.os_version,

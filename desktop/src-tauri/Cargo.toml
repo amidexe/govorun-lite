@@ -1,6 +1,6 @@
 [package]
 name = "govorun-desktop-host"
-version = "2.2.13"
+version = "2.2.14"
 edition = "2021"
 publish = false
 
@@ -47,3 +47,12 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = ["
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+gio = "=0.18.4"
+gtk = "=0.18.2"
+tauri-plugin-global-shortcut = "=2.3.2"
+secret-service = { version = "=5.2.0", features = ["rt-async-io-crypto-rust"] }
+webkit2gtk-sys = "=2.0.2"
+zbus = "=5.19.0"

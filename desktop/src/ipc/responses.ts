@@ -1,5 +1,5 @@
 import { runtimeSnapshot } from '../features/dictation/runtime.ts';
-import { dictionarySnapshot, phoneticsSnapshot, editorSnapshot } from '../features/dictionary/model.ts';
+import { dictionarySnapshot, dictionaryOptionSnapshot, editorSnapshot } from '../features/dictionary/model.ts';
 import { statisticsSnapshot } from '../features/statistics/model.ts';
 import { accountHostSnapshot } from '../features/account/host-snapshot.ts';
 import { appearanceSnapshot } from '../features/appearance/model.ts';
@@ -56,8 +56,10 @@ export const responses: {
   'hotkeys.action': hotkeySnapshot,
   'dictionary.editor.snapshot': editorSnapshot,
   'dictionary.saveText': editorSnapshot,
-  'dictionary.phonetics.snapshot': phoneticsSnapshot,
-  'dictionary.setPhonetics': phoneticsSnapshot,
+  'dictionary.phonetics.snapshot': dictionaryOptionSnapshot,
+  'dictionary.setPhonetics': dictionaryOptionSnapshot,
+  'dictionary.regex.snapshot': dictionaryOptionSnapshot,
+  'dictionary.setRegex': dictionaryOptionSnapshot,
   'dictionary.snapshot': dictionarySnapshot,
   'dictionary.replace': dictionarySnapshot,
   'dictionary.setEnabled': dictionarySnapshot,

@@ -20,6 +20,7 @@ sha2 = "=0.10.9"
 getrandom = "=0.3.4"
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 regex = "=1.13.1"
+fancy-regex = "=0.21.0"
 blind-rsa-signatures = { version = "=0.18.0", default-features = false }
 schemars = { version = "=0.8.22", optional = true, features = ["chrono", "url", "raw_value"] }
 

@@ -61,11 +61,12 @@ function result(value: unknown, backend: unknown): void {
     'longer',
   ]);
   if (
-    item.suite !== 'gigaam-samples-v1' ||
-    !stringEnum(item.platform, ['windows', 'macos']) ||
+    !stringEnum(item.suite, ['gigaam-samples-v1', 'gigaam-throughput-v2']) ||
+    !stringEnum(item.platform, ['windows', 'macos', 'linux']) ||
     item.requestedBackend !== (backend === 'cpu' ? 'cpu' : 'automatic') ||
     ((backend === 'metal' || backend === 'coreml') && item.platform !== 'macos') ||
     ((backend === 'vulkan' || backend === 'directml') && item.platform !== 'windows') ||
+    ((backend === 'cuda' || backend === 'openvino') && item.platform !== 'linux') ||
     typeof item.model !== 'string' ||
     item.model.length > 160 ||
     item.shortAudioMs !== 11290 ||
@@ -117,7 +118,7 @@ export function benchmarkSnapshot(value: unknown): BenchmarkSnapshot {
       device.name.length < 1 ||
       device.name.length > 160 ||
       /[\u0000-\u001f\u007f]/.test(device.name) ||
-      !stringEnum(device.backend, ['cpu', 'metal', 'vulkan', 'coreml', 'directml']) ||
+      !stringEnum(device.backend, ['cpu', 'metal', 'vulkan', 'coreml', 'directml', 'cuda', 'openvino']) ||
       (device.id === 'cpu') !== (device.backend === 'cpu') ||
       !stringEnum(device.state, ['pending', 'running', 'done', 'failed', 'cancelled']) ||
       !stringEnum(device.stage, stages) ||
@@ -162,6 +163,14 @@ export function benchmarkSpeed(result: BenchmarkResult): number {
   );
 }
 export function backendLabel(backend: BenchmarkTiming['backend']): string {
-  const labels = { cpu: 'CPU · Процессор', vulkan: 'GPU · Vulkan', metal: 'GPU · Metal', coreml: 'GPU · Core ML', directml: 'GPU · DirectML' };
+  const labels = {
+    cpu: 'CPU · Процессор',
+    vulkan: 'GPU · Vulkan',
+    metal: 'GPU · Metal',
+    coreml: 'GPU · Core ML',
+    directml: 'GPU · DirectML',
+    cuda: 'GPU · CUDA',
+    openvino: 'GPU · OpenVINO',
+  };
   return labels[backend as keyof typeof labels];
 }

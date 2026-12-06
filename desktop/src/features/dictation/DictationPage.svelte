@@ -5,11 +5,14 @@
   import HotkeysPanel from '../hotkeys/HotkeysPanel.svelte';
   import ClipboardPreference from '../clipboard/ClipboardPreference.svelte';
   import type { DictationFields } from '../../ipc/actions';
+  import type { WaylandShortcut } from './runtime';
   import { choice } from '../../shared/forms/choice';
   import { pauseChoices, unloadChoices } from './model';
   let {
+    platform,
+    waylandShortcut,
     recordingBusy = false,
-  }: { platform: 'macos' | 'windows'; recordingBusy?: boolean } = $props();
+  }: { platform: 'macos' | 'windows' | 'linux'; recordingBusy?: boolean; waylandShortcut?: WaylandShortcut } = $props();
   const state = useDictation();
   let settings = $derived(state.settings.value);
   // Keep existing custom limits available alongside the common durations.
@@ -41,7 +44,7 @@
     <button onclick={() => state.settings.refresh()}>Попробовать ещё раз</button>
   </div>{/if}
 {#if settings}
-  <HotkeysPanel />
+  {#if !waylandShortcut}<HotkeysPanel />{/if}
   <section class="surface">
     <h2>Распознавание</h2>
     <label class="setting-row"
@@ -259,6 +262,8 @@
   <section class="surface">
     <h2>Разрешения</h2>
     <PermissionSetup
+      {platform}
+      {waylandShortcut}
       permissions={settings.permissions}
       busy={state.busy}
       onopen={(permission) => state.act({ action: 'permission', permission })}

@@ -138,29 +138,152 @@ fn styles(base: &[Style], local: &[Style], remote: &[Style]) -> Vec<Style> {
     }).take(MAX_CUSTOM_STYLES).collect()
 }
 
-fn lines(text: &str) -> Vec<((String, usize), String)> {
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum LineKind {
+    Regex(String),
+    Comment(String),
+    Literal(String),
+}
+
+type LineKey = (LineKind, usize);
+type Line<'a> = (LineKey, &'a str);
+
+fn lines(text: &str) -> Vec<Line<'_>> {
     let mut occurrences = HashMap::new();
-    text.replace("\r\n", "\n").replace('\r', "\n").split('\n')
-        .map(str::trim).filter(|s| !s.is_empty()).map(|line| {
-            let identity = if line.starts_with('#') { format!("comment:{line}") }
-                else { format!("rule:{}", line.split('=').next().unwrap_or(line).trim().to_lowercase()) };
+    text.split(['\r', '\n'])
+        .filter_map(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let (identity, line) =
+                if let Some(pattern) = crate::dictionary_regex::search_pattern(raw) {
+                    (LineKind::Regex(pattern.to_owned()), raw)
+                } else if trimmed.starts_with('#') {
+                    (LineKind::Comment(trimmed.to_owned()), trimmed)
+                } else {
+                    let source = trimmed.split('=').next().unwrap_or(trimmed);
+                    (LineKind::Literal(source.trim().to_lowercase()), trimmed)
+                };
             let occurrence = occurrences.entry(identity.clone()).or_insert(0);
             let key = (identity, *occurrence);
             *occurrence += 1;
-            (key, line.to_owned())
-        }).collect()
+            Some((key, line))
+        })
+        .collect()
+}
+
+fn is_regex((key, _): &Line<'_>) -> bool {
+    matches!(key.0, LineKind::Regex(_))
+}
+
+fn regex_keys<'a>(lines: &'a [Line<'_>]) -> impl Iterator<Item = &'a LineKey> {
+    lines
+        .iter()
+        .filter(|line| is_regex(line))
+        .map(|(key, _)| key)
+}
+
+// Text edits to a Find expression can change its key. In an ordered gap between
+// surviving rules, a balanced set of replacements still belongs to the old slots.
+fn align_regex_keys(base: &[Line<'_>], edited: &mut [Line<'_>], shared: &HashSet<LineKey>) {
+    let before: Vec<_> = base.iter().filter(|line| is_regex(line)).collect();
+    let positions: HashMap<_, _> = before
+        .iter()
+        .enumerate()
+        .map(|(index, line)| (&line.0, index))
+        .collect();
+    let mut after: Vec<_> = edited.iter_mut().filter(|line| is_regex(line)).collect();
+    let anchors: Vec<_> = after
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| positions.get(&line.0).map(|before| (*before, index)))
+        .collect();
+    if anchors.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+        return;
+    }
+
+    let (mut before_start, mut after_start) = (0, 0);
+    for (before_end, after_end) in anchors.into_iter().chain([(before.len(), after.len())]) {
+        let originals = &before[before_start..before_end];
+        let replacements = &mut after[after_start..after_end];
+        if originals.len() == replacements.len() {
+            for (original, replacement) in originals.iter().zip(replacements) {
+                // A search already present on both clients has a common key.
+                if !shared.contains(&replacement.0) {
+                    replacement.0.clone_from(&original.0);
+                }
+            }
+        }
+        before_start = before_end + 1;
+        after_start = after_end + 1;
+    }
+}
+
+fn regex_order<'a>(
+    primary: &'a [Line<'_>],
+    secondary: &'a [Line<'_>],
+    kept: impl Fn(&LineKey) -> bool,
+) -> impl Iterator<Item = &'a LineKey> {
+    let order: Vec<_> = regex_keys(primary).filter(|id| kept(id)).collect();
+    let anchors: HashSet<_> = order.iter().copied().collect();
+    let mut before = HashMap::new();
+    let mut pending = Vec::new();
+    for id in regex_keys(secondary).filter(|id| kept(id)) {
+        if anchors.contains(id) {
+            if !pending.is_empty() {
+                before.insert(id, std::mem::take(&mut pending));
+            }
+        } else {
+            pending.push(id);
+        }
+    }
+    order
+        .into_iter()
+        .flat_map(move |id| before.remove(id).into_iter().flatten().chain([id]))
+        .chain(pending)
 }
 
 fn dictionary(base: &str, local: &str, remote: &str) -> String {
-    if local == base { return remote.to_owned(); }
-    if remote == base || local == remote { return local.to_owned(); }
-    let originals: HashMap<_, _> = lines(base).into_iter().collect();
-    let a = lines(local);
-    let b = lines(remote);
+    if local == base {
+        return remote.to_owned();
+    }
+    if remote == base || local == remote {
+        return local.to_owned();
+    }
+    let base = lines(base);
+    let mut a = lines(local);
+    let mut b = lines(remote);
+    let local_regex: HashSet<_> = regex_keys(&a).collect();
+    let shared = regex_keys(&b)
+        .filter(|id| local_regex.contains(id))
+        .cloned()
+        .collect();
+    align_regex_keys(&base, &mut a, &shared);
+    align_regex_keys(&base, &mut b, &shared);
+    let originals: HashMap<_, _> = base.iter().cloned().collect();
     let left: HashMap<_, _> = a.iter().cloned().collect();
     let right: HashMap<_, _> = b.iter().cloned().collect();
     let mut seen = HashSet::new();
-    a.iter().chain(&b).filter(|(id, _)| seen.insert(id)).filter_map(|(id, _)| {
-        value(&originals.get(id), left.get(id), right.get(id)).cloned()
-    }).collect::<Vec<_>>().join("\n")
+    let resolved = |id: &LineKey| value(&originals.get(id), left.get(id), right.get(id)).copied();
+    let (primary, secondary) = if regex_keys(&a).eq(regex_keys(&base)) {
+        (&b, &a)
+    } else {
+        (&a, &b)
+    };
+    let mut order =
+        regex_order(primary, secondary, |id| resolved(id).is_some()).filter_map(resolved);
+    a.iter()
+        .chain(&b)
+        .filter(|(id, _)| seen.insert(id))
+        .filter_map(|line| {
+            let value = resolved(&line.0)?;
+            if is_regex(line) {
+                order.next()
+            } else {
+                Some(value)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

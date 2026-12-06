@@ -19,6 +19,7 @@ export function createUpdates(api: DesktopApi) {
   let inFlight: Promise<void> | null = null;
   let generation = 0;
   async function check(manual = false) {
+    if (snapshot?.status === 'disabled' || snapshot?.status === 'portable') return;
     if (inFlight) return inFlight;
     if (opening) return;
     busy = true;

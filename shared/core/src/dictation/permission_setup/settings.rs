@@ -82,7 +82,13 @@ pub fn assign(
             Some(bool_value()?),
         ),
         Field::MuteAudio => ("muteAudioDuringRecording", Some(bool_value()?)),
-        Field::PushToTalk | Field::AlwaysOnMicrophone if !mac => {
+        Field::PushToTalk | Field::AlwaysOnMicrophone
+            if !mac
+                && match field {
+                    Field::PushToTalk => facts.push_to_talk.is_some(),
+                    _ => facts.always_on_microphone.is_some(),
+                } =>
+        {
             if busy {
                 return Err("dictation_busy");
             }
@@ -145,7 +151,7 @@ pub fn assign(
                 stored,
             )
         }
-        Field::InputChannel if !mac => {
+        Field::InputChannel if !mac && facts.input_channel.is_some() => {
             let channel = if value.is_null() {
                 None
             } else {
@@ -309,13 +315,14 @@ pub fn overlay_noted(document: &Value, mut facts: Snapshot) -> Result<(Snapshot,
         .and_then(Pause::parse)
         .unwrap_or_default();
     if !mac {
-        facts.push_to_talk = Some(flag("pushToTalk", false));
-        facts.always_on_microphone = Some(flag("alwaysOnMicrophone", false));
-        facts.input_channel = Some(
+        facts.push_to_talk = facts.push_to_talk.map(|_| flag("pushToTalk", false));
+        facts.always_on_microphone =
+            facts.always_on_microphone.map(|_| flag("alwaysOnMicrophone", false));
+        facts.input_channel = facts.input_channel.map(|_| {
             read("audioInputChannel", |v| v.as_u64().is_some_and(|channel| channel < 32))
                 .cloned()
-                .unwrap_or(Value::Null),
-        );
+                .unwrap_or(Value::Null)
+        });
     }
     if !facts.checked() {
         return Err("dictation_storage_invalid");

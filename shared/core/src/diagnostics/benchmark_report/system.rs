@@ -25,6 +25,17 @@ pub enum SystemFacts {
         memory_mi_b: Option<u64>,
         adapters: Vec<Adapter>,
     },
+    #[serde(rename_all = "camelCase")]
+    Linux {
+        version: String,
+        build_id: String,
+        os_version: String,
+        architecture: String,
+        cpu: String,
+        cpu_threads: u32,
+        memory_mi_b: Option<u64>,
+        adapters: Vec<Adapter>,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -61,6 +72,9 @@ impl SystemFacts {
                 cpu_threads,
                 adapters,
                 ..
+            }
+            | Self::Linux {
+                version, build_id, os_version, architecture, cpu, cpu_threads, adapters, ..
             } => {
                 [version, build_id, os_version, architecture, cpu]
                     .into_iter()
@@ -77,10 +91,18 @@ impl SystemFacts {
         match self {
             Self::Macos {version,build_id,os_version,machine,cpu,cpu_threads,memory_mi_b,gpu}=>format!(
                 "Говорун {version} · {build_id}\nmacOS {os_version}\nMac: {machine}\nCPU: {cpu} · потоков: {cpu_threads}\nПамять: {memory_mi_b} MiB\nGPU: {gpu}"),
-            Self::Windows {version,build_id,os_version,architecture,cpu,cpu_threads,memory_mi_b,adapters}=> {
+            Self::Windows {version,build_id,os_version,architecture,cpu,cpu_threads,memory_mi_b,adapters}
+            | Self::Linux {version,build_id,os_version,architecture,cpu,cpu_threads,memory_mi_b,adapters}=> {
+                let (platform, title) = if matches!(self, Self::Linux { .. }) {
+                    ("Linux", crate::PRODUCT_NAME)
+                } else {
+                    ("Windows", include_str!("windows-service-name.txt").trim_end())
+                };
                 let ram=memory_mi_b.map(|ram|format!("{ram} MiB")).unwrap_or_else(||"не определена".into());
                 let adapters=if adapters.is_empty() {"сведения недоступны".into()} else {adapters.iter().map(|a|format!("{} · драйвер {}",a.name,a.driver)).collect::<Vec<_>>().join("; ")};
-                format!("Служба Говоруна {version} · {build_id}\nWindows: {os_version} · {architecture}\nCPU: {cpu} · потоков: {cpu_threads}\nПамять: {ram}\nВидеоадаптеры по сведениям Windows: {adapters}")
+                format!(include_str!("system-summary.txt"), title=title, version=version, build_id=build_id,
+                    platform=platform, os_version=os_version, architecture=architecture, cpu=cpu,
+                    cpu_threads=cpu_threads, ram=ram, adapters=adapters)
             }
         }
     }

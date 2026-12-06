@@ -1,7 +1,7 @@
 //! Closed physical insertion failures; no text or clipboard representations.
 pub const CATEGORY: &str = "Вставка";
 const CODES: &[&str] = &[
-    "insertion_empty", "insertion_unavailable", "insertion_target_changed", "insertion_failed", "insertion_worker_failed", "insertion_permission_required", "clipboard_snapshot_invalid",
+    "insertion_empty", "insertion_unavailable", "insertion_target_changed", "insertion_failed", "insertion_worker_failed", "insertion_permission_required", "insertion_keys_held", "clipboard_snapshot_invalid",
     "clipboard_owner_invalid", "clipboard_owner_unavailable", "clipboard_unavailable", "clipboard_enumeration_failed",
     "clipboard_data_unavailable", "clipboard_bitmap_cannot_be_preserved", "clipboard_metafile_cannot_be_preserved",
     "clipboard_format_cannot_be_eagerly_preserved", "clipboard_format_cannot_be_preserved", "clipboard_format_inaccessible",

@@ -1,6 +1,8 @@
 //! Shared rules and feature lifetimes for Android, macOS and Windows.
 extern crate self as govorun_core;
 pub mod features;
+/// Product name displayed by native integration surfaces.
+pub const PRODUCT_NAME: &str = include_str!("../resources/product-name.txt").trim_ascii_end();
 /// Shared agent models, rules and port-facing operations.
 #[path="infrastructure/agent/mod.rs"]
 pub mod agent;
@@ -38,6 +40,8 @@ mod auth_session;
 #[path="account/authority.rs"]
 mod authority;
 /// Shared benchmark report models, rules and port-facing operations.
+#[path="diagnostics/benchmark_protocol.rs"]
+pub mod benchmark_protocol;
 #[path="diagnostics/benchmark_report/mod.rs"]
 pub mod benchmark_report;
 /// Shared billing actions models, rules and port-facing operations.
@@ -116,6 +120,8 @@ mod dictionary_document;
 /// Shared dictionary replacement models, rules and port-facing operations.
 #[path="dictionary/dictionary_replacement.rs"]
 mod dictionary_replacement;
+#[path = "dictionary/dictionary_regex.rs"]
+mod dictionary_regex;
 /// Shared dictionary repository models, rules and port-facing operations.
 #[path="dictionary/dictionary_repository.rs"]
 pub mod dictionary_repository;

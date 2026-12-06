@@ -44,11 +44,13 @@ fn tls(roots: RootCertStore) -> Arc<ClientConfig> {
 impl Client {
     pub fn new(origin: &str, user_agent: &str) -> Result<Self> {
         let origin = govorun_core::stylization::origin(origin)?;
-        if !["Govorun-macOS/2", "Govorun-Windows/2", "Govorun-Android/2"].contains(&user_agent) {
+        if !["Govorun-macOS/2", "Govorun-Windows/2", "Govorun-Android/2", "Govorun-Linux/2"]
+            .contains(&user_agent)
+        {
             return Err(Error::InvalidRequest);
         }
         let mut roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        // Builds trust the public roots by default. Local tests can supply an additional CA.
+        // Use the public trust roots and add a test CA only when supplied at build time.
         if let Some(hex) = option_env!("GOVORUN_STYLES_TEST_CA_DER_HEX") {
             roots
                 .add(rustls::pki_types::CertificateDer::from(decode_hex(hex)?))
