@@ -8,6 +8,7 @@ import java.io.RandomAccessFile
 object GigaAmModel {
     const val ENCODER = "encoder.int8.onnx"
     const val DECODER = "decoder.onnx"
+    const val DECODER_DEV = "decoder.dev.onnx"
     const val TOKENS = "tokens.txt"
     private const val ASSETS_SUBDIR = "models/gigaam-v4"
 
@@ -18,6 +19,8 @@ object GigaAmModel {
         ModelFile(DECODER, 6_417_298L),
         ModelFile(TOKENS, 5_961L),
     )
+    // Optional alternative decoder (GigaAM-Dev); shares encoder and tokenizer.
+    private val DEV_DECODER = ModelFile(DECODER_DEV, 6_417_310L)
     val TOTAL_BYTES = FILES.sumOf { it.sizeBytes }
 
     fun modelDir(context: Context) = File(context.filesDir, "models/gigaam-v4-e2e-rnnt")
@@ -26,14 +29,27 @@ object GigaAmModel {
         File(modelDir(context), file.name).length() == file.sizeBytes
     }
 
+    fun isDevDecoderInstalled(context: Context): Boolean {
+        val file = File(modelDir(context), DEV_DECODER.name)
+        return file.length() == DEV_DECODER.sizeBytes
+    }
+
+    private fun hasDevDecoderAsset(context: Context): Boolean = runCatching {
+        context.assets.list(ASSETS_SUBDIR)?.contains(DECODER_DEV) == true
+    }.getOrDefault(false)
+
     @Synchronized
     fun ensureInstalled(context: Context) {
         val dir = modelDir(context)
-        if (!isInstalled(context)) {
+        val devAsset = hasDevDecoderAsset(context)
+        if (!isInstalled(context) || (devAsset && !isDevDecoderInstalled(context))) {
             check(dir.isDirectory || dir.mkdirs()) { "Cannot create model directory" }
             RandomAccessFile(File(dir, ".install.lock"), "rw").use { lock ->
                 lock.channel.lock().use {
-                    installMissing(context, dir)
+                    if (!isInstalled(context)) installMissing(context, dir, FILES)
+                    if (devAsset && !isDevDecoderInstalled(context)) {
+                        installMissing(context, dir, listOf(DEV_DECODER))
+                    }
                 }
             }
         }
@@ -47,8 +63,8 @@ object GigaAmModel {
         }
     }
 
-    private fun installMissing(context: Context, dir: File) {
-        for (file in FILES) {
+    private fun installMissing(context: Context, dir: File, files: List<ModelFile>) {
+        for (file in files) {
             val target = File(dir, file.name)
             if (target.length() == file.sizeBytes) continue
             val temporary = File(dir, file.name + ".partial")

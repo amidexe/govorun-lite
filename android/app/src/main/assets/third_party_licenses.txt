@@ -14,6 +14,10 @@ Copyright 2024 The Geist Project Authors
 ================================================================================
 GigaAM v4 RNN-T (веса, декодер и словарь)
 Источник: https://github.com/salute-developers/GigaAM
+
+GigaAM-Dev (декодер, опциональная модель для IT-терминов)
+Источник: https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF
+Независимый community fine-tune GigaAM v4, распространяется по лицензии MIT.
 В этой сборке энкодер квантован в INT8. Экспорт включает обработку звука и метки времени.
 Компоненты Zapformer адаптированы из работ Xiaomi Corp., Daniel Povey и Zengwei Yao (Apache License 2.0, полный текст ниже).
 

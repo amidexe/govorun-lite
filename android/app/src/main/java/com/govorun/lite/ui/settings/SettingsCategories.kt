@@ -48,6 +48,7 @@ import com.govorun.lite.model.settings.VoiceMarkerMode
 import com.govorun.lite.util.DictationSurface
 import com.govorun.lite.util.ModelUnloadPrefs
 import com.govorun.lite.util.Prefs
+import com.govorun.lite.util.RecognitionVariantPrefs
 
 private data class SettingChoice<T>(
     val value: T,
@@ -105,6 +106,20 @@ internal fun DictationSettings(
             choices = listOf(SettingChoice(false, "Телефон"), SettingChoice(true, "Гарнитура, если подключена")),
             onSelected = { onEvent(SettingsEvent.Change(SettingsChange.SetHeadsetMicrophone(it))) },
         )
+        if (state.devRecognitionAvailable) {
+            SettingsDivider()
+            ChoiceValueRow(
+                icon = PhosphorIcons.Regular.Sparkle,
+                title = "Модель распознавания",
+                summary = "GigaAM-Dev лучше пишет IT-термины; обычный русский — как у GigaAM v4",
+                selected = state.recognitionVariant,
+                choices = listOf(
+                    SettingChoice(RecognitionVariantPrefs.STOCK, "GigaAM v4"),
+                    SettingChoice(RecognitionVariantPrefs.DEV, "GigaAM-Dev (IT)"),
+                ),
+                onSelected = { onEvent(SettingsEvent.SetRecognitionVariant(it)) },
+            )
+        }
         SettingsDivider()
         ChoiceValueRow(
             icon = PhosphorIcons.Regular.Timer,

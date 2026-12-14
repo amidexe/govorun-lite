@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.govorun.lite.model.GigaAmModel
 import com.govorun.lite.util.ModelUnloadPrefs
+import com.govorun.lite.util.RecognitionVariantPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +35,7 @@ class OfflineTranscriber private constructor(
         private val idleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private var idleRelease: Job? = null
         @Volatile private var recognizer: GigaAmRecognizer? = null
+        private var loadedVariant: String? = null
         private var unloadMinutes = 0
         private var activeSessions = 0
 
@@ -79,16 +81,29 @@ class OfflineTranscriber private constructor(
             onReady: (Long, Boolean) -> Unit = { _, _ -> },
             use: (GigaAmRecognizer) -> T,
         ): T = synchronized(modelLock) {
+            val wanted = RecognitionVariantPrefs.active(context)
             val loaded = recognizer
+            if (loaded != null && loadedVariant != wanted) {
+                synchronized(retentionLock) {
+                    recognizer = null
+                    loadedVariant = null
+                }
+                loaded.close()
+            }
+            val current = recognizer
             val start = android.os.SystemClock.elapsedRealtime()
-            val model = loaded ?: buildRecognizer(context).also {
+            val model = current ?: GigaAmRecognizer.open(
+                GigaAmModel.modelDir(context),
+                decoderFileFor(wanted),
+            ).also {
                 synchronized(retentionLock) {
                     unloadMinutes = ModelUnloadPrefs.read(context)
+                    loadedVariant = wanted
                     recognizer = it
                 }
             }
             try {
-                onReady(if (loaded == null) android.os.SystemClock.elapsedRealtime() - start else 0, loaded != null)
+                onReady(if (current == null) android.os.SystemClock.elapsedRealtime() - start else 0, current != null)
                 use(model)
             } finally {
                 synchronized(retentionLock) { scheduleIdleRelease() }
@@ -107,6 +122,7 @@ class OfflineTranscriber private constructor(
                     val expired = synchronized(retentionLock) {
                         ensureActive()
                         idleRelease = null
+                        loadedVariant = null
                         recognizer.also { recognizer = null }
                     }
                     expired?.close()
@@ -115,8 +131,12 @@ class OfflineTranscriber private constructor(
             }
         }
 
+        private fun decoderFileFor(variant: String): String =
+            if (variant == RecognitionVariantPrefs.DEV) GigaAmModel.DECODER_DEV else GigaAmModel.DECODER
+
         private fun buildRecognizer(context: Context): GigaAmRecognizer {
-            return GigaAmRecognizer.open(GigaAmModel.modelDir(context))
+            val variant = RecognitionVariantPrefs.active(context)
+            return GigaAmRecognizer.open(GigaAmModel.modelDir(context), decoderFileFor(variant))
         }
     }
 

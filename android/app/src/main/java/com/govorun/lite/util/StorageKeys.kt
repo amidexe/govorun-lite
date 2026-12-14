@@ -36,6 +36,7 @@ internal object StorageKeys {
         const val COPY_BIRD_DICTATION_ON_FAILURE = "copy_bird_dictation_on_failure"
         const val REMEMBER_LAST_DICTATION = "remember_last_dictation"
         const val MODEL_UNLOAD_MINUTES = "model_unload_minutes"
+        const val RECOGNITION_VARIANT = "recognition_variant"
         const val AUTO_STOP_MINUTES = "auto_stop_minutes"
         const val STYLIZATION_ENABLED = "stylization_enabled"
         const val STYLIZATION_STYLE = "stylization_style"

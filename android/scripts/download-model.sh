@@ -91,5 +91,18 @@ for entry in "${FILES[@]}"; do
   echo "OK     ${filename}"
 done
 
+# Optional GigaAM-Dev decoder: same encoder/tokenizer, only the decoder graph differs.
+DEV_DECODER_SOURCE="${SCRIPT_DIR}/gigaam-dev/decoder.onnx"
+DEV_DECODER_DEST="${DEST_DIR}/decoder.dev.onnx"
+DEV_DECODER_SHA="646c3bc98d319e1b3df7d04aefe29441c6c108d1b5aa9a5eeeb06a583335a29c"
+if [[ -f "${DEV_DECODER_SOURCE}" ]]; then
+  if ! check_hash "${DEV_DECODER_SOURCE}" "${DEV_DECODER_SHA}"; then
+    echo "SHA-256 mismatch for bundled GigaAM-Dev decoder" >&2
+    exit 1
+  fi
+  cp -- "${DEV_DECODER_SOURCE}" "${DEV_DECODER_DEST}"
+  echo "OK     decoder.dev.onnx"
+fi
+
 echo "Model ready in ${DEST_DIR}"
 "$(dirname "${BASH_SOURCE[0]}")/download-runtime-assets.sh"

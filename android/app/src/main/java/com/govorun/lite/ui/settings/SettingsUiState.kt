@@ -42,6 +42,8 @@ data class SettingsUiState(
     val edgeMarginMax: Int = Prefs.BUBBLE_EDGE_MARGIN_MAX,
     val legacyVoiceMarker: Boolean = false,
     val modelUnloadMinutes: Int = 0,
+    val recognitionVariant: String = "stock",
+    val devRecognitionAvailable: Boolean = false,
     val copyBirdDictationOnFailure: Boolean = false,
     val rememberLastDictation: Boolean = true,
     val noNetworkInRoaming: Boolean = true,
@@ -94,6 +96,7 @@ sealed interface SettingsEvent {
     data class Change(val value: SettingsChange) : SettingsEvent
     data class SetCompactOnVolumeHold(val enabled: Boolean) : SettingsEvent
     data class SetFullKeyboardInSearch(val enabled: Boolean) : SettingsEvent
+    data class SetRecognitionVariant(val value: String) : SettingsEvent
     data class SetOffline(val enabled: Boolean) : SettingsEvent
     data object OpenStylization : SettingsEvent
     data object OpenAccount : SettingsEvent

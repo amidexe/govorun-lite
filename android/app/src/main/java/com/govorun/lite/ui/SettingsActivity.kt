@@ -136,6 +136,9 @@ class SettingsActivity : ComponentActivity() {
                 NetworkPolicy.setOffline(this, event.enabled)
                 (application as LiteApp).keyboardSettingsChanged()
             }
+            is SettingsEvent.SetRecognitionVariant -> {
+                com.govorun.lite.util.RecognitionVariantPrefs.write(this, event.value)
+            }
             SettingsEvent.OpenStylization -> open(StylizationActivity::class.java)
             SettingsEvent.OpenAccount -> open(AccountActivity::class.java)
             SettingsEvent.OpenSubscription -> open(SubscriptionActivity::class.java)

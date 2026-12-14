@@ -16,7 +16,7 @@ internal class GigaAmRecognizer private constructor(
     private val pieces: List<String>,
 ) : Closeable {
     companion object {
-        fun open(directory: File, threads: Int = 4): GigaAmRecognizer {
+        fun open(directory: File, decoderFile: String = GigaAmModel.DECODER, threads: Int = 4): GigaAmRecognizer {
             val pieces = File(directory, GigaAmModel.TOKENS).readLines()
             require(pieces.size == 1024) { "Invalid GigaAM vocabulary" }
             val environment = OrtEnvironment.getEnvironment()
@@ -34,7 +34,7 @@ internal class GigaAmRecognizer private constructor(
 
             val encoder = openGraph(GigaAmModel.ENCODER, keepWorkersReady = true)
             try {
-                val decoder = openGraph(GigaAmModel.DECODER, keepWorkersReady = false)
+                val decoder = openGraph(decoderFile, keepWorkersReady = false)
                 return GigaAmRecognizer(environment, encoder, decoder, pieces)
             } catch (failure: Throwable) {
                 encoder.close()

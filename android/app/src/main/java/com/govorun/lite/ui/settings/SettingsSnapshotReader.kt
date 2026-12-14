@@ -4,8 +4,10 @@ import android.content.Context
 import com.govorun.lite.R
 import com.govorun.lite.account.GovorunAccountRepository
 import com.govorun.lite.diagnostics.AppLifecycleDiagnostics
+import com.govorun.lite.model.GigaAmModel
 import com.govorun.lite.network.NetworkPolicy
 import com.govorun.lite.util.AccessibilityHelper
+import com.govorun.lite.util.RecognitionVariantPrefs
 import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.DictationSurfaceSettings.KeyboardSelection
 import com.govorun.lite.util.KeyboardInputPrefs
@@ -66,6 +68,8 @@ class SettingsSnapshotReader(context: Context) {
             noNetworkInRoaming = network?.noNetworkInRoaming ?: true,
             offline = network?.offline == true,
             modelUnloadMinutes = ModelUnloadPrefs.read(appContext),
+            recognitionVariant = RecognitionVariantPrefs.active(appContext),
+            devRecognitionAvailable = GigaAmModel.isDevDecoderInstalled(appContext),
             autoStopMinutes = Prefs.getAutoStopMinutes(appContext),
             serviceEnabled = birdServiceEnabled,
             serviceConnected = serviceConnected,
