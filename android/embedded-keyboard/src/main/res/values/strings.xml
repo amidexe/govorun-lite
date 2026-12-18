@@ -1,4 +1,7 @@
 <resources>
+    <string name="keyboard_height_title">Keyboard height</string>
+    <string name="keyboard_height_portrait">Portrait</string>
+    <string name="keyboard_height_landscape">Landscape</string>
     <string name="embedded_keyboard_label">Клавиатура Говоруна</string>
     <string name="embedded_subtype_ru" translatable="false">Русский (Россия)</string>
     <string name="embedded_subtype_en" translatable="false">English (US)</string>
@@ -9,6 +12,7 @@
     <string name="keyboard_delete_acceleration">Backspace acceleration</string>
     <string name="keyboard_delete_acceleration_summary">Holding Backspace deletes words at increasing speed in text fields. In regular mode, it deletes one character at a time at a steady rate.</string>
     <string name="keyboard_command_settings">Keyboard settings</string>
+    <string name="keyboard_command_emoji">Emoji</string>
     <string name="keyboard_panel_modes">Keyboard modes</string>
     <string name="keyboard_panel_mode_full">Full keyboard</string>
     <string name="keyboard_panel_mode_compact">Compact panel</string>

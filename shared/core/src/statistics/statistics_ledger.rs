@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 )]
 pub(crate) enum Event {
     StyleProcessing { account: String, failed: bool, #[serde(default)] slow: bool },
+    DictationCompleted { surface: DictationSurface },
     Words {
         count: i64,
     },
@@ -51,6 +52,14 @@ pub(crate) enum Event {
         processing_milliseconds: i64,
         success: bool,
     },
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum DictationSurface {
+    Keyboard,
+    Bird,
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -173,6 +182,13 @@ fn record(state: &mut State, today: String, event: Event) -> Result<()> {
             if slow { day.style_slow = add(day.style_slow, 1)?; }
             day.revision = add(day.revision, 1)?;
             return Ok(());
+        }
+        Event::DictationCompleted { surface } => {
+            let count = match surface {
+                DictationSurface::Keyboard => &mut next.keyboard_dictations,
+                DictationSurface::Bird => &mut next.bird_dictations,
+            };
+            *count = add(*count, 1)?;
         }
         Event::Words { count } => increment(&mut next, count, 0)?,
         Event::Seconds { seconds } => increment(&mut next, 0, seconds)?,

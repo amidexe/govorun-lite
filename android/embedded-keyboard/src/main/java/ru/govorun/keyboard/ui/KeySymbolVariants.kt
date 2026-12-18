@@ -3,9 +3,12 @@ package ru.govorun.keyboard.ui
 
 import android.content.SharedPreferences
 import ru.govorun.keyboard.*
-
-internal fun KeyboardSurface.holdsLanguage(key: String?) =
-    key == "Пробел" && !emoji && !numeric && page == KeyboardPage.LETTERS
+internal fun KeyboardSurface.supportsSpaceLanguageSwipe(
+    key: String?,
+    prefs: SharedPreferences,
+) =
+    key == "Пробел" && !emoji && !numeric && page == KeyboardPage.LETTERS &&
+        KeyboardPreferences.spaceLanguageSwipeEnabled(prefs)
 
 internal fun KeyboardSurface.holdsEmoji(key: String?) =
     wordSwipeLayout && (key == "Эмодзи" || key == "," && !emojiKey)
@@ -25,8 +28,7 @@ internal fun KeyboardSurface.symbolVariants(key: KeyArea): SymbolVariants? {
 
 internal fun KeyboardSurface.showSymbolAlternates(key: KeyArea): Boolean {
     val variants = symbolVariants(key) ?: return false
-    val letters = page == KeyboardPage.LETTERS
-    if (!symbolPopup.show(key, variants, letters, upper && letters)) return false
+    if (!symbolPopup.show(key, variants, upper && page == KeyboardPage.LETTERS)) return false
     held = true
     invalidate()
     overlayHost?.invalidate()

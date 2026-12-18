@@ -12,6 +12,7 @@ internal class PersonalRanker(
     private val gamma: Double = 0.1,
     private val lengthWeight: Double = 2.1745,
     private val frequencyWeight: Double = 0.5,
+    private val keepDictionarySpelling: ((String, String) -> Boolean)? = null,
 ) {
     private inner class Word(
         val id: Int,
@@ -56,8 +57,14 @@ internal class PersonalRanker(
     private fun prepare(entry: PersonalWords.Entry, id: Int, frequency: Double): Word {
         val text = entry.word
         val titleCase = text.length > 1 && text[0].isUpperCase() && text.substring(1) == text.substring(1).lowercase(Locale.ROOT)
-        val canonical = if (id >= 0 && entry.previousKey.isEmpty() && titleCase) index.word(id) else null
-        return Word(id, canonical?.takeIf { it.equals(text, ignoreCase = true) } ?: text, frequency, entry)
+        val preferDictionaryCase = entry.previousKey.isEmpty() && titleCase
+        val checkSpelling = keepDictionarySpelling != null && text.any { it.lowercaseChar() in "её" }
+        val canonical = if (id >= 0 && (preferDictionaryCase || checkSpelling)) index.word(id) else null
+        val spelling = canonical?.takeIf {
+            if (it.equals(text, ignoreCase = true)) preferDictionaryCase
+            else checkSpelling && keepDictionarySpelling?.invoke(it, text) == true
+        } ?: text
+        return Word(id, spelling, frequency, entry)
     }
 
     fun rank(emissions: FloatArray, base: List<SwipeCandidate>, allowed: Boolean, boosts: Map<String, Double> = emptyMap(),

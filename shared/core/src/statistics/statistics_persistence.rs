@@ -1,43 +1,48 @@
-//! Keep stable's closed day DTO readable. Optional quality counters live in
+//! Keep stable's closed day DTO readable. Optional counters live in
 //! the existing opaque projection; old writers may discard unsupported metrics.
+use crate::statistics_sync::MAX_TOTAL;
 use serde_json::{json, Map, Value};
-const KEY: &str = "styleCounters";
 
-fn take_days(value: &mut Value) -> Option<Value> {
+const STYLE_COUNTERS: [&str; 3] = ["styleAttempts", "styleFailures", "styleSlow"];
+const DICTATION_COUNTERS: [&str; 2] = ["keyboardDictations", "birdDictations"];
+
+fn take_days<const N: usize>(value: &mut Value, keys: &[&str; N]) -> Option<Value> {
     let mut quality = Map::new();
     for (date, day) in value.as_object_mut()? {
         let Some(fields) = day.as_object_mut() else { continue };
-        let attempts = fields.remove("styleAttempts").and_then(|v| v.as_i64()).unwrap_or(0);
-        let failures = fields.remove("styleFailures").and_then(|v| v.as_i64()).unwrap_or(0);
-        let slow = fields.remove("styleSlow").and_then(|v| v.as_i64()).unwrap_or(0);
-        if attempts > 0 { quality.insert(date.clone(), json!([attempts, failures, slow])); }
+        let counts: [i64; N] = std::array::from_fn(|index| {
+            fields.remove(keys[index]).and_then(|value| value.as_i64()).unwrap_or(0)
+        });
+        if counts.iter().any(|&count| count > 0) { quality.insert(date.clone(), json!(&counts[..])); }
     }
     (!quality.is_empty()).then_some(Value::Object(quality))
 }
-fn restore_days(value: &mut Value, quality: &Value) {
+fn restore_days<const N: usize>(value: &mut Value, quality: &Value, keys: &[&str; N]) {
     let Some(days) = value.as_object_mut() else { return };
     for (date, day) in days {
-        let Some(counts) = quality[date].as_array().filter(|v| v.len() == 3) else { continue };
-        let (Some(attempts), Some(failures), Some(slow)) = (counts[0].as_i64(), counts[1].as_i64(), counts[2].as_i64()) else { continue };
-        if !(0..=crate::statistics_sync::MAX_TOTAL).contains(&attempts) || !(0..=attempts).contains(&failures) || !(0..=attempts-failures).contains(&slow) { continue; }
+        let Some(values) = quality[date].as_array().filter(|v| v.len() == keys.len()) else { continue; };
+        let counts: [i64; N] = std::array::from_fn(|index| values[index].as_i64().unwrap_or(-1));
+        if !counts.iter().all(|count| (0..=MAX_TOTAL).contains(count)) { continue; }
+        if keys.as_slice() == STYLE_COUNTERS && (counts[1] > counts[0] || counts[2] > counts[0] - counts[1]) { continue; }
         if let Some(fields) = day.as_object_mut() {
-            fields.insert("styleAttempts".into(), json!(attempts));
-            fields.insert("styleFailures".into(), json!(failures));
-            fields.insert("styleSlow".into(), json!(slow));
+            for (key, count) in keys.iter().zip(counts) { fields.insert((*key).into(), json!(count)); }
+        }
+    }
+}
+fn restore_counters<const N: usize>(state: &mut Value, quality: &Value, keys: &[&str; N]) {
+    if state["epoch"].as_i64().is_none() || state["epoch"] != quality["epoch"] { return; }
+    restore_days(&mut state["days"], &quality["days"], keys);
+    if let Some(accounts) = state["accounts"].as_object_mut() {
+        for (id, account) in accounts {
+            for field in ["acknowledgedDays", "carriedDays"] {
+                restore_days(&mut account[field], &quality["accounts"][id][field], keys);
+            }
         }
     }
 }
 pub(crate) fn restore(mut state: Value, projection: &Value) -> Value {
-    let quality = &projection[KEY];
-    if state["epoch"].as_i64().is_none() || state["epoch"] != quality["epoch"] { return state; }
-    restore_days(&mut state["days"], &quality["days"]);
-    if let Some(accounts) = state["accounts"].as_object_mut() {
-        for (id, account) in accounts {
-            for field in ["acknowledgedDays", "carriedDays"] {
-                restore_days(&mut account[field], &quality["accounts"][id][field]);
-            }
-        }
-    }
+    restore_counters(&mut state, &projection["styleCounters"], &STYLE_COUNTERS);
+    restore_counters(&mut state, &projection["dictationCounters"], &DICTATION_COUNTERS);
     state
 }
 pub(super) fn decode(value: Value) -> Value {
@@ -46,15 +51,19 @@ pub(super) fn decode(value: Value) -> Value {
         restore(value["state"].clone(), &value["projection"])
     } else { value }
 }
-pub(super) fn encode(state: &mut Value, projection: &mut Value) {
+fn take_counters<const N: usize>(state: &mut Value, keys: &[&str; N]) -> Option<Value> {
     let mut quality = json!({"epoch":state["epoch"]});
-    if let Some(days) = take_days(&mut state["days"]) { quality["days"] = days; }
+    if let Some(days) = take_days(&mut state["days"], keys) { quality["days"] = days; }
     if let Some(accounts) = state["accounts"].as_object_mut() {
         for (id, account) in accounts {
             for field in ["acknowledgedDays", "carriedDays"] {
-                if let Some(days) = take_days(&mut account[field]) { quality["accounts"][id][field] = days; }
+                if let Some(days) = take_days(&mut account[field], keys) { quality["accounts"][id][field] = days; }
             }
         }
     }
-    if quality.as_object().is_some_and(|v| v.len() > 1) { projection[KEY] = quality; }
+    quality.as_object().is_some_and(|v| v.len() > 1).then_some(quality)
+}
+pub(super) fn encode(state: &mut Value, projection: &mut Value) {
+    if let Some(quality) = take_counters(state, &STYLE_COUNTERS) { projection["styleCounters"] = quality; }
+    if let Some(counts) = take_counters(state, &DICTATION_COUNTERS) { projection["dictationCounters"] = counts; }
 }

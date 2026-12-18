@@ -20,7 +20,8 @@ import com.govorun.lite.util.AppLog
  *     zombie variants but not all — Telegram has been observed accepting
  *     commits while `getSurroundingText` returned a non-null empty value.
  *  3) Android 12 and zombie-connection fallback — find the focused editable
- *     node fresh in the accessibility tree and write via ACTION_SET_TEXT.
+ *     node fresh in the accessibility tree. Use the editor's Paste action where
+ *     enabled, otherwise write via ACTION_SET_TEXT.
  *
  * Trade-off accepted in current design: post-commit verification can
  * occasionally false-positive (verification reads stale snapshot, thinks
@@ -45,7 +46,7 @@ internal class TextInserter(
     private val onConfirmed: () -> Unit = {},
 ) {
 
-    fun insert(text: String, target: BirdInsertionTarget): Boolean {
+    fun insert(text: String, target: BirdInsertionTarget, clipboard: BirdClipboardDelivery?): Boolean {
         // Delivery has admitted this payload; a dictionary command can be only a newline/tab.
         if (text.isEmpty()) return false
 
@@ -56,9 +57,7 @@ internal class TextInserter(
             recordInsertion(text, eligible)
             return true
         }
-        // commitText didn't land (IC null or zombie). Walk the accessibility
-        // tree and write directly via ACTION_SET_TEXT.
-        if (setTextOnFocusedEditable(text, target)) {
+        if (insertOnFocusedEditable(text, target, clipboard)) {
             onConfirmed()
             recordInsertion(text, eligible = false)
             return true
@@ -79,12 +78,13 @@ internal class TextInserter(
     }
 
     /**
-     * Last-resort path when commitText silently failed. Walks the active
-     * accessibility tree, finds the focused editable, splices our text
-     * into its current contents, and commits via ACTION_SET_TEXT +
-     * ACTION_SET_SELECTION. Returns true on success.
+     * Find the active editor for the legacy accessibility insertion paths.
      */
-    private fun setTextOnFocusedEditable(text: String, target: BirdInsertionTarget): Boolean {
+    private fun insertOnFocusedEditable(
+        text: String,
+        target: BirdInsertionTarget,
+        clipboard: BirdClipboardDelivery?,
+    ): Boolean {
         val current = BirdInsertionTarget.current(service, inputMethodBridge.activeStatisticsEditor()) ?: return false
         if (!target.matches(current) || current.password) return false
         val node = current.node ?: return false
@@ -110,6 +110,10 @@ internal class TextInserter(
             isTelegramPlaceholder = isTelegramPlaceholder,
             rawCursor = node.textSelectionEnd,
         )
+        clipboard?.pasteInto(node, plan.payload)?.let { pasted ->
+            AppLog.log(service, "Paste: ACTION_PASTE accepted=$pasted len=${plan.payload.length}")
+            return pasted
+        }
         val setArgs = Bundle().apply {
             putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,

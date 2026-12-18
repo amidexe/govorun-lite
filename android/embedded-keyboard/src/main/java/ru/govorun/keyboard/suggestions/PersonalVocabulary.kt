@@ -7,6 +7,7 @@ import ru.govorun.swipecore.PersonalWords
 /** Classifies the same words and private context on the learning and prediction paths. */
 internal class PersonalVocabulary(val words: PersonalWords, private val russian: Boolean,
     private val savedSpelling: (String) -> Boolean = { false },
+    private val learnedFromTyping: (String) -> Boolean = { false },
     private val bundled: (String) -> Boolean) {
     data class Context(val words: List<String>, val privateWords: Set<String>)
     private val alphabet = if (russian) 'а'..'я' else 'a'..'z'
@@ -19,7 +20,17 @@ internal class PersonalVocabulary(val words: PersonalWords, private val russian:
         return key.all { it in alphabet } && (key.length < 3 || key.any { it in vowels }) && bundled(word)
     }
 
-    fun recognizes(word: String) = general(word) || words.contains(word)
+    // Short, unlisted Russian words need an explicit selection. Old passive records may still exist.
+    fun allowsImplicitTyping(word: String) =
+        !russian || word.length >= PersonalTypedWords.RECENT_WORD_LENGTH || general(word)
+
+    fun containsLearnedWord(word: String) = words.contains(word) && allowsLearnedWord(word)
+
+    fun recognizes(word: String) = general(word) || containsLearnedWord(word)
+
+    private fun allowsLearnedWord(word: String) =
+        !russian || word.length >= PersonalTypedWords.RECENT_WORD_LENGTH ||
+            !learnedFromTyping(word) || general(word)
 
     private class IndexedWord(val entry: PersonalWords.Entry) {
         val key = TypedLexicon.key(entry.word)
@@ -48,7 +59,7 @@ internal class PersonalVocabulary(val words: PersonalWords, private val russian:
         var latest: PersonalWords.Entry? = null
         for (item in bucket) {
             val entry = item.entry
-            if (!item.key.startsWith(key) || !allowed(entry.word)) continue
+            if (!item.key.startsWith(key) || !allowsLearnedWord(entry.word) || !allowed(entry.word)) continue
             if (first == null) first = entry
             if (latest == null || entry.sequence > latest.sequence) latest = entry
         }
@@ -65,7 +76,7 @@ internal class PersonalVocabulary(val words: PersonalWords, private val russian:
         val safe = window.takeLastWhile { word ->
             allowed(word) && when {
                 general(word) -> true
-                words.contains(word) || word.any(Char::isDigit) && savedSpelling(word) ||
+                containsLearnedWord(word) || word.any(Char::isDigit) && savedSpelling(word) ||
                     russian && (isUnlistedRussianNameContext(word) || KeyboardTextContext.isJoinedName(word)) -> {
                     protectedWords.add(word)
                     true

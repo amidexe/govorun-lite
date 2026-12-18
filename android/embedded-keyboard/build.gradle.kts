@@ -61,6 +61,7 @@ tasks.named("preBuild") {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":product-ui"))
     implementation("com.adamglin:phosphor-icon:1.0.0")
     implementation(project(":swipe-core-android"))

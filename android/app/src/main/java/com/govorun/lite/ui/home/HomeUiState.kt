@@ -3,6 +3,7 @@ package com.govorun.lite.ui.home
 import com.govorun.lite.account.AccountState
 import com.govorun.lite.model.stylization.CustomStylePreset
 import com.govorun.lite.model.stylization.TextStyle
+import com.govorun.lite.network.NetworkRefusal
 import com.govorun.lite.util.DictationSurface
 
 data class HomeUiState(
@@ -76,7 +77,7 @@ internal fun dictionaryStatusLabel(state: DictionarySummaryState): String =
 data class StylizationOfferState(
     val signedIn: Boolean = false,
     val retryConnection: Boolean = false,
-    val networkRefusal: com.govorun.lite.network.NetworkRefusal? = null,
+    val networkRefusal: NetworkRefusal? = null,
     val pauseMessage: String? = null,
     val visible: Boolean = false,
     val accessLabel: String = "Улучшение текста",
@@ -169,7 +170,7 @@ sealed interface HomeEvent {
     data object EnableKeyboard : HomeEvent
     data object OpenKeyboard : HomeEvent
     data object OpenBird : HomeEvent
-    data object OpenNetwork : HomeEvent
+    data class OpenNetwork(val refusal: NetworkRefusal? = null) : HomeEvent
     data object EnableOwnStyle : HomeEvent
     data object OpenUpgradeSetup : HomeEvent
     data object OpenSettings : HomeEvent
@@ -177,6 +178,7 @@ sealed interface HomeEvent {
     data object RetryConnection : HomeEvent
     data object OpenStylization : HomeEvent
     data object RequestStylizationConsent : HomeEvent
+    data object EnableStylization : HomeEvent
     data object StartStylization : HomeEvent
     data object OpenDictionary : HomeEvent
     data object DisableStylization : HomeEvent

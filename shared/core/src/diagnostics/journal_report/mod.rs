@@ -7,6 +7,7 @@ pub mod input;
 pub mod insertion;
 mod macos;
 mod macos_catalog;
+pub use macos_catalog::CAPTURE_READY as MACOS_CAPTURE_READY;
 mod privacy;
 pub(crate) mod support;
 mod support_catalog;

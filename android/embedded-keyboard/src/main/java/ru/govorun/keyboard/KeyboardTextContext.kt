@@ -3,6 +3,7 @@ package ru.govorun.keyboard
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import ru.govorun.keyboard.ui.isKeyboardPasswordInput
 import ru.govorun.keyboard.suggestions.PersonalSpellings
 import ru.govorun.keyboard.suggestions.isUnlistedRussianNameContext
 
@@ -10,7 +11,7 @@ internal object KeyboardTextContext {
     private val words = Regex("[\\p{L}]+")
     data class Context(val history: List<String>, val opening: Boolean, val allowsPersonalContinuations: Boolean,
                        val lookup: Boolean = false, val personalHistory: List<String> = emptyList(),
-                       val predictionHistory: List<String> = history)
+                       val predictionHistory: List<String> = history, val contextualPrefixHistory: String = "")
 
     fun analyze(before: String, prefix: String, type: Int, reachesStart: Boolean): Context {
         val empty = Context(emptyList(), false, false)
@@ -22,10 +23,15 @@ internal object KeyboardTextContext {
         }
         val committed = before.dropLast(prefix.length)
         val boundary = committed.indexOfLast { it in ".!?…\n\r" }
-        val sentence = words.findAll(committed.substring(boundary + 1)).map { it.value }.toList()
+        val local = committed.substring(boundary + 1)
+        val matches = words.findAll(local).toList()
+        val sentence = matches.map { it.value }
+        val typedHistory = if (matches.isNotEmpty())
+            local.substring(matches[maxOf(0, matches.size - 10)].range.first).trim()
+        else ""
         return Context(sentence.takeLast(2), sentence.size in 1..2 && (reachesStart || boundary >= 0),
             allowsPersonalContinuations(type), personalHistory = personalHistory(committed, reachesStart),
-            predictionHistory = sentence.takeLast(3))
+            predictionHistory = sentence.takeLast(3), contextualPrefixHistory = typedHistory)
     }
 
     fun allowsDictionarySuggestions(type: Int): Boolean {
@@ -73,6 +79,12 @@ internal object KeyboardTextContext {
             InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE, InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT -> true
             else -> false
         }
+    }
+
+    // NO_PERSONALIZED_LEARNING controls writes. Recognizing a word the user is entering is read-only.
+    fun allowsPersonalVocabulary(editor: EditorInfo?): Boolean {
+        val type = editor?.inputType ?: return false
+        return type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && !isKeyboardPasswordInput(type)
     }
 
     fun allowsPersonalLearning(editor: EditorInfo?): Boolean = editor != null &&
@@ -141,6 +153,10 @@ fun isKeyboardLookup(editor: EditorInfo?): Boolean {
     if (editor == null || editor.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
     val action = editor.imeOptions and EditorInfo.IME_MASK_ACTION
     val variation = editor.inputType and InputType.TYPE_MASK_VARIATION
-    return action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_GO ||
-        variation == InputType.TYPE_TEXT_VARIATION_URI || variation == InputType.TYPE_TEXT_VARIATION_FILTER
+    if (variation == InputType.TYPE_TEXT_VARIATION_URI || variation == InputType.TYPE_TEXT_VARIATION_FILTER ||
+        action == EditorInfo.IME_ACTION_SEARCH) return true
+    val webProse = variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT &&
+        editor.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0 &&
+        KeyboardTextContext.allowsDictionarySuggestions(editor.inputType)
+    return action == EditorInfo.IME_ACTION_GO && !webProse
 }

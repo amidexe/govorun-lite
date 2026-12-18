@@ -5,7 +5,6 @@ import android.animation.ObjectAnimator
 import android.content.Context
 import android.graphics.drawable.Animatable
 import android.view.View
-import android.widget.ProgressBar
 import ru.govorun.keyboard.KeyboardIcons
 import ru.govorun.keyboard.R
 
@@ -20,9 +19,36 @@ internal class KeyboardEditIcon(
     private val icon: Int = com.product.ui.R.drawable.ic_keyboard_text_official,
     click: () -> Unit,
 ) {
-    val view = KeyboardIcons.headerButton(context, icon, label, click)
+    val view = KeyboardIcons.actionButton(context, icon, label, click)
+    private var preview: ((View) -> Unit)? = null
+    private var previewEnabled = false
+
+    fun onHold(open: (View) -> Unit) {
+        preview = open
+    }
+
+    private fun enablePreview(enabled: Boolean) {
+        val open = preview ?: return
+        if (previewEnabled == enabled) return
+        previewEnabled = enabled
+        val action = androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK
+        if (enabled) {
+            view.setOnLongClickListener {
+                if (!it.isEnabled || !it.isShown) return@setOnLongClickListener false
+                open(it)
+                true
+            }
+            androidx.core.view.ViewCompat.replaceAccessibilityAction(view, action,
+                view.context.getString(R.string.keyboard_select_for_style)) { button, _ -> button.performLongClick() }
+        } else {
+            view.setOnLongClickListener(null)
+            view.isLongClickable = false
+            androidx.core.view.ViewCompat.removeAccessibilityAction(view, action.id)
+        }
+    }
+
     private val progress by lazy {
-        ProgressBar(context, null, android.R.attr.progressBarStyleSmall).indeterminateDrawable.mutate()
+        requireNotNull(context.getDrawable(R.drawable.ic_keyboard_progress)).mutate()
     }
     private var showingProgress = false
     private var shownIcon = icon
@@ -53,6 +79,7 @@ internal class KeyboardEditIcon(
         if (view.contentDescription != description) view.contentDescription = description
         if (view.tooltipText != description) view.tooltipText = description
         view.isEnabled = enabled
+        enablePreview(enabled && !busy && history != KeyboardContextualEdit.UNDO && history != KeyboardContextualEdit.REDO)
         view.alpha = if ((enabled || busy) && !muted) 1f else .38f
     }
 

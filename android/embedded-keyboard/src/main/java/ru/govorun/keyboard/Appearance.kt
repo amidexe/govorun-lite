@@ -9,7 +9,9 @@ import android.os.Build
 import ru.govorun.keyboard.ui.KeyboardStarterTheme
 
 data class Palette(val background: Int, val key: Int, val special: Int, val text: Int, val accent: Int,
-    val onAccent: Int = Color.rgb(0,44,70), val muted: Int = Color.GRAY, val pressed: Int = accent)
+    val onAccent: Int = Color.rgb(0,44,70), val muted: Int = Color.GRAY, val pressed: Int = accent,
+    val coloredContrast: Boolean = false, val accentEnter: Boolean = true,
+    val neutralOverlays: Boolean = coloredContrast)
 object Appearance {
     fun prefs(c: Context) = c.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     fun palette(c: Context, mode: String? = null, color: String? = null): Palette {
@@ -20,7 +22,13 @@ object Appearance {
         }
         val theme = color ?: p.getString("color", "dynamic")
         KeyboardStarterTheme.palette(theme, dark)?.let { return it }
-        if (theme == "dynamic" && Build.VERSION.SDK_INT >= 31) return Palette(
+        val legacyAccent = when (theme) {
+            "green" -> "#C4EAD2"
+            "plum" -> "#EBD2F2"
+            "blue" -> "#D3E3FD"
+            else -> null
+        }
+        if (legacyAccent == null && theme != "rose" && Build.VERSION.SDK_INT >= 31) return Palette(
             c.getColor(if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_50),
             c.getColor(if (dark) android.R.color.system_neutral1_800 else android.R.color.system_neutral1_0),
             c.getColor(if (dark) android.R.color.system_neutral2_700 else android.R.color.system_neutral2_100),
@@ -31,7 +39,7 @@ object Appearance {
             c.getColor(if (dark) android.R.color.system_neutral2_600 else android.R.color.system_neutral2_200))
         if(theme=="rose") return if(dark) Palette(Color.rgb(42,35,35),Color.rgb(61,51,51),Color.rgb(75,62,62),Color.rgb(246,233,233),Color.rgb(223,194,193),Color.rgb(55,33,34),Color.rgb(193,171,171),Color.rgb(99,77,77))
             else Palette(Color.rgb(246,236,235),Color.WHITE,Color.rgb(235,224,222),Color.rgb(55,49,49),Color.rgb(235,224,222),Color.rgb(55,49,49),Color.rgb(107,96,96),Color.rgb(221,204,202))
-        val accent = Color.parseColor(when (theme) { "green" -> "#C4EAD2"; "plum" -> "#EBD2F2"; else -> "#D3E3FD" })
+        val accent = Color.parseColor(legacyAccent ?: "#D3E3FD")
         return if (dark) Palette(Color.rgb(32,33,36), Color.rgb(48,49,52), Color.rgb(60,64,67), Color.rgb(232,234,237), accent,
             Color.rgb(27,44,67),Color.rgb(171,176,181),Color.rgb(80,85,92))
         else Palette(Color.rgb(231,233,236), Color.WHITE, Color.rgb(216,222,230), Color.rgb(32,33,36), accent,

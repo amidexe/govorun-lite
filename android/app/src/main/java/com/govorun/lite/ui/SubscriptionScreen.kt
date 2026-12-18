@@ -46,6 +46,7 @@ import com.govorun.lite.account.bonusStyleLimitPresentation
 import com.govorun.lite.account.bonusAccessStatus
 import com.govorun.lite.account.bonusAccessTitle
 import com.govorun.lite.account.starterStyleLimitPresentation
+import com.govorun.lite.network.NetworkRefusal
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
 import com.product.ui.productFeedCard
@@ -70,6 +71,7 @@ internal fun SubscriptionScreen(
     initialSelectedPlanCode: String? = null,
     onPreviewCheckout: ((BillingPlan) -> Unit)? = null,
     onRetryBilling: () -> Unit = {},
+    onOpenNetwork: (NetworkRefusal) -> Unit = {},
     onRestartCheckout: () -> Unit = {},
     onResumeCheckout: () -> Unit = {},
     onBack: () -> Unit,
@@ -92,7 +94,7 @@ internal fun SubscriptionScreen(
         return
     }
     account.connectionMessage?.takeUnless { demoMode }?.let {
-        SubscriptionConnectionScreen(account, state, onBack, onRetryBilling)
+        SubscriptionConnectionScreen(account, state, onBack, onRetryBilling, onOpenNetwork)
         return
     }
     val entryStep = subscriptionEntryStep(coreSetupReady, account.signedIn, demoMode)

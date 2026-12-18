@@ -11,9 +11,9 @@ import android.view.View.INVISIBLE
 import android.view.View.VISIBLE
 import android.widget.*
 import androidx.core.graphics.ColorUtils
-import com.product.ui.ProductNotice
 import kotlin.math.roundToInt
 import ru.govorun.keyboard.editor.KeyboardContextualEdit
+import ru.govorun.keyboard.editor.canUseTextTools
 import ru.govorun.keyboard.*
 import ru.govorun.keyboard.KeyboardHeader.CompactDrop
 import ru.govorun.keyboard.R
@@ -36,37 +36,50 @@ internal fun KeyboardHeader.updateVoiceControls() {
         }
     }
     val expanded = !floatingDock.collapsed
-    if (rail) panelMenu.dismissEdit()
+    if (rail) windows.dismissEdit()
     recordingBar.visibility = if (rail) VISIBLE else GONE
     val full = !floating && !compactMode
     val hasCommands = commandBar.hasCommands
-    val showCommands = full && commandBar.open && hasCommands
-    noticeWindow.update(noticeMessage) {
-        val colors = buttonStyle?.first ?: Appearance.palette(context)
-        ProductNotice.Style(colors.special, colors.text, KeyboardTypography.interfaceTypeface(context))
-    }
+    val history = editMode == KeyboardContextualEdit.UNDO || editMode == KeyboardContextualEdit.REDO
+    val hasRestore = holdingRestore || localAction?.restore == true
+    val toolsRequested = hasCommands && commandBar.mode.showTools(
+        automatic = commandBar.automaticEnabled && (ime as? KeyboardService)?.canUseTextTools() == true,
+        pending = commandBar.waitingForWords, shown = commandBar.visibility == VISIBLE,
+    )
+    val reserved = recovering || inlineAutofill.populated || localAction?.restore == false || swipeHint.text.isNotEmpty()
+    val palette = buttonStyle?.first ?: Appearance.palette(context)
+    val recover = recovering && !selection && !hasRestore
+    val hasWords = suggestions.populated && !selection && !recovering
+    val content = if (!full || rail) HeaderContent.INPUT else headerContent(
+        manual = toolsRequested && commandBar.manuallyOpen, tools = toolsRequested,
+        reserved = !recovering && reserved, words = hasWords,
+        restore = !selection && (hasRestore || recover), editHistory = history,
+        working = editMode == KeyboardContextualEdit.WORKING, toolBusy = toolsRequested && commandBar.showsProgress,
+        improve = editMode == KeyboardContextualEdit.SELECTED || editMode == KeyboardContextualEdit.TYPED,
+        paste = quickPasteEnabled && quickPasteOffer != null && !selection,
+    )
+    val showCommands = content == HeaderContent.TOOLS
+    if (showCommands) commandBar.update(true, palette)
+    commandBar.visibility = if (showCommands) VISIBLE else GONE
+    windows.updateNotice(notice?.message, notice?.action)
     val showAutofill = !floating && !rail && !recovering && !showCommands && inlineAutofill.populated
     inlineAutofill.visibility = if (showAutofill) VISIBLE else GONE
-    val showLocalAction = !floating && !rail && !showAutofill && !showCommands
-    val showSelectedEdit = showLocalAction && selection
-    val hasEditHistory = editMode == KeyboardContextualEdit.UNDO || editMode == KeyboardContextualEdit.REDO
-    val showRestore = if (compactMode) compactRestore && !hasEditHistory else showLocalAction && !showSelectedEdit && localAction?.restore == true
-    val showAlias = showLocalAction && !showSelectedEdit && full && localAction?.restore == false
-    aliasSuggestion.visibility = if (showAlias) VISIBLE else GONE
+    val showRestore = if (compactMode) compactRestore && !history else content == HeaderContent.RESTORE
+    restoreButton.isEnabled = !holdingRestore
     restoreButton.visibility = if (expanded && showRestore) VISIBLE else GONE
-    if (showRestore) restoreButton.contentDescription = localAction?.takeIf { it.restore }?.label ?: "Вернуть текст"
-    val showContextualEdit = !full || editMode != KeyboardContextualEdit.NONE
-    val showEdit = showContextualEdit && expanded && !showRecordingControls && !showRestore && (!showCommands || hasEditHistory)
-    compactEditButton.visibility = if (showEdit) VISIBLE else GONE
-    commandBar.visibility = if (showCommands) VISIBLE else GONE
-    buttonStyle?.first?.let { commandBar.update(full && !rail, it) }
-    candidateStrip.visibility = when {
-        !full || rail || showAutofill || showCommands || showAlias || showRestore || showSelectedEdit -> GONE
-        suggestions.populated -> VISIBLE
-        else -> INVISIBLE
+    if (showRestore && !holdingRestore) restoreButton.contentDescription =
+        localAction?.takeIf { it.restore }?.label ?: context.getString(R.string.keyboard_recover_text)
+    val showEdit = if (full) content == HeaderContent.EDIT else !showRecordingControls && !showRestore
+    compactEditButton.visibility = if (expanded && showEdit) VISIBLE else GONE
+    val free = full && !rail && !showAutofill && !selection && content == HeaderContent.INPUT
+    val showAlias = free && localAction?.restore == false
+    aliasSuggestion.visibility = if (showAlias) VISIBLE else GONE
+    // Keep an empty strip eligible for a swipe that supersedes a transient offer.
+    updateCandidateVisibility(free && !showAlias)
+    if (content == HeaderContent.PASTE || content == HeaderContent.EDIT && editMode == KeyboardContextualEdit.TYPED) {
+        candidateStrip.visibility = INVISIBLE
     }
-    candidateScroll.visibility = candidateStrip.visibility
-    candidatesContainer.visibility = candidateStrip.visibility
+    quickPasteButton.bind(quickPasteOffer.takeIf { content == HeaderContent.PASTE }, palette)
     val panelAction = context.getString(when {
         compactMode -> R.string.keyboard_expand_action
         showCommands -> R.string.keyboard_close_commands
@@ -74,9 +87,9 @@ internal fun KeyboardHeader.updateVoiceControls() {
     })
     if (collapseButton.contentDescription != panelAction) {
         collapseButton.contentDescription = panelAction
-        collapseButton.setImageResource(if (compactMode) R.drawable.ic_keyboard else R.drawable.ic_keyboard_tools)
+        collapseButton.setImageResource(if (compactMode) R.drawable.ic_keyboard else R.drawable.ic_keyboard_commands)
     }
-    collapseButton.visibility = if (expanded && (compactMode || full && hasCommands)) VISIBLE else GONE
+    collapseButton.visibility = if (expanded && (compactMode || full && hasCommands && !rail)) VISIBLE else GONE
     deleteButton.visibility = if (expanded && compactMode) VISIBLE else GONE
     editorActionButton.visibility = if (expanded && compactMode) VISIBLE else GONE
     editorActionButton.isEnabled = !active || canConfirm()
@@ -88,7 +101,7 @@ internal fun KeyboardHeader.updateVoiceControls() {
     val cancelling = recordingBar.cancelAnimating
     val waitingToStart = phase == VoicePhase.CONNECTING
     val suppressedCaption = cancelling || canConfirm() && recordingReleasePending
-    val voiceLabel = voiceCaption.text(phase, suppressedCaption, false)
+    val voiceLabel = voiceCaption.text(phase, suppressedCaption, false, processingDelayMs = 400L.takeIf { full })
     val compactProcessing = compactMode && phase == VoicePhase.PROCESSING &&
         voiceLabel.isNotEmpty() && !recordingBar.dropAnimating
     bird.view.visibility = if (recordingBar.dropAnimating || compactProcessing) INVISIBLE else VISIBLE
@@ -96,7 +109,13 @@ internal fun KeyboardHeader.updateVoiceControls() {
     cancelButton.isEnabled = !cancelling
     val caption = if (compactMode) "" else voiceLabel
     compactProgress.visibility = if (compactProcessing) VISIBLE else GONE
-    dictationButton.visibility = if (!compactMode && !showCommands && active && !cancelling) VISIBLE else GONE
+    val showCaption = !compactMode && !showCommands && active && !cancelling
+    val showIndicator = full && showCaption && caption.isNotEmpty() &&
+        (phase == VoicePhase.LISTENING || phase == VoicePhase.PROCESSING)
+    val showCompactEqualizer = compactMode && phase == VoicePhase.LISTENING && !suppressedCaption &&
+        !recordingBar.dropAnimating
+    recordingBar.setIndicator(phase.takeIf { showIndicator || showCompactEqualizer }, underBird = showCompactEqualizer)
+    dictationButton.visibility = if (showCaption && !showIndicator) VISIBLE else GONE
     if (!TextUtils.equals(dictationButton.text, caption)) dictationButton.text = caption
     if (!holding && !recordingBar.dropAnimating && voiceTouchOwner == null) returnBird()
     updateCancelCue()
@@ -127,6 +146,7 @@ internal fun KeyboardHeader.updateCancelCue() {
     val ink = ColorUtils.setAlphaComponent(captionInk, (Color.alpha(captionInk) * (1f - cue)).roundToInt())
     if (dictationButton.currentTextColor != ink) dictationButton.setTextColor(ink)
     buttonStyle?.first?.let { p ->
+        recordingBar.setIndicatorInk(ColorUtils.setAlphaComponent(p.muted, (Color.alpha(p.muted) * (1f - cue)).roundToInt()))
         val color = Appearance.mix(p.muted, captionInk, cue)
         if (cancelButton.imageTintList?.defaultColor != color) cancelButton.imageTintList = ColorStateList.valueOf(color)
     }
@@ -154,3 +174,17 @@ internal fun KeyboardHeader.setFloatingDock(enabled: Boolean, movable: Boolean, 
 internal fun KeyboardHeader.placeFloatingDock() { if (floating) floatingDock.place(floatingVertical) }
 
 internal fun KeyboardHeader.drawFloatingDockPreview(canvas: Canvas) { if (floating) floatingDock.drawPreview(canvas) }
+
+
+internal fun KeyboardHeader.updateCandidateVisibility(showRow: Boolean) {
+    val hasPreview = showRow && !recovering && swipeHint.text.isNotEmpty()
+    swipeHint.visibility = if (hasPreview) VISIBLE else INVISIBLE
+    candidateStrip.visibility = when {
+        !showRow -> GONE
+        hasPreview -> INVISIBLE
+        suggestions.populated -> VISIBLE
+        else -> INVISIBLE
+    }
+    candidateScroll.visibility = candidateStrip.visibility
+    candidatesContainer.visibility = candidateStrip.visibility
+}

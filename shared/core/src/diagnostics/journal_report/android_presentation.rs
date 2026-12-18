@@ -46,8 +46,14 @@ pub(crate) fn present(mut fields: Option<Fields<'_>>, outcome: Option<&str>, rea
             let label = lookup(support_catalog::LABELS, result).unwrap_or("локальный отказ");
             let mut chars=label.chars(); chars.next().map(|c|c.to_uppercase().to_string()+chars.as_str()).unwrap_or_default()
         };
+        // An insertion error can also mean the editor did not acknowledge the request.
+        // Without timing data there is no evidence that any fallback reached the field.
         let stage=if insertion {"Вставка"} else {"Стилизация"};
-        Some(format!("{stage}. {code}{label}. Использован исходный текст."))
+        if insertion {
+            Some(format!("{stage}. {code}{label}."))
+        } else {
+            Some(format!("{stage}. {code}{label}. Использован исходный текст."))
+        }
     } else if success && !skipped {Some("Стилизация выполнена.".into())} else { None };
     json!({"title":"Распознавание завершено",
         "details":detail,"shortSummary":null,"category":"Распознавание",

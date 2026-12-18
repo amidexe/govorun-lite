@@ -3,7 +3,6 @@ package ru.govorun.keyboard.suggestions
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ln1p
-import kotlin.math.tanh
 
 /** The frozen word correction model. Every proposed replacement is an id in the shared RUP. */
 internal class RussianCorrectionRanker(
@@ -12,15 +11,18 @@ internal class RussianCorrectionRanker(
     bytes: ByteArray,
     internal val conversation: RussianWordContext? = null,
     contextCorrectionBytes: ByteArray? = null,
-    private val standalone: CenteredRuntime? = null,
-    private val missingSpace: MissingSpaceLexicon? = null,
+    internal val standalone: CenteredRuntime? = null,
+    internal val missingSpace: MissingSpaceLexicon? = null,
     private val rescue: StandaloneConsensusRescue? = null,
     private val boundaryAbstention: BoundaryAbstention? = null,
     private val contextFallback: ShortContextFallback? = null,
     private val contextualRepeat: ContextualRepeatCorrection? = null,
     private val literalPreservation: LiteralPreservation? = null,
-    private val literalForms: RussianLiteralForms? = null,
+    internal val literalForms: RussianLiteralForms? = null,
     private val placeSpellings: RussianPlaceSpellings? = null,
+    internal val prepositions: RussianPrepositionBoundaries? = null,
+    internal val boundaryGrammar: RussianBoundaryGrammar? = null,
+    shortUsage: RussianShortUsage? = null,
 ) {
     private val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
     internal val threshold: Float
@@ -28,15 +30,18 @@ internal class RussianCorrectionRanker(
     internal val prices: FloatArray
     internal val means: FloatArray
     internal val scales: FloatArray
-    internal val first: Layer
-    internal val second: Layer
-    internal val final: Layer
-    private val search: RupPrefixSearch
-    private val tapCandidates: RussianTapCandidates
+    internal val first: RussianCorrectionLayer
+    internal val second: RussianCorrectionLayer
+    internal val final: RussianCorrectionLayer
+    internal val search: RupPrefixSearch
+    private val nameBoundaries: RussianNameBoundaries?
+    internal val tapCandidates: RussianTapCandidates
     internal val boundaries: RussianBoundaryRecovery
     internal val shortTaps: RussianShortTapCorrection
+    internal val shortNeighbors = if (shortUsage != null && literalForms != null)
+        RussianShortNeighbors(this, shortUsage, literalForms) else null
     private val shortContext: RussianContextCorrection?
-    private val unknownWords = RussianUnknownWordCorrection(dictionary, context, conversation, standalone, placeSpellings)
+    internal val unknownWords = RussianUnknownWordCorrection(dictionary, context, conversation, standalone, placeSpellings)
 
     init {
         require(bytes.size in HEADER..8_388_608 && data.int == 0x31525552 && data.int == 1)
@@ -62,6 +67,7 @@ internal class RussianCorrectionRanker(
         second = layer(32, 16)
         final = layer(16, 1)
         search = dictionary.prefixSearch()
+        nameBoundaries = boundaryGrammar?.let { RussianNameBoundaries(dictionary, it, search, ::plausibleOneKeyEdit) }
         tapCandidates = dictionary.tapCandidates()
         shortContext = if (conversation != null && contextCorrectionBytes != null) {
             try {
@@ -70,42 +76,71 @@ internal class RussianCorrectionRanker(
                 null
             }
         } else null
-        boundaries = RussianBoundaryRecovery(dictionary, context, conversation, search)
+        boundaries = RussianBoundaryRecovery(dictionary, context, conversation, search,
+            isSeparatedNegative = { exactNegativeSplit(it) != null },
+            unlistedFragment = { unlistedSpelling(it, verifyFragments = true, protectPlaces = true) },
+            plausibleOneKeyEdit = ::plausibleOneKeyEdit)
         shortTaps = RussianShortTapCorrection(dictionary, context, conversation, tables, literalForms, placeSpellings, standalone)
     }
 
     private fun floats(size: Int) = FloatArray(size) { data.float.also { require(it.isFinite()) } }
-    private fun layer(input: Int, output: Int) = Layer(floats(input * output), floats(output))
-
-    internal class Layer(private val weights: FloatArray, private val bias: FloatArray) {
-        fun apply(input: FloatArray, output: FloatArray, activate: Boolean) {
-            for (j in output.indices) {
-                var sum = 0f
-                for (i in input.indices) sum += input[i] * weights[i * output.size + j]
-                val value = sum + bias[j]
-                output[j] = if (activate) tanh(value) else value
-            }
-        }
-    }
+    private fun layer(input: Int, output: Int) = RussianCorrectionLayer(floats(input * output), floats(output))
 
     fun unlistedSpelling(raw: String, verifyFragments: Boolean = false, protectPlaces: Boolean = false): Boolean =
+        absentFromLexicon(raw, verifyFragments, protectPlaces) && standalone?.attestedSpelling(raw) == false
+
+    internal fun absentFromLexicon(raw: String, verifyFragments: Boolean, protectPlaces: Boolean): Boolean =
         (!protectPlaces || placeSpellings?.get(raw) == null) && dictionary.contextId(raw) == null && tables.evidence(raw, -1) and 1 == 0 &&
-        literalForms?.protects(raw, verifyFragments) == false && standalone?.attestedSpelling(raw) == false
+        literalForms?.protects(raw, verifyFragments) == false
 
     internal fun negativeFlags(raw: String): Int {
         if (raw.length !in 4..32 || !raw.startsWith("не")) return 0
         return dictionary.contextId(raw.substring(2))?.let { data.get(HEADER + it).toInt() } ?: 0
     }
 
+    fun nameSpaceSplit(surface: String, cases: RussianCaseCompletions?, yo: RussianYoSpellings?, expired: () -> Boolean): String? =
+        if (cases == null) null else nameBoundaries?.find(surface, cases, yo, expired) {
+            unlistedSpelling(it, verifyFragments = true, protectPlaces = true)
+        }
+
+    fun addressSpaceSplit(surface: String, cases: RussianCaseCompletions?, expired: () -> Boolean): String? =
+        boundaries.addressSpaceSplit(surface, cases, boundaryGrammar, expired)
+
+    fun grammaticalSpaceSplit(surface: String, cases: RussianCaseCompletions?, expired: () -> Boolean): String? =
+        boundaries.grammaticalCorrection(surface, cases, boundaryGrammar, expired)
+
+    fun grammaticalCorrection(surface: String, cases: RussianCaseCompletions?, expired: () -> Boolean,
+        wholeWord: () -> String?): String? =
+        boundaries.grammaticalCorrection(surface, cases, boundaryGrammar, expired, wholeWord)
+
+    internal fun plausibleOneKeyEdit(raw: String, spelling: String): Boolean {
+        if (raw.length != spelling.length) return true
+        val first = raw.indices.firstOrNull { raw[it] != spelling[it] } ?: return true
+        if (first < raw.lastIndex && raw[first + 1] == spelling[first] && raw[first] == spelling[first + 1]) return true
+        return dictionary.adjacentKeys(raw[first], spelling[first]) != false
+    }
+
+    fun editedSpacePair(surface: String, history: List<String>, expired: () -> Boolean): RussianBoundaryRecovery.EditedPair? {
+        val raw = TypedLexicon.key(surface)
+        if (raw.length !in 7..18 || raw.any { it !in 'а'..'я' } || expired() ||
+            !unlistedSpelling(raw, verifyFragments = true, protectPlaces = true)) return null
+        val previous = history.lastOrNull()?.let(dictionary::contextId)
+        val phrase = boundaries.editedPair(surface, raw, previous, expired) ?: return null
+        if (!phrase.supportedByContext) return phrase
+        val competing = search.find(raw, 1, 16, 8_000, expired)
+        if (expired()) return null
+        return if (!competing.complete || competing.hits.any { it.count >= 15 })
+            phrase.copy(supportedByContext = false) else phrase
+    }
+
     /** A phrase can rank well without being safe to insert when the user finishes a single word. */
     fun resolveProposedSplit(surface: String, phrase: String, taps: List<List<TypedLexicon.TapOption>>,
         expired: () -> Boolean): String? {
+        if (expired()) return null
         val raw = TypedLexicon.key(surface)
-        if (expired() || dictionary.contextId(raw) != null || tables.evidence(raw, -1) and 1 != 0) return null
-        if (raw.startsWith("не") && phrase.equals("не " + surface.substring(2), ignoreCase = true)) {
-            val flags = negativeFlags(raw)
-            if (flags and SEPARATE_NEGATIVE != 0 && flags and JOINED_NEGATIVE == 0) return phrase
-        }
+        if (raw.startsWith("не") && phrase.equals("не " + surface.substring(2), ignoreCase = true) &&
+            exactNegativeSplit(surface) != null) return phrase
+        if (dictionary.contextId(raw) != null || tables.evidence(raw, -1) and 1 != 0) return null
         if (raw.length !in 4..14 || taps.size != raw.length || !unlistedSpelling(raw, protectPlaces = true)) return null
         // A single extra final tap can also look like a separate one-letter word.
         if (surface.last().equals(surface[surface.lastIndex - 1], ignoreCase = true)) {
@@ -122,12 +157,63 @@ internal class RussianCorrectionRanker(
     private fun corroboratedSpelling(word: String): Boolean = literalForms?.isCaseMarked(word) == false &&
         (literalForms.protects(word) || standalone?.repeatedlyObserved(word) == true)
 
+    fun measuredNeighborPair(surface: String, history: List<String>, taps: List<List<TypedLexicon.TapOption>>,
+        counts: RussianContextCounts?, allowed: (String) -> Boolean, expired: () -> Boolean,
+        offer: ((String) -> Unit)? = null, cases: RussianCaseCompletions? = null): String? {
+        val raw = TypedLexicon.key(surface)
+        if (raw.length !in 5..14 || raw.any { it !in 'а'..'я' } ||
+            surface.drop(1).any(Char::isUpperCase) || taps.size != raw.length || expired() ||
+            dictionary.contextId(raw) != null || tables.evidence(raw, -1) and 1 != 0 ||
+            placeSpellings?.get(raw) != null || literalForms?.isCaseMarked(raw) == true ||
+            exactNegativeSplit(raw) != null) return null
+        if (taps.indices.any { i -> taps[i].none { it.letter.lowercaseChar() == surface[i].lowercaseChar() } }) return null
+        val literal = standalone?.spellingPrior(raw) ?: return null
+        if (literal.reference != 0) return null
+        val observed = maxOf(literal.conversation, literal.corpus)
+        // The form filter can match a typo. A recorded continuation can corroborate both slips.
+        val needsContext = observed > 0.0 || literalForms?.protects(raw, verifyFragments = true) == true
+        val last = history.lastOrNull()?.let(dictionary::contextId)
+        if (needsContext && last == null) return null
+        val first = history.getOrNull(history.lastIndex - 1)?.let(dictionary::contextId)
+        fun support(id: Int) = if (last == null) 0L else maxOf(context.correctionSupport(first, last, id),
+            conversation?.correctionSupport(first, last, id) ?: 0L)
+
+        val alignment = unknownWords.alignmentCost(raw, taps)
+        val candidate = tapCandidates.adjacentPair(raw, expired) { id, word ->
+            if (!allowed(word)) Double.NEGATIVE_INFINITY else
+                unknownWords.languageScore(dictionary.frequency(id), support(id)) - .09 * alignment(TypedLexicon.key(word))
+        } ?: return null
+        if (!corroboratedSpelling(candidate) || expired()) return null
+        val id = dictionary.contextId(candidate) ?: return null
+        val evidence = support(id)
+        if (needsContext && (evidence < MIN_PAIR_SUPPORT || ln1p(evidence.toDouble()) < observed + 1.4)) return null
+        // The early path must not bypass the ordinary protection for inflected words.
+        if (needsContext && context.preservesRareLiteral(raw, candidate, history, literalForms, conversation)) return null
+        val longContext = history.size >= 2 && counts?.hasLongContext(history, id) == true
+        val swaps = dictionary.adjacentTranspositions(raw, expired)
+        if (expired()) return null
+        if (swaps.any { it != id && support(it) > 0 && counts?.hasLongContext(history, it) == true }) return null
+        if (!longContext) {
+            // An unsupported pair should not outrank a credible single transposition.
+            val floor = if (evidence == 0L) MIN_NEIGHBOR_FREQUENCY else dictionary.frequency(id)
+            if (swaps.any { it != id && dictionary.frequency(it) >= floor }) return null
+            if (last != null) {
+                val minimum = maxOf(MIN_PAIR_SUPPORT, evidence + 1)
+                if (context.supportsGap(raw, first, last, minimum, expired, allowSlip = evidence == 0L) ||
+                    conversation?.supportsGap(raw, first, last, minimum, expired, allowSlip = evidence == 0L) == true) return null
+            }
+        }
+        if (expired()) return null
+        if (id in swaps && longContext && !supportsDuplicateRemoval(raw, history, counts)) return candidate
+        if (!competingEdit(raw, id, evidence, longContext, expired, ::support,
+                history, counts, alignment, id in swaps, cases = cases.takeIf { swaps.isEmpty() })) return candidate
+        offer?.invoke(candidate)
+        return null
+    }
+
     fun alternatives(surface: String, taps: List<List<TypedLexicon.TapOption>>, expired: () -> Boolean):
         List<RussianTapCandidates.Alternative> {
-        val raw = TypedLexicon.key(surface)
-        if (expired() || raw.length !in RussianTapCandidates.MIN..RussianTapCandidates.MAX ||
-            surface.drop(1).any(Char::isUpperCase) || raw.any { it !in 'а'..'я' } ||
-            !unlistedSpelling(raw)) return emptyList()
+        val raw = alternativeKey(surface, expired) ?: return emptyList()
         return tapCandidates.alternatives(raw, unknownWords.alignmentCost(raw, taps), expired)
     }
 
@@ -152,7 +238,12 @@ internal class RussianCorrectionRanker(
 
     fun replacement(surface: String, history: List<String>, neighbors: List<Char?> = emptyList(),
         recoverEditedTriples: Boolean = true, taps: List<List<TypedLexicon.TapOption>> = emptyList(),
-        rapidPair: Boolean = false, expired: () -> Boolean = { false }): String? {
+        rapidPair: Boolean = false, expired: () -> Boolean = { false }): String? =
+        replacement(surface, history, neighbors, recoverEditedTriples, taps, rapidPair, false, expired)
+
+    fun replacement(surface: String, history: List<String>, neighbors: List<Char?>,
+        recoverEditedTriples: Boolean, taps: List<List<TypedLexicon.TapOption>>,
+        rapidPair: Boolean, rapidRun: Boolean, expired: () -> Boolean): String? {
         val raw = TypedLexicon.key(surface)
         // On a space press the worker may still be ranking. Check a bounded set of measured keys first.
         if (!recoverEditedTriples && raw.length == 3) {
@@ -174,9 +265,18 @@ internal class RussianCorrectionRanker(
                 val direct = dictionary.measuredSubstitution(raw, taps, single, selected, standalone,
                     { nearby.value }, expired)
                 if (direct != null) return direct
+                if (selected == null && recoverEditedTriples && rapidRun && history.isNotEmpty() && !expired()) {
+                    extraTap(raw, history, taps, single, expired)?.let { return it }
+                }
             }
         }
-        if (selected != null && !selected.equals(surface, ignoreCase = true)) return selected
+        if (selected != null && !selected.equals(surface, ignoreCase = true)) {
+            // Only recheck the measured single-key path. Short-context and text-only
+            // decisions have no corresponding touch evidence to override.
+            if (raw.length in 5..12 && taps.size == raw.length && surface.drop(1).none(Char::isUpperCase) &&
+                preserveObservedSubstitution(raw, selected, history)) return null
+            return selected
+        }
         val short = shortTaps.dominantNeighbor(surface, history, taps, expired)
             ?: if (recoverEditedTriples && selected == null) shortTaps.singleSlip(surface, taps, expired) else null
         if (short != null || selected != null || !recoverEditedTriples || expired() ||
@@ -185,7 +285,26 @@ internal class RussianCorrectionRanker(
         val measured = tapCandidates.threeMeasuredSlips(raw, taps, expired, ::corroboratedSpelling) { nearby.value }
         if (measured != null || expired()) return measured
         return unknownWords.decodeUnknown(raw, history, taps, nearby.value,
-            { alignment -> tapCandidates.alternatives(raw, alignment, expired) }, ::corroboratedSpelling, expired)
+            tapCandidates, ::corroboratedSpelling, rapidRun, expired)
+    }
+
+    private fun outweighsObserved(frequency: Int, observed: Double) =
+        frequency >= 250 && ln1p(frequency.toDouble()) > observed + 4.0
+
+    // An attested spelling outside the main dictionary should not lose to a weak one-key guess.
+    private fun preserveObservedSubstitution(raw: String, candidate: String, history: List<String>): Boolean {
+        if (raw.length != candidate.length) return false
+        val key = TypedLexicon.key(candidate)
+        if (raw.indices.count { raw[it] != key[it] } != 1 || dictionary.contextId(raw) != null) return false
+        val prior = standalone?.spellingPrior(raw) ?: return false
+        val observed = maxOf(prior.conversation, prior.corpus)
+        if (observed <= 0.0) return false
+        val id = dictionary.contextId(candidate) ?: return false
+        if (outweighsObserved(dictionary.frequency(id), observed)) return false
+        val last = history.lastOrNull()?.let(dictionary::contextId) ?: return true
+        val first = history.getOrNull(history.lastIndex - 1)?.let(dictionary::contextId)
+        return context.correctionSupport(first, last, id) < MIN_PAIR_SUPPORT &&
+            (conversation?.correctionSupport(first, last, id) ?: 0L) < MIN_PAIR_SUPPORT
     }
 
     private fun rankedReplacement(surface: String, raw: String, history: List<String>, neighbors: List<Char?>,
@@ -214,8 +333,7 @@ internal class RussianCorrectionRanker(
                 val proposal = unknownWords.reducedVowels(raw) ?: if (raw.length >= 6 && !expired())
                     unknownWords.adjacentSpelling(raw, taps, oneEdit) else null
                 val frequency = proposal?.let(dictionary::contextId)?.let(dictionary::frequency) ?: 0
-                if (proposal != null && frequency >= 250 &&
-                    kotlin.math.ln1p(frequency.toDouble()) > maxOf(prior.conversation, prior.corpus) + 4.0 &&
+                if (proposal != null && outweighsObserved(frequency, maxOf(prior.conversation, prior.corpus)) &&
                     !expired()) return proposal
             }
         }
@@ -372,6 +490,7 @@ internal class RussianCorrectionRanker(
     }
 
     companion object {
+        private const val MIN_PAIR_SUPPORT = 24L
         private const val HEADER = 56
         internal const val FEATURES = 23
         internal const val SEPARATE_NEGATIVE = 4

@@ -42,12 +42,28 @@ internal fun SharedPreferences.Editor.setRecordingHaze(level: RecordingHaze) =
 
 /** Separate the toolbar from the key area with a tone from the keyboard palette. */
 internal fun keyboardToolbarTint(palette: Palette, contours: Boolean): Int =
-    if (contours) Color.TRANSPARENT else ColorUtils.setAlphaComponent(palette.text, 24)
+    if (contours || palette.background == Color.BLACK) Color.TRANSPARENT else ColorUtils.setAlphaComponent(palette.text, 24)
 
 internal fun keyboardRecordingSurface(start: Int, end: Int?, foreground: Int, tint: Int): Int {
     val first = ColorUtils.compositeColors(tint, start)
     val last = end?.let { ColorUtils.compositeColors(tint, it) } ?: return first
     return if (ColorUtils.calculateContrast(foreground, last) < ColorUtils.calculateContrast(foreground, first)) last else first
+}
+
+internal fun keyboardRecordingHazeColor(palette: Palette, light: Boolean): Int {
+    val accent = palette.accent
+    if (!palette.coloredContrast && !light) return accent
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(accent, hsl)
+    if (palette.coloredContrast) {
+        // Keep the accent hue visible after blending with the neutral background.
+        hsl[1] = hsl[1].coerceAtLeast(.50f)
+        hsl[2] = .52f
+    } else {
+        // A light Enter color on a light surface needs more tonal distance to show the wave.
+        hsl[2] = (hsl[2] - .19f).coerceAtLeast(minOf(.30f, hsl[2]))
+    }
+    return ColorUtils.HSLToColor(hsl)
 }
 
 internal class KeyboardRecordingLight(private val invalidate: () -> Unit) {
@@ -70,21 +86,14 @@ internal class KeyboardRecordingLight(private val invalidate: () -> Unit) {
     private var speechFrom = 0f
     private var speechAt = 0L
 
-    data class Style(val color: Int, val surface: Int, val foreground: Int, val birdInk: Int, val haze: RecordingHaze)
+    data class Style(val palette: Palette, val surface: Int, val foreground: Int, val birdInk: Int, val haze: RecordingHaze)
 
     fun render(visible: Boolean, next: Style, now: Long, listening: Boolean = visible): Int {
         val styleChanged = style != next
         if (styleChanged) {
             style = next
             val light = Color.luminance(next.surface) >= LIGHT_RECORDING_SURFACE_LUMINANCE
-            // A light Enter color on a light surface needs more tonal distance to show the wave.
-            // Keep the hue and saturation from Enter so the highlight belongs to the same theme.
-            waveColor = if (light) {
-                val hsl = FloatArray(3)
-                ColorUtils.colorToHSL(next.color, hsl)
-                hsl[2] = (hsl[2] - .19f).coerceAtLeast(minOf(.30f, hsl[2]))
-                ColorUtils.HSLToColor(hsl)
-            } else next.color
+            waveColor = keyboardRecordingHazeColor(next.palette, light)
             val transparent = ColorUtils.setAlphaComponent(waveColor, 0)
             val colors = intArrayOf(transparent, waveColor, transparent)
             wash = LinearGradient(0f, -1f, 0f, 1f, colors, null, Shader.TileMode.CLAMP)
@@ -95,7 +104,11 @@ internal class KeyboardRecordingLight(private val invalidate: () -> Unit) {
                 PorterDuff.Mode.DST_IN,
             )
             val birdContrast = minOf(3.0, ColorUtils.calculateContrast(next.birdInk, next.surface))
-            var safeAlpha = if (light) 255 else 220
+            var safeAlpha = when {
+                next.palette.coloredContrast -> 156
+                light -> 255
+                else -> 220
+            }
             while (safeAlpha > 0) {
                 val peak = blend(next.surface, safeAlpha)
                 if (ColorUtils.calculateContrast(next.foreground, peak) >= 4.5 &&

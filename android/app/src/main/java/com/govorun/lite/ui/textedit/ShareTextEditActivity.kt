@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import com.govorun.lite.ui.StylizationActivity
+import com.govorun.lite.ui.SettingsActivity
 
 /** Receives plain text from the Android share sheet. */
 class ShareTextEditActivity : ComponentActivity() {
@@ -25,7 +26,7 @@ class ShareTextEditActivity : ComponentActivity() {
         session = work
         enableEdgeToEdge()
         setContent {
-            ManualTextEditPanel(work, shared = true, ::finish) {
+            ManualTextEditPanel(work, shared = true, close = ::finish, openNetwork = { SettingsActivity.openNetwork(this, it) }) {
                 startActivity(Intent(this, StylizationActivity::class.java))
             }
         }

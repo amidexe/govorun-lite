@@ -6,9 +6,10 @@ internal object RecognitionDiagnosticReport {
     private val labels = listOf("Примеры и контрольные суммы", "Загрузка модели",
         "Первое распознавание", "Повторное распознавание", "Длинная запись")
 
-    /** The lines people paste into chats; the details below stay as they are. */
-    fun summary(version: String, device: String, accelerator: String, speed: String) =
+    /** The lines people paste into chats; the diagnostic details follow below. */
+    fun summary(version: String, device: String, accelerator: String, speed: String, method: String? = null) =
         "Говорун $version — тест скорости распознавания на Android\n$device · $accelerator — $speed\n" +
+            (method?.let { "Методика: $it\n" } ?: "") +
             "Во столько раз распознавание быстрее самой речи. Голосовой ввод на русском без интернета: govorun.club"
 
     fun render(system: String, state: String, stage: String, result: String = "", summary: String = ""): String {

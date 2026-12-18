@@ -1,10 +1,14 @@
 package com.govorun.lite.settings
 
 import android.content.Context
+import com.govorun.lite.model.settings.MicrophoneMode
+import com.govorun.lite.util.MicrophonePrefs
 import org.json.JSONObject
+import com.govorun.lite.model.settings.BirdClipboardMode
 import com.govorun.lite.model.settings.SettingsChange
 import com.govorun.lite.transcriber.OfflineTranscriber
 import com.govorun.lite.settings.SettingsPreferences
+import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.HomePreferences
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.util.VolumeKeyPrefs
@@ -34,16 +38,20 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
             is SettingsChange.SetRecordingMode -> RecordingModePrefs.write(context, change.value)
             is SettingsChange.SetHaptics -> Prefs.setHapticsEnabled(context, change.enabled)
             is SettingsChange.SetVolumeKey -> VolumeKeyPrefs.setEnabled(context, change.enabled)
+            is SettingsChange.SetVolumeDoublePress -> VolumeKeyPrefs.setDoublePressEnabled(context, change.enabled)
+            is SettingsChange.SetLegacyBirdOptIn -> DictationSurfaceSettings.setLegacyBirdOptIn(context, change.enabled)
             is SettingsChange.SetButtonHoldPlain -> RecordingModePrefs.setHoldPlain(context, change.plain)
             is SettingsChange.SetVolumeHoldPlain -> RecordingModePrefs.setHoldPlain(context, change.plain)
             is SettingsChange.SetPositionLocked -> Prefs.setBubblePositionLocked(context, change.enabled)
-            is SettingsChange.SetHeadsetMicrophone -> com.govorun.lite.util.MicrophonePrefs.setHeadset(context, change.enabled)
+            is SettingsChange.SetHeadsetMicrophone -> MicrophonePrefs.setMode(context, change.mode)
+            is SettingsChange.SetPauseMediaForDictation -> MicrophonePrefs.setPauseMedia(context, change.enabled)
             is SettingsChange.SetPause -> Prefs.setPauseLength(context, change.value)
             is SettingsChange.SetVoiceMarkerMode -> VoiceMarkerPrefs.write(context, change.mode)
             is SettingsChange.SetHideInSearch -> Prefs.setHideInSearchEnabled(context, change.enabled)
             is SettingsChange.SetBirdSelectionEdit -> Prefs.setBirdSelectionEdit(context, change.enabled)
             is SettingsChange.SetKeepScreenOn -> Prefs.setKeepScreenOnEnabled(context, change.enabled)
             is SettingsChange.SetCopyBirdDictationOnFailure -> BirdClipboardPreferences.setEnabled(context, change.enabled)
+            is SettingsChange.SetBirdClipboardMode -> BirdClipboardPreferences.setMode(context, change.mode)
             is SettingsChange.SetRememberLastDictation ->
                 com.govorun.lite.service.LastDictation.setEnabled(context, change.enabled)
             is SettingsChange.SetModelUnloadMinutes -> OfflineTranscriber.setModelUnloadMinutes(context, change.minutes)
@@ -69,7 +77,8 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
         Prefs.setHapticsEnabled(context, false)
         Prefs.setHideInSearchEnabled(context, false)
         Prefs.resetBubbleY(context)
-        com.govorun.lite.util.MicrophonePrefs.setHeadset(context, true)
+        MicrophonePrefs.setMode(context, MicrophoneMode.HEADSET)
+        MicrophonePrefs.setPauseMedia(context, true)
         Prefs.setPauseLength(context, Prefs.PAUSE_DEFAULT)
         HomePreferences.setShowDictionaryOnHome(
             context,
@@ -77,6 +86,7 @@ internal class AndroidSettingsPreferences(context: Context) : SettingsPreference
         )
         Prefs.setKeepScreenOnEnabled(context, false)
         BirdClipboardPreferences.setEnabled(context, false)
+        BirdClipboardPreferences.setMode(context, BirdClipboardMode.INSERT)
         com.govorun.lite.service.LastDictation.setEnabled(context, false)
         Prefs.setAutoStopMinutes(context, Prefs.AUTO_STOP_DEFAULT)
         OfflineTranscriber.setModelUnloadMinutes(context, 0)

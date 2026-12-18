@@ -19,16 +19,10 @@ import java.nio.ByteOrder
  * Offline ASR using GigaAM v4 E2E RNN-T on ONNX Runtime.
  * Shares a single CPU recognizer across all dictation entry points in this process.
  */
-class OfflineTranscriber private constructor(
-    private val context: Context,
-    private val diagnosticRecognizer: GigaAmRecognizer? = null,
-) : Transcriber {
-    val activeProvider get() = provider
-    private var diagnosticClosed = false
+class OfflineTranscriber private constructor(private val context: Context) : Transcriber {
 
     companion object {
         private const val TAG = "OfflineTranscriber"
-        private val provider = "cpu"
         private val retentionLock = Any()
         private val modelLock = Any()
         private val idleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -48,8 +42,7 @@ class OfflineTranscriber private constructor(
 
         // Called on the benchmark worker. Do not transfer a newly allocated native
         // resource across a cancellable dispatcher boundary before the caller owns it.
-        internal fun createDiagnostic(context: Context): OfflineTranscriber =
-            OfflineTranscriber(context.applicationContext, buildRecognizer(context))
+        internal fun createDiagnostic(context: Context): GigaAmRecognizer = buildRecognizer(context)
 
         // Session owners enter on an IO worker. Retention alone never loads a model.
         internal inline fun <T> withModelSession(block: () -> T): T {
@@ -120,15 +113,6 @@ class OfflineTranscriber private constructor(
         }
     }
 
-    internal fun closeDiagnostic() {
-        synchronized(this) {
-            if (!diagnosticClosed) {
-                diagnosticClosed = true
-                diagnosticRecognizer?.close()
-            }
-        }
-    }
-
     override suspend fun transcribe(
         pcmData: ByteArray,
         rate: Int,
@@ -152,13 +136,7 @@ class OfflineTranscriber private constructor(
         val buf = ByteBuffer.wrap(pcmData).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val samples = FloatArray(buf.remaining()) { buf.get().toFloat() / 32768f }
 
-        val diagnostic = diagnosticRecognizer
-        val transcript = if (diagnostic == null) {
-            useRecognizer(context) { it.decode(samples, withWords) }
-        } else synchronized(this@OfflineTranscriber) {
-            check(!diagnosticClosed)
-            diagnostic.decode(samples, withWords)
-        }
+        val transcript = useRecognizer(context) { it.decode(samples, withWords) }
         val text = transcript.text
 
         // Privacy: log only the length, never the recognised text content.

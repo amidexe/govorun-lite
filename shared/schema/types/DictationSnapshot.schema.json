@@ -159,6 +159,10 @@
     "permissions": {
       "$ref": "#/definitions/Permissions"
     },
+    "playBluetoothSounds": {
+      "type": "boolean",
+      "x-serde-omitted": true
+    },
     "playSounds": {
       "type": "boolean"
     },

@@ -50,7 +50,8 @@ impl Client {
             return Err(Error::InvalidRequest);
         }
         let mut roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        // Use the public trust roots and add a test CA only when supplied at build time.
+        // Only a build for the local test stand (scripts/stand in the private repository) is compiled with the
+        // stand's own CA; every other build trusts the public roots alone.
         if let Some(hex) = option_env!("GOVORUN_STYLES_TEST_CA_DER_HEX") {
             roots
                 .add(rustls::pki_types::CertificateDer::from(decode_hex(hex)?))

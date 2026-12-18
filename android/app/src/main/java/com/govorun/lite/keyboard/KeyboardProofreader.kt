@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.inputmethod.EditorInfo
 import com.govorun.lite.model.stylization.StylizationClientOutcome
 import com.govorun.lite.model.stylization.StylizationFallbackReason
+import com.govorun.lite.model.stylization.StylizationResult
 import com.govorun.lite.model.stylization.StylizationSkipReason
 import com.govorun.lite.shared.SharedDictationRules
 import com.govorun.lite.stylization.ManualTextStyles
@@ -41,16 +42,7 @@ internal class KeyboardProofreader(context: Context) {
             deliver(TextImprovementResult(TextImprovementStatus.FAILED))
             return
         }
-        val status = when {
-            result.skipReason == StylizationSkipReason.SHORT_PHRASE -> TextImprovementStatus.TOO_SHORT
-            result.fallbackReason == StylizationFallbackReason.TEXT_TOO_LONG -> TextImprovementStatus.TOO_LONG
-            result.fallbackReason == StylizationFallbackReason.NO_CHANGE -> TextImprovementStatus.UNCHANGED
-            result.skipReason != null || result.fallbackReason == StylizationFallbackReason.TERMS_UPDATE_REQUIRED ->
-                TextImprovementStatus.UNAVAILABLE
-            result.usedFallback -> TextImprovementStatus.FAILED
-            result.text == text -> TextImprovementStatus.UNCHANGED
-            else -> TextImprovementStatus.OK
-        }
+        val status = result.keyboardEditStatus(text)
         var accepted = false
         try {
             accepted = deliver(TextImprovementResult(status, result.text.takeIf { status == TextImprovementStatus.OK }))
@@ -60,6 +52,35 @@ internal class KeyboardProofreader(context: Context) {
                     if (accepted) StylizationClientOutcome.DELIVERED else StylizationClientOutcome.INSERTION_FAILED,
                     result.latencyBucket)
             }
+        }
+    }
+}
+
+internal fun StylizationResult.keyboardEditStatus(source: String): TextImprovementStatus {
+    if (skipReason == StylizationSkipReason.SHORT_PHRASE) return TextImprovementStatus.TOO_SHORT
+    if (skipReason != null) return TextImprovementStatus.UNAVAILABLE
+    // Failures also carry the original text. Check the outcome before comparing the two strings.
+    return when (fallbackReason) {
+        StylizationFallbackReason.NO_CHANGE -> TextImprovementStatus.UNCHANGED
+        StylizationFallbackReason.TEXT_TOO_LONG -> TextImprovementStatus.TOO_LONG
+        StylizationFallbackReason.OFFLINE -> TextImprovementStatus.OFFLINE
+        StylizationFallbackReason.TRANSPORT_FAILED -> TextImprovementStatus.CONNECTION_FAILED
+        StylizationFallbackReason.SERVER_TIMEOUT -> TextImprovementStatus.TIMEOUT
+        StylizationFallbackReason.SERVER_BUSY -> TextImprovementStatus.BUSY
+        StylizationFallbackReason.SERVICE_UNAVAILABLE, StylizationFallbackReason.SERVER_UNAVAILABLE ->
+            TextImprovementStatus.SERVICE_UNAVAILABLE
+        StylizationFallbackReason.INVALID_RESPONSE -> TextImprovementStatus.INVALID_RESPONSE
+        StylizationFallbackReason.TERMS_UPDATE_REQUIRED, StylizationFallbackReason.NOT_CONFIGURED,
+        StylizationFallbackReason.ACCOUNT_STATE_CHANGED -> TextImprovementStatus.UNAVAILABLE
+        StylizationFallbackReason.STYLE_PASS_RESERVE_EMPTY, StylizationFallbackReason.STYLE_PASS_RECOVERY_PENDING ->
+            TextImprovementStatus.NOT_READY
+        StylizationFallbackReason.REQUEST_FAILED, StylizationFallbackReason.STYLE_PASS_ISSUE_FAILED ->
+            TextImprovementStatus.FAILED
+        null -> when {
+            usedFallback -> TextImprovementStatus.FAILED
+            text.isBlank() -> TextImprovementStatus.INVALID_RESPONSE
+            text.trim() == source.trim() -> TextImprovementStatus.UNCHANGED
+            else -> TextImprovementStatus.OK
         }
     }
 }

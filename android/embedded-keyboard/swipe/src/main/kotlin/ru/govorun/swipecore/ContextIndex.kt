@@ -46,21 +46,9 @@ internal class ContextIndex(path: File, words: File, wordCount: Int) {
         if (keyOffset(0) != 0 || pairOffset(0) != 0 || keyOffset(rows) != keyBytes || pairOffset(rows) != pairCount) {
             throw IOException("Context index endpoints")
         }
-        for (row in 0 until rows) {
-            val start = keyOffset(row)
-            val end = keyOffset(row + 1)
-            val first = pairOffset(row)
-            val last = pairOffset(row + 1)
-            if (start < 0 || end <= start || end > keyBytes || first < 0 || last <= first || last > pairCount) {
-                throw IOException("Context index row")
-            }
-            if (row > 0 && compareKeys(keyOffset(row - 1), start, start, end) >= 0) throw IOException("Context key order")
-            var previousId = -1
-            for (pair in first until last) {
-                val id = wordId(pair)
-                if (id <= previousId || id >= wordCount || boostByte(pair) !in 1..254) throw IOException("Context pair order or value")
-                previousId = id
-            }
+        val entries = data.duplicate().apply { position(HEADER_BYTES) }.slice()
+        if (!SwipeIndexValidation.contextRows(entries, rows, keyBytes, wordCount)) {
+            throw IOException("Invalid context index rows")
         }
     }
 
@@ -69,14 +57,6 @@ internal class ContextIndex(path: File, words: File, wordCount: Int) {
     private fun wordId(pair: Int) = data.getInt(pairs + RECORD_BYTES * pair)
     private fun boostByte(pair: Int) = data.get(pairs + RECORD_BYTES * pair + 4).toInt() and 255
     private fun keyByte(offset: Int) = data.get(keys + offset).toInt() and 255
-
-    private fun compareKeys(first: Int, firstEnd: Int, second: Int, secondEnd: Int): Int {
-        for (i in 0 until minOf(firstEnd - first, secondEnd - second)) {
-            val diff = keyByte(first + i) - keyByte(second + i)
-            if (diff != 0) return diff
-        }
-        return (firstEnd - first) - (secondEnd - second)
-    }
 
     private fun compareKey(row: Int, key: ByteArray): Int {
         val start = keyOffset(row)

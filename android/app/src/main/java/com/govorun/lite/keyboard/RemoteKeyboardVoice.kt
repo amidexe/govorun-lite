@@ -99,6 +99,8 @@ internal class RemoteKeyboardVoice(
         private set
     override val active get() = request != 0L
     override val capturing get() = phase == VoicePhase.LISTENING
+    override var bluetoothInput = false
+        private set
 
     private val startTimeout = Runnable {
         if (phase == VoicePhase.CONNECTING) abort("Не удалось запустить диктовку")
@@ -158,6 +160,12 @@ internal class RemoteKeyboardVoice(
 
             override fun speech(id: Long, active: Boolean) = received {
                 if (id == request && capturing) voiceEditor.updateVoiceSpeech(active)
+            }
+
+            override fun recordingLevel(id: Long, level: Float, bluetoothInput: Boolean) = received {
+                if (id != request || !capturing) return@received
+                this@RemoteKeyboardVoice.bluetoothInput = bluetoothInput
+                voiceEditor.updateRecordingLevel(level)
             }
 
             override fun dictationHaptic(id: Long, kind: Int) = received {
@@ -371,7 +379,7 @@ internal class RemoteKeyboardVoice(
         preparation = null
         improvement?.also {
             improvement = null
-            it.complete(TextImprovementResult(TextImprovementStatus.FAILED))
+            it.complete(TextImprovementResult(TextImprovementStatus.NOT_READY))
         }
         if (active) {
             clearRequest()
@@ -406,6 +414,7 @@ internal class RemoteKeyboardVoice(
     private fun show(next: VoicePhase, status: String, awake: Boolean = false, styleCapabilityChanged: Boolean = false) {
         val changed = phase != next || message != status || keepScreenOn != awake || styleCapabilityChanged
         phase = next
+        if (!capturing) bluetoothInput = false
         if (changed) {
             message = status
             keepScreenOn = awake

@@ -3,8 +3,8 @@ package ru.govorun.keyboard
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputFilter
@@ -17,11 +17,9 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import com.product.ui.ProductTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,11 +43,26 @@ class KeyboardTemplateActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val input = pending ?: run { finish(); return }
         draft = input
-        enableEdgeToEdge()
+        window.setGravity(Gravity.BOTTOM)
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+        // Fit the floating window above the IME once. A second resize clips accessibility bounds on Android 12.
+        window.attributes = window.attributes.apply {
+            fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()
+        }
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
             WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         showSheet(input)
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun finish() {
+        super.finish()
+        if (Build.VERSION.SDK_INT < 34) overridePendingTransition(0, 0)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -72,7 +85,7 @@ class KeyboardTemplateActivity : ComponentActivity() {
 
     private fun showSheet(input: Draft) {
         val ui = KeyboardToolViews(this)
-        val shape = ui.px(ProductTokens.Radius.Card).toFloat()
+        val shape = ui.px(ProductTokens.Settings.SheetRadius).toFloat()
         val panel = ui.column().apply {
             setPadding(ui.inset, ui.gap, ui.inset, ui.inset)
             background = GradientDrawable().apply {
@@ -86,8 +99,8 @@ class KeyboardTemplateActivity : ComponentActivity() {
             input.id == null -> R.string.keyboard_template_new
             else -> R.string.keyboard_template_edit
         }
-        ui.addFlexible(header, ui.title(getString(title)))
         ui.addIcon(header, ui.icon(R.drawable.ic_close, android.R.string.cancel, click = ::finish))
+        ui.addFlexible(header, ui.title(getString(title)))
         panel.addView(header)
 
         val body = ui.column()
@@ -146,24 +159,15 @@ class KeyboardTemplateActivity : ComponentActivity() {
         text.track { input.text = it; save.isEnabled = !busy && it.isNotBlank(); message.visibility = View.GONE }
         alias?.track { input.alias = it; message.visibility = View.GONE }
 
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(97, 0, 0, 0))
-            addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-            setOnApplyWindowInsetsListener { view, insets ->
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-                insets
-            }
-        }
-        setContentView(root)
+        setContentView(panel)
         firstField = text
         text.requestFocus()
     }
 
     private fun field(ui: KeyboardToolViews, label: Int, value: String, limit: Int, multiline: Boolean) =
         EditText(this).apply {
-            val mode = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            inputType = if (multiline) mode or InputType.TYPE_TEXT_FLAG_MULTI_LINE else mode
+            inputType = InputType.TYPE_CLASS_TEXT or if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
                 if (multiline) EditorInfo.IME_FLAG_NO_ENTER_ACTION else EditorInfo.IME_ACTION_DONE
             setHint(label)
@@ -207,7 +211,9 @@ class KeyboardTemplateActivity : ComponentActivity() {
             if (pending != null) return false
             pending = draft
             return try {
-                context.startActivity(Intent(context, KeyboardTemplateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val intent = Intent(context, KeyboardTemplateActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                context.startActivity(intent)
                 true
             } catch (_: RuntimeException) {
                 pending = null

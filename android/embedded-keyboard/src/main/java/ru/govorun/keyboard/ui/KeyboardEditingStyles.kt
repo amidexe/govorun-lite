@@ -12,8 +12,10 @@ internal object KeyboardEditingStyles {
 
     fun isPreference(key: String?) = key == ORDER || key?.startsWith(SHORTCUT) == true
 
+    fun isPinned(prefs: SharedPreferences, id: String) = prefs.getBoolean(SHORTCUT + id, false)
+
     fun shortcuts(prefs: SharedPreferences, catalog: List<KeyboardEditStyle>): List<KeyboardStyleShortcut> =
-        ordered(prefs, catalog).filter { prefs.getBoolean(SHORTCUT + it.id, false) }.map { style ->
+        ordered(prefs, catalog).filter { isPinned(prefs, it.id) }.map { style ->
             val icon = prefs.getString(SHORTCUT_ICON + style.id, null)
             val tone = prefs.getString(SHORTCUT_TONE + style.id, null)
             KeyboardStyleShortcut(style,

@@ -28,6 +28,7 @@ internal class KeyboardDictationCapture(
     val insertedText = StringBuilder()
     var recorder: VadRecorder? = null
     var startup: Job? = null
+    var meter: Job? = null
     var processing: Job? = null
     var streamingDelivery: Job? = null
     var fallback = false

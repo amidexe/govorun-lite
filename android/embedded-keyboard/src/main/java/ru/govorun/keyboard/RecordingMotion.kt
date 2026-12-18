@@ -7,12 +7,10 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
 import kotlin.math.sqrt
-import ru.govorun.keyboard.ui.KeyboardPreferences
 
 const val DELETE_DICTATION_GESTURE = "delete_dictation_gesture"
 internal const val KEYBOARD_PANEL_SWIPE = "keyboard_panel_swipe"
 
-internal fun SharedPreferences.spaceCursorEnabled() = getBoolean(KeyboardPreferences.CURSOR, true)
 internal fun SharedPreferences.keyboardPanelGesturesEnabled() =
     getBoolean(KEYBOARD_PANEL_SWIPE, getBoolean(DELETE_DICTATION_GESTURE, true))
 

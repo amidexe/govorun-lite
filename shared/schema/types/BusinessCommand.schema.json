@@ -3118,8 +3118,18 @@
     "DeviceDay": {
       "additionalProperties": false,
       "properties": {
+        "birdDictations": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
         "date": {
           "type": "string"
+        },
+        "keyboardDictations": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
         },
         "recognitionErrors": {
           "format": "int64",
@@ -3174,6 +3184,13 @@
         "words"
       ],
       "type": "object"
+    },
+    "DictationSurface": {
+      "enum": [
+        "keyboard",
+        "bird"
+      ],
+      "type": "string"
     },
     "Dictionary": {
       "additionalProperties": false,
@@ -4356,6 +4373,25 @@
             "account",
             "failed",
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "dictationCompleted"
+              ],
+              "type": "string"
+            },
+            "surface": {
+              "$ref": "#/definitions/DictationSurface"
+            }
+          },
+          "required": [
+            "kind",
+            "surface"
           ],
           "type": "object"
         },

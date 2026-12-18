@@ -1,0 +1,8 @@
+FlorisBoard — cursor movement
+
+Copyright (C) 2020-2025 The FlorisBoard Contributors
+Licensed under the Apache License, Version 2.0 (see licenses/Apache-2.0.txt).
+
+Source: https://github.com/florisboard/florisboard/tree/v0.5.2
+The motion detector and horizontal step calculation were adapted from
+SwipeGesture.kt and TextKeyboardLayout.kt. Govorun uses its own spacebar activation and an adjustable movement unit.

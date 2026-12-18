@@ -78,14 +78,23 @@ fun OnboardingScreen(
 ) {
     val surfaceStep = state.step == OnboardingStep.DICTATION_SURFACE
     // Keep the entry page when Android changes the active IME during setup.
-    val first = rememberSaveable(state.step) {
+    val first = rememberSaveable(state.step, state.keyboardOnlySetup) {
         if (state.directSetup) SurfacePage.SETUP else SurfacePage.CHOICE
     }
     var inputPage by rememberSaveable(state.step) { mutableStateOf(first) }
     var visitedSetup by rememberSaveable(state.step) { mutableStateOf(false) }
     val offer = onTryImprovement != null
     val next = state.nextSurfaceSetup
-    val page = if (inputPage == SurfacePage.IMPROVEMENT && !offer) first else inputPage
+    val page = when {
+        inputPage == SurfacePage.IMPROVEMENT && !offer -> first
+        inputPage == SurfacePage.CHOICE && state.keyboardOnlySetup -> SurfacePage.SETUP
+        else -> inputPage
+    }
+    LaunchedEffect(surfaceStep, state.keyboardOnlySetup, state.canContinue, offer) {
+        if (surfaceStep && state.keyboardOnlySetup && state.canContinue) {
+            if (offer) inputPage = SurfacePage.IMPROVEMENT else onContinue()
+        }
+    }
     LaunchedEffect(surfaceStep, page, next) {
         if (surfaceStep && inputPage == SurfacePage.IMPROVEMENT && next != null) {
             visitedSetup = true

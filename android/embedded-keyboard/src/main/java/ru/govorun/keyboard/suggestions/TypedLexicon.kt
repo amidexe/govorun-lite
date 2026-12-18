@@ -22,11 +22,23 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
     data class TapOption(val letter: Char, val distanceSquared: Float)
     private data class TapPath(val prefix: String, val score: Double)
     @Volatile private var commonWords: Array<ArrayList<CommonWord>>? = null
+    private val spellingSearch = TypedSpellingSearch(table, ::letterBit)
 
     fun frequency(id: Int): Int = table.frequency(id)
     fun characterCount(id: Int): Int = table.characterCount(id)
     fun word(id: Int): String = table.word(id)
-    fun hyphens(frequencies: Map<String, Int>) = RussianHyphens(this, table.hyphenatedIds(), frequencies)
+
+    // Require stronger evidence to offer an alternate form of a common complete word.
+    fun minimumAlternativeFrequency(id: Int): Int {
+        val count = frequency(id)
+        return if (count < 50_000) 0 else (count / 1_000).coerceAtMost(128)
+    }
+
+    fun hasAlternativeFrequency(word: String, minimum: Int) = minimum == 0 ||
+        contextId(word)?.let { frequency(it) >= minimum } == true
+
+    fun hyphens(frequencies: Map<String, Int>, aospCompletions: List<RussianHyphens.AttestedForm>) =
+        RussianHyphens(this, table.hyphenatedIds(), frequencies, aospCompletions)
 
     private fun lowerBound(needle: String): Int {
         var low = 0
@@ -53,8 +65,8 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
     /** Restore case only; never silently replace е/ё or a different spelling. */
     fun displayCase(word: String): String? = id(word)?.let(::word)?.takeIf(predictions::allows)?.let(predictions::display)
 
-    fun standaloneCorrection(bytes: ByteArray): CenteredRuntime? = try {
-        CenteredRuntime(this, CenteredNumericModel(bytes, sha256()), CenteredNeighborSearch(table))
+    fun standaloneCorrection(source: java.nio.ByteBuffer): CenteredRuntime? = try {
+        CenteredRuntime(this, CenteredNumericModel(source, sha256()), CenteredNeighborSearch(table))
     } catch (_: IllegalArgumentException) {
         null
     } catch (_: java.nio.BufferUnderflowException) {
@@ -127,7 +139,7 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
                 for ((letter, distance) in options) {
                     val next = prefix + if (letter == 'ё') 'е' else letter
                     val id = lowerBound(next)
-                    if (id < size && key(word(id)).startsWith(next)) keep(next, score + tapScore(distance))
+                    if (id < size && table.startsWithKey(id, next)) keep(next, score + tapScore(distance))
                 }
             }
             beam = scores.entries.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }
@@ -146,7 +158,7 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
     fun sha256(): ByteArray = table.sha256()
 
     fun prefixSearch() = RupPrefixSearch(table)
-    fun tapCandidates() = RussianTapCandidates(table, ::adjacentKeys, ::horizontalNeighbor)
+    fun tapCandidates() = RussianTapCandidates(table, ::adjacentKeys, ::horizontalNeighbor, ::russianTapNeighbors)
 
     /** Prepared on the dictionary worker so a word separator can use a small in-memory shortlist. */
     @Synchronized fun prepareAutomaticCorrections(index: IntArray? = null) {
@@ -167,6 +179,14 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
             }
         }
         commonWords = byLength
+    }
+
+    internal fun mixedTapOption(raw: String, cost: (String) -> Int, existing: List<String>, expired: () -> Boolean): String? {
+        val words = commonWords?.getOrNull(raw.length) ?: return null
+        val letters = raw.fold(0L) { mask, ch -> mask or letterBit(ch) }
+        return bestMixedTap(words, raw, letters, cost, existing, expired, ::word) {
+            spellingSearch.swappedWithSlips(raw, cost, excludedPredictions, expired)
+        }
     }
 
     fun shortOmission(raw: String, taps: List<List<TapOption>>, rapid: Boolean, expired: () -> Boolean): String? =
@@ -212,8 +232,7 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
             for ((index, word) in byLength[length].withIndex()) {
                 if (index % 16 == 0 && expired()) return null
                 val distance = if (needle.length >= 5 && word.score >= MIN_TWO_EDIT_SCORE) 2 else 1
-                if ((letters and word.letters.inv()).countOneBits() > distance ||
-                    (word.letters and letters.inv()).countOneBits() > distance) continue
+                if (!withinLetterEdits(letters, word.letters, distance)) continue
                 val edits = commonEditDistance(needle, word.chars, length, rows, distance)
                 if (edits > distance) continue
                 val score = word.score - 4 * edits + if (weighted && edits == 1) tapBonus(needle, word.chars, length) else 0.0
@@ -264,21 +283,6 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
         }
         adjacentTranspositions(typed, expired).forEach { add(it, touch = false) }
         return candidates.sortedWith(compareByDescending<ShortCandidate> { it.score }.thenBy { it.word })
-    }
-
-    private fun adjacentTranspositions(typed: String, expired: () -> Boolean): List<Int> {
-        val variant = typed.toCharArray()
-        val ids = mutableListOf<Int>()
-        for (i in 0 until typed.lastIndex) {
-            if (expired()) return emptyList()
-            if (typed[i] == typed[i + 1]) continue
-            variant[i] = typed[i + 1]
-            variant[i + 1] = typed[i]
-            contextId(String(variant))?.let(ids::add)
-            variant[i] = typed[i]
-            variant[i + 1] = typed[i + 1]
-        }
-        return ids
     }
 
     /** Recover a rare name with one о/а slip only when the full dictionary has no rival. */
@@ -375,18 +379,28 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
         return if (adjacent) 0.9 else -0.4
     }
 
+    // Central columns of the lower letter row over the space key in the Russian layout.
+    internal fun aboveSpace(letter: Char) = keyRows.last().indexOf(letter) in 3..6
+
+    // Center the three visible letter rows. The legacy edit costs use a different stagger.
+    internal fun russianTapNeighbors(key: Char): List<Pair<Char, Boolean>> {
+        val (column, row) = keyPositions[key] ?: return emptyList()
+        fun centered(row: Int, index: Int) = index + (keyRows.first().length - keyRows[row].length) / 2
+        val x = centered(row, column / 4)
+        return buildList {
+            for (r in maxOf(0, row - 1)..minOf(keyRows.lastIndex, row + 1)) {
+                keyRows[r].forEachIndexed { index, c ->
+                    val dx = kotlin.math.abs(centered(r, index) - x)
+                    if (c != key && dx <= 1) add(c to (r != row && dx == 1))
+                }
+            }
+        }
+    }
+
     fun adjacentKeys(fromLetter: Char, toLetter: Char): Boolean? {
         val from = keyPositions[fromLetter] ?: return null
         val to = keyPositions[toLetter] ?: return null
         return kotlin.math.abs(from.first - to.first) <= 4 && kotlin.math.abs(from.second - to.second) <= 1
-    }
-
-    fun missingAdjacentLetter(raw: String, word: String): Boolean {
-        if (word.length != raw.length + 1) return false
-        val index = raw.indices.firstOrNull { raw[it] != word[it] } ?: return false
-        return index > 0 && raw.regionMatches(index, word, index + 1, raw.length - index) &&
-            (adjacentKeys(raw[index - 1], word[index]) == true ||
-                adjacentKeys(raw[index], word[index]) == true)
     }
 
     fun horizontalNeighbor(letter: Char, direction: Int): Char? {
@@ -410,15 +424,6 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
         return (step / 4).takeIf { from.second == to.second && kotlin.math.abs(step) == 4 }
     }
 
-    fun twoTapsShiftedTogether(raw: String, word: String): Boolean {
-        if (raw.length != word.length) return false
-        val changed = raw.indices.filter { raw[it] != word[it] }
-        if (changed.size != 2 || changed[1] != changed[0] + 1) return false
-        val (first, second) = changed
-        val direction = horizontalNeighborDirection(raw[first], word[first]) ?: return false
-        return horizontalNeighborDirection(raw[second], word[second]) == direction
-    }
-
     private fun letterBit(char: Char) = if (char in alphabet) 2L shl (char - alphabet.first) else 1L
 
     fun prefixIds(prefix: String): IntRange {
@@ -426,18 +431,28 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
         return lowerBound(key) until lowerBound(key + '\uffff')
     }
 
-    fun complete(prefix: String, limit: Int = 3, allowed: ((String) -> Boolean)? = null): List<String> {
+    fun complete(prefix: String, limit: Int = 3, allowed: ((String) -> Boolean)? = null): List<String> =
+        complete(prefix, limit, allowed, null)
+
+    fun complete(prefix: String, limit: Int, allowed: ((String) -> Boolean)?,
+        defer: ((String, Int) -> Boolean)?): List<String> {
         if (prefix.isEmpty() || limit < 1 || size == 0) return emptyList()
         val best = IntArray(limit) { -1 }
+        val scores = LongArray(limit) { -1 }
+        val ordinaryPriority = if (defer == null) 0L else 1L shl 32
         for (id in prefixIds(prefix)) {
             if (excludedPredictions[id]) continue
-            for (rank in best.indices) {
-                if (best[rank] >= 0 && frequency(id) <= frequency(best[rank])) continue
-                if (allowed != null && !allowed(word(id))) break
-                for (move in best.lastIndex downTo rank + 1) best[move] = best[move - 1]
-                best[rank] = id
-                break
-            }
+            val count = frequency(id)
+            if (ordinaryPriority + count <= scores.last()) continue
+            val candidate = if (allowed == null && defer == null) "" else word(id)
+            if (allowed?.invoke(candidate) == false) continue
+            val score = count + if (defer?.invoke(candidate, id) == true) 0L else ordinaryPriority
+            if (score <= scores.last()) continue
+            val rank = scores.indexOfFirst { score > it }
+            best.copyInto(best, rank + 1, rank, best.lastIndex)
+            scores.copyInto(scores, rank + 1, rank, scores.lastIndex)
+            best[rank] = id
+            scores[rank] = score
         }
         val exact = displayCase(prefix)?.takeIf { allowed == null || allowed(it) }
         return buildList {
@@ -445,48 +460,21 @@ internal class TypedLexicon(private val table: RupTable, private val alphabet: C
             best.filter { it >= 0 }.forEach { add(word(it)) }
         }.distinctBy { it.lowercase(Locale.ROOT) }.take(limit)
     }
+    fun prepareSpellingPrefilter() = spellingSearch.prepare()
 
     /** Bounded local spelling search: reusable rows, no per-entry strings or model allocation. */
     fun correct(surface: String, limit: Int = 3, cancelled: () -> Boolean = { false }): List<String> {
         val needle = key(surface)
         if (needle.length !in 3..32 || limit < 1) return emptyList()
-        val distance = if (needle.length >= 5) 2 else 1
         if (cancelled()) return emptyList()
-        val chars = CharArray(128)
-        val normalization = spellingCharacters
-        val rows = Array(3) { IntArray(needle.length + 1) }
-        val best = IntArray(limit) { -1 }
-        val scores = DoubleArray(limit) { Double.NEGATIVE_INFINITY }
-        for (id in 0 until size) {
-            if (id % 256 == 0 && cancelled()) return emptyList()
-            if (excludedPredictions[id]) continue
-            val length = table.characterCount(id)
-            if (kotlin.math.abs(length - needle.length) > distance) continue
-            table.decodeNormalized(id, chars, normalization)
-            val edits = commonEditDistance(needle, chars, length, rows, distance)
-            if (edits > distance) continue
-            val score = kotlin.math.ln(frequency(id).toDouble() + 1) - 4 * edits
-            for (rank in best.indices) {
-                if (score <= scores[rank]) continue
-                for (move in best.lastIndex downTo rank + 1) {
-                    best[move] = best[move - 1]; scores[move] = scores[move - 1]
-                }
-                best[rank] = id; scores[rank] = score
-                break
-            }
-        }
-        return (listOfNotNull(repeatedLetterCorrection(surface, cancelled)?.takeIf(predictions::allows)) + best.filter { it >= 0 }.map(::word))
+        val best = spellingSearch.find(needle, limit, excludedPredictions, cancelled) ?: return emptyList()
+        return (listOfNotNull(repeatedLetterCorrection(surface, cancelled)?.takeIf(predictions::allows)) + best)
             .distinctBy(::key).take(limit)
     }
 
     companion object {
         const val MIN_TWO_EDIT_COUNT = 20_000
         private val MIN_TWO_EDIT_SCORE = kotlin.math.ln(MIN_TWO_EDIT_COUNT.toDouble())
-        // Exact Character lowercase mapping, not a language-specific shortcut. 128 KiB shared
-        // across lexicons; lazy so prefix-only lookups do not pay spelling initialization.
-        private val spellingCharacters by lazy {
-            CharArray(65_536) { code -> code.toChar().lowercaseChar().let { if (it == 'ё') 'е' else it } }
-        }
         fun key(word: String) = word.lowercase(Locale.ROOT).replace('ё', 'е')
     }
 }

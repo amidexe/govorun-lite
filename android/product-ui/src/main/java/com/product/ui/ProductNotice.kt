@@ -20,7 +20,16 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 /** A short Govorun message near its source, without changing the host window's layout. */
-class ProductNotice(private val anchor: View, private val overlayManager: WindowManager? = null) {
+class ProductNotice(
+    private val anchor: View,
+    private val overlayManager: WindowManager? = null,
+    private val popupStyle: PopupStyle? = null,
+) {
+    interface PopupStyle {
+        fun prepare(label: TextView, actionable: Boolean)
+        fun popup(label: View, surface: Int): PopupWindow
+    }
+
     data class Style(val surface: Int, val text: Int, val typeface: Typeface)
 
     private val context get() = anchor.context
@@ -28,22 +37,28 @@ class ProductNotice(private val anchor: View, private val overlayManager: Window
     private val handler = Handler(Looper.getMainLooper())
     private var removeWindow: (() -> Unit)? = null
     private var current: String? = null
+    private var currentAction: (() -> Unit)? = null
     private var generation = 0
     private val dismiss = Runnable { hide() }
 
-    fun timeoutMillis(): Long =
-        context.getSystemService(AccessibilityManager::class.java)
-            .getRecommendedTimeoutMillis(4_000, AccessibilityManager.FLAG_CONTENT_TEXT).toLong()
+    fun timeoutMillis(actionable: Boolean = false): Long {
+        val flags = AccessibilityManager.FLAG_CONTENT_TEXT or
+            (if (actionable) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0)
+        return context.getSystemService(AccessibilityManager::class.java)
+            .getRecommendedTimeoutMillis(4_000, flags).toLong()
+    }
 
     fun show(message: String, style: Style) {
         current = null
         update(message) { style }
     }
 
-    fun update(message: String?, resolveStyle: () -> Style) {
-        if (message == current) return
+    fun update(message: String?, onClick: (() -> Unit)? = null, resolveStyle: () -> Style) {
+        val action = onClick.takeIf { overlayManager == null }
+        if (message == current && action === currentAction) return
         reset()
         current = message
+        currentAction = action
         if (message == null) return
         val pending = generation
         anchor.post {
@@ -69,11 +84,19 @@ class ProductNotice(private val anchor: View, private val overlayManager: Window
                 minHeight = dp(40f)
                 gravity = Gravity.CENTER
                 setPadding(dp(20f), dp(8f), dp(20f), dp(8f))
+                popupStyle?.prepare(this, action != null)
                 measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                background = GradientDrawable().apply {
+                if (popupStyle == null) background = GradientDrawable().apply {
                     cornerRadius = measuredHeight / 2f
                     setColor(surface)
+                }
+                if (action != null) {
+                    isFocusable = true
+                    setOnClickListener {
+                        reset()
+                        action()
+                    }
                 }
             }
             val above = origin[1] - margin - label.measuredHeight
@@ -87,12 +110,12 @@ class ProductNotice(private val anchor: View, private val overlayManager: Window
                 .coerceIn(visible.left, visible.right - label.measuredWidth)
             removeWindow = try {
                 val manager = overlayManager
-                if (manager == null) showPopup(label, x, y) else showOverlay(manager, label, x, y)
+                if (manager == null) showPopup(label, x, y, style.surface) else showOverlay(manager, label, x, y)
             } catch (_: WindowManager.BadTokenException) {
                 return@post
             }
             anchor.announceForAccessibility(message)
-            handler.postDelayed(dismiss, timeoutMillis())
+            handler.postDelayed(dismiss, timeoutMillis(actionable = action != null))
         }
     }
 
@@ -106,10 +129,10 @@ class ProductNotice(private val anchor: View, private val overlayManager: Window
         }
     }
 
-    private fun showPopup(label: View, x: Int, y: Int): () -> Unit {
-        val window = PopupWindow(label, label.measuredWidth, label.measuredHeight, false).apply {
+    private fun showPopup(label: View, x: Int, y: Int, surface: Int): () -> Unit {
+        val window = popupStyle?.popup(label, surface) ?: PopupWindow(label, label.measuredWidth, label.measuredHeight, false).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            isTouchable = false
+            isTouchable = label.isClickable
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             setIsLaidOutInScreen(true)
             setIsClippedToScreen(true)
@@ -141,6 +164,7 @@ class ProductNotice(private val anchor: View, private val overlayManager: Window
         generation++
         hide()
         current = null
+        currentAction = null
     }
 
     private fun hide() {

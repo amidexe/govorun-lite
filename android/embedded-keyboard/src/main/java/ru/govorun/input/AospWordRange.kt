@@ -22,20 +22,22 @@ object AospWordRange {
 
     /** Whole word touching a collapsed caret, including the portion after it. */
     @JvmStatic
-    fun atCursor(text: CharSequence, cursor: Int, selectionEnd: Int, offset: Int, limit: Int): Range? {
+    fun atCursor(text: CharSequence, cursor: Int, selectionEnd: Int, offset: Int, limit: Int,
+        keepTrailingHyphen: Boolean = false, includeShortDash: Boolean = false): Range? {
         if (offset < 0 || cursor != selectionEnd || cursor !in 0..text.length) return null
-        var start = wordStart(text, cursor)
+        var start = wordStart(text, cursor, includeShortDash)
         var end = cursor
         while (end < text.length) {
             val cp = Character.codePointAt(text, end)
-            if (!isWordPart(cp)) break
+            if (!isWordPart(cp, includeShortDash)) break
             end += Character.charCount(cp)
         }
         if ((start == 0 && offset > 0 && cursor >= limit) || (end == text.length && text.length - cursor >= limit)) return null
         start = skipToLetter(text, start, end)
         while (end > start) {
             val cp = Character.codePointBefore(text, end)
-            if (!isConnector(cp)) break
+            if (!isConnector(cp, includeShortDash)) break
+            if (keepTrailingHyphen && end == cursor && (cp == '-'.code || cp == '–'.code)) break
             end -= Character.charCount(cp)
         }
         if (cursor !in start..end || start == end) return null
@@ -49,11 +51,11 @@ object AospWordRange {
         return before.subSequence(skipToLetter(before, start, before.length), before.length).toString()
     }
 
-    private fun wordStart(text: CharSequence, cursor: Int): Int {
+    private fun wordStart(text: CharSequence, cursor: Int, includeShortDash: Boolean = false): Int {
         var start = cursor
         while (start > 0) {
             val cp = Character.codePointBefore(text, start)
-            if (!isWordPart(cp)) break
+            if (!isWordPart(cp, includeShortDash)) break
             start -= Character.charCount(cp)
         }
         return start
@@ -69,11 +71,12 @@ object AospWordRange {
         return start
     }
 
-    private fun isConnector(cp: Int) = cp == 0x27 || cp == 0x2019 || cp == '-'.code
+    private fun isConnector(cp: Int, includeShortDash: Boolean) =
+        cp == 0x27 || cp == 0x2019 || cp == '-'.code || includeShortDash && cp == '–'.code
 
-    private fun isWordPart(cp: Int): Boolean {
+    private fun isWordPart(cp: Int, includeShortDash: Boolean): Boolean {
         val type = Character.getType(cp)
         return Character.isLetter(cp) || type == Character.NON_SPACING_MARK.toInt() ||
-                type == Character.COMBINING_SPACING_MARK.toInt() || isConnector(cp)
+                type == Character.COMBINING_SPACING_MARK.toInt() || isConnector(cp, includeShortDash)
     }
 }

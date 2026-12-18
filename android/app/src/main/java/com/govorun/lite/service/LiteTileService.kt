@@ -7,6 +7,7 @@ import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.govorun.lite.R
+import com.govorun.lite.util.DictationSurfaceSettings
 
 /** Pins the floating button without the keyboard; a second tap restores its normal rules.
  * The missing AccessibilityService needs the user's permission in system settings. */
@@ -19,6 +20,10 @@ class LiteTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        if (!DictationSurfaceSettings.supportsFloatingBird(this)) {
+            refreshTileState()
+            return
+        }
         val service = LiteAccessibilityService.instance
         if (service == null) {
             openAccessibilitySettings()
@@ -39,6 +44,10 @@ class LiteTileService : TileService() {
         tile.icon = Icon.createWithResource(this, R.drawable.ic_bird_24)
         tile.contentDescription = "${getString(R.string.app_name)}: ${tile.label}"
         when {
+            !DictationSurfaceSettings.supportsFloatingBird(this) -> {
+                tile.state = Tile.STATE_UNAVAILABLE
+                tile.subtitle = getString(R.string.tile_subtitle_keyboard_only)
+            }
             service == null -> {
                 tile.state = Tile.STATE_INACTIVE
                 tile.subtitle = getString(R.string.tile_subtitle_service_off)

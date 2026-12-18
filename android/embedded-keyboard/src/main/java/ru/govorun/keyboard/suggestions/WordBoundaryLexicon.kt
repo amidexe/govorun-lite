@@ -64,8 +64,13 @@ internal class WordBoundaryLexicon(private val lexicon: TypedLexicon) {
         if (total == 0L) return null
         val ending = endingWeight(ids, prefix.length)
         if (ending * 2 > total) return ' '
-        val continuation = weight(lexicon.prefixIds(prefix + letter))
+        val next = lexicon.prefixIds(prefix + letter)
+        val continuation = weight(next)
         if (continuation > ending && continuation * 2 > total) return letter
+        // At a shared stem, several different letters can be plausible. Compare the
+        // two complete spellings on this boundary, ignoring low-support branches.
+        if (letter in 'а'..'я' && continuation * 20 > total &&
+            endingWeight(next, prefix.length + 1) > ending * 20) return letter
         // A known English prefix whose usual continuations are elsewhere supports Space in the seam.
         if (letter in 'a'..'z' && prefix.length >= 3 && continuation * 100 < total) return ' '
         // A unique, one-letter completion can also explain an early tap on Space.

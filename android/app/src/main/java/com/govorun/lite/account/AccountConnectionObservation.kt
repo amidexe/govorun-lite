@@ -37,8 +37,8 @@ internal const val ACCOUNT_SERVICE_UNREACHABLE_MESSAGE = "Нет связи с �
 private const val ACCOUNT_NETWORK_BLOCKED_MESSAGE = "Доступ к сети для «Говоруна» ограничен"
 
 internal fun networkRefusalMessage(refusal: NetworkRefusal): String = when (refusal) {
-    NetworkRefusal.OFFLINE -> "Офлайн · Выключите в меню"
-    NetworkRefusal.ROAMING -> "Офлайн в роуминге · Выключите в настройках"
+    NetworkRefusal.OFFLINE -> "Включён режим «Офлайн»"
+    NetworkRefusal.ROAMING -> "Включён режим «Офлайн в роуминге»"
 }
 
 /** Localized display of Android connectivity, transport and profile freshness. */

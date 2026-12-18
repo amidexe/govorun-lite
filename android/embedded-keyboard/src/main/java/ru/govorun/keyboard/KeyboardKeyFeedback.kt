@@ -65,22 +65,24 @@ enum class KeyboardDictationHaptic(internal val type: Int, internal val effect: 
 }
 
 internal class KeyboardPressSounds(private val play: (String) -> Unit) {
-    private var soundedOnDown = false
+    private var soundedOnDown: String? = null
 
     fun down(value: String?) {
-        soundedOnDown = value == "Пробел" || value == "⌫" || value == "↵" ||
-            value?.singleOrNull()?.isLetterOrDigit() == true
-        if (soundedOnDown && value != null) play(value)
+        soundedOnDown = value?.takeIf {
+            it == "Пробел" || it == "⌫" || it == "↵" || it.singleOrNull()?.isLetterOrDigit() == true
+        }
+        soundedOnDown?.let(play)
     }
 
     fun activate(value: String) {
-        val alreadyPlayed = soundedOnDown && (value.length == 1 || value == "Пробел")
-        soundedOnDown = false
+        val spaceSwipe = soundedOnDown == "Пробел" && (value == "Язык" || value == "АБВ")
+        val alreadyPlayed = soundedOnDown != null && (value.length == 1 || value == "Пробел" || spaceSwipe)
+        soundedOnDown = null
         if (!alreadyPlayed) play(value)
     }
 
     fun cancel() {
-        soundedOnDown = false
+        soundedOnDown = null
     }
 }
 
@@ -108,10 +110,16 @@ internal fun Context.playKeyboardKeySound(value: String) {
     audio.playSoundEffect(effect, -1f)
 }
 
-internal fun View.performKeyboardHaptic() {
+internal fun View.performKeyboardHaptic(effect: Int = HapticFeedbackConstants.KEYBOARD_PRESS) {
     if (!Appearance.prefs(context).keyboardVibrationEnabled()) return
     // In an IME window Android applies the keyboard vibration settings to this effect.
-    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_PRESS)
+    performHapticFeedback(effect)
+}
+
+internal fun View.performTrackpadEntryHaptic() {
+    if (Appearance.prefs(context).keyboardVibrationEnabled()) {
+        playKeyboardHaptic(HapticFeedbackConstants.KEYBOARD_PRESS, VibrationEffect.EFFECT_CLICK)
+    }
 }
 
 fun View.performKeyboardDictationHaptic(haptic: KeyboardDictationHaptic) {

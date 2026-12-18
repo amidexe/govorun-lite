@@ -8,7 +8,13 @@ import java.io.IOException
 /** Shared immutable binary buffers per IME process; loaded only by background dictionary work. */
 internal object TypingCompletionData {
     private val dictionaries = HashMap<String, TypedLexicon?>()
+    private val hyphenLock = Any()
     private var russianHyphens: RussianHyphens? = null
+    private var prepositionsLoaded = false
+    private var russianPrepositions: RussianPrepositionBoundaries? = null
+    private val yoLock = Any()
+    private var yoLoaded = false
+    private var russianYo: RussianYoSpellings? = null
     private var russianLiteralForms: RussianLiteralForms? = null
     private var literalFormsLoaded = false
     private var contextLoaded = false
@@ -16,9 +22,42 @@ internal object TypingCompletionData {
     private var conversationLoaded = false
     private var conversation: RussianWordContext? = null
     private var casesLoaded = false
-    private var cases: RussianCaseCompletions? = null
+    @Volatile private var cases: RussianCaseCompletions? = null
+    private var boundaryGrammarLoaded = false
+    private var boundaryGrammar: RussianBoundaryGrammar? = null
+    private val dialogueLock = Any()
     private var dialogueLoaded = false
     private var dialogue: RussianDialoguePredictions? = null
+    @Volatile private var contextRanker: RussianContextRanker? = null
+    private var contextRankerLoaded = false
+    private val salutations = setOf("привет", "здравствуй", "здравствуйте", "приветствую",
+        "добрый день", "добрый вечер", "доброе утро")
+    private data class SalutationName(val word: String, val count: Int)
+    private var salutationNameList: List<SalutationName>? = null
+
+    fun isSalutation(text: String): Boolean =
+        TypedLexicon.key(text.trimEnd().trimEnd(',').trimEnd()) in salutations
+
+    private fun commonGivenNames(assets: AssetManager): List<SalutationName> =
+        salutationNameList ?: read(assets, "russian-salutation-names.tsv") {
+            it.decodeToString().lineSequence().filter(String::isNotEmpty).map { row ->
+                val (word, count) = row.split('\t', limit = 2)
+                SalutationName(word, count.toInt())
+            }.take(100).toList()
+        }.orEmpty().also { salutationNameList = it }
+
+    @Synchronized fun salutationNames(assets: AssetManager, history: String, prefix: String,
+        allowed: (String) -> Boolean): List<String> {
+        if (!isSalutation(history)) return emptyList()
+        val names = commonGivenNames(assets)
+        val folded = TypedLexicon.key(prefix)
+        val matching = names.asSequence()
+            .filter { it.word.length > prefix.length && TypedLexicon.key(it.word).startsWith(folded) && allowed(it.word) }
+            .distinctBy { TypedLexicon.key(it.word) }.take(2).toList()
+        val leader = matching.firstOrNull() ?: return emptyList()
+        // A much rarer name should not occupy a second slot merely because it shares a prefix.
+        return matching.filter { 8 * it.count >= leader.count }.map { it.word }
+    }
 
     fun get(assets: AssetManager, language: String = "ru"): TypedLexicon? = synchronized(dictionaries) {
         if (language in dictionaries) return dictionaries[language]
@@ -59,6 +98,16 @@ internal object TypingCompletionData {
         return dictionary
     }
 
+    // A cold swipe can be loading hyphens while typing waits for the spelling index.
+    fun yoSpellings(assets: AssetManager): RussianYoSpellings? = synchronized(yoLock) {
+        if (!yoLoaded) {
+            val lexicon = get(assets) ?: return null
+            russianYo = read(assets, "russian-yo-spellings.bin") { RussianYoSpellings(lexicon, it) }
+            yoLoaded = true
+        }
+        russianYo
+    }
+
     @Synchronized fun literalForms(assets: AssetManager): RussianLiteralForms? {
         if (!literalFormsLoaded) {
             val lexicon = get(assets) ?: return null
@@ -68,7 +117,7 @@ internal object TypingCompletionData {
         return russianLiteralForms
     }
 
-    @Synchronized fun hyphens(assets: AssetManager): RussianHyphens {
+    fun hyphens(assets: AssetManager): RussianHyphens = synchronized(hyphenLock) {
         russianHyphens?.let { return it }
         val frequencies = try {
             assets.open("keyboard/russian-hyphen-frequencies.tsv").bufferedReader().useLines { lines ->
@@ -82,8 +131,27 @@ internal object TypingCompletionData {
             Log.w("GovorunDictionary", "Russian hyphen frequencies unavailable", error)
             emptyMap()
         }
-        return (get(assets)?.hyphens(frequencies) ?: RussianHyphens(null, corpusFrequencies = frequencies))
+        val aospCompletions = read(assets, "russian-aosp-compounds.tsv", RussianHyphens::readAospCompletions).orEmpty()
+        (get(assets)?.hyphens(frequencies, aospCompletions)
+            ?: RussianHyphens(null, corpusFrequencies = frequencies, aospCompletions = aospCompletions))
             .also { russianHyphens = it }
+    }
+
+    @Synchronized fun prepositions(assets: AssetManager): RussianPrepositionBoundaries? {
+        if (!prepositionsLoaded) {
+            val lexicon = get(assets) ?: return null
+            russianPrepositions = try {
+                assets.open("keyboard/russian-preposition-pairs.tsv").use { RussianPrepositionBoundaries(it, lexicon) }
+            } catch (error: IOException) {
+                Log.w("GovorunDictionary", "Russian preposition pairs unavailable", error)
+                null
+            } catch (error: IllegalArgumentException) {
+                Log.w("GovorunDictionary", "Invalid Russian preposition pairs", error)
+                null
+            }
+            prepositionsLoaded = true
+        }
+        return russianPrepositions
     }
 
     private fun <T> read(assets: AssetManager, name: String, decode: (ByteArray) -> T): T? = try {
@@ -118,17 +186,46 @@ internal object TypingCompletionData {
         if (!casesLoaded) {
             casesLoaded = true
             val lexicon = get(assets) ?: return null
-            cases = read(assets, "russian-case-forms.bin") { RussianCaseCompletions(it, lexicon, context(assets)) }
+            cases = read(assets, "russian-case-forms.bin") {
+                val commonNames = commonGivenNames(assets).associate { name -> TypedLexicon.key(name.word) to name.count }
+                val patronymics = read(assets, "russian-popular-patronymics.tsv", ::RussianNameForms)
+                val patronymicSpellings = read(assets, "russian-patronymics.tsv") { bytes ->
+                    RussianNameForms(bytes).patronymicSpellingKeys()
+                } ?: patronymics?.patronymicSpellingKeys().orEmpty()
+                RussianCaseCompletions(it, lexicon, context(assets), boundaryGrammar(assets), commonNames, patronymics,
+                    patronymicSpellings) {
+                    read(assets, "russian-popular-surnames.tsv", ::RussianNameForms)
+                }
+            }
         }
         return cases
     }
 
-    @Synchronized fun dialogue(assets: AssetManager): RussianDialoguePredictions? {
+    @Synchronized fun boundaryGrammar(assets: AssetManager): RussianBoundaryGrammar? {
+        if (!boundaryGrammarLoaded) {
+            val lexicon = get(assets) ?: return null
+            boundaryGrammar = read(assets, "russian-boundary-grammar.bin") { RussianBoundaryGrammar(it, lexicon) }
+            boundaryGrammarLoaded = true
+        }
+        return boundaryGrammar
+    }
+
+    fun dialogue(assets: AssetManager): RussianDialoguePredictions? = synchronized(dialogueLock) {
         if (!dialogueLoaded) {
             dialogueLoaded = true
             val lexicon = get(assets) ?: return null
             dialogue = read(assets, "russian-dialogue-predictions.bin") { RussianDialoguePredictions(it, lexicon) }
         }
-        return dialogue
+        dialogue
+    }
+
+    fun readyContextRanker() = contextRanker
+
+    fun readyCases() = cases
+
+    @Synchronized fun prepareContextRanker(assets: AssetManager, lexicon: TypedLexicon) {
+        if (contextRankerLoaded) return
+        contextRankerLoaded = true
+        contextRanker = RussianContextRanker.load(assets, lexicon)
     }
 }

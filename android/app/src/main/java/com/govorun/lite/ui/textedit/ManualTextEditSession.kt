@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.govorun.lite.storage.GovorunPreferences
 import com.govorun.lite.R
+import com.govorun.lite.network.NetworkPolicy
 import com.govorun.lite.model.stylization.StylizationClientOutcome
 import com.govorun.lite.model.stylization.StylizationResult
 import com.govorun.lite.model.stylization.StylizationSkipReason
@@ -59,6 +60,8 @@ internal class ManualTextEditSession(
         choose(style, copyUnchanged = true)
     }
 
+    var networkRefusal by mutableStateOf(NetworkPolicy.activeRefusal(app))
+        private set
     var available by mutableStateOf(ManualTextStyles.available(app))
         private set
     var busy by mutableStateOf(false)
@@ -72,7 +75,10 @@ internal class ManualTextEditSession(
 
     val canReplace get() = replace != null
 
-    fun refresh() { available = ManualTextStyles.available(app) }
+    fun refresh() {
+        networkRefusal = NetworkPolicy.activeRefusal(app)
+        available = ManualTextStyles.available(app)
+    }
 
     fun choose(style: ManualTextStyle, copyUnchanged: Boolean = false) {
         if (busy || !eligibleLength) return

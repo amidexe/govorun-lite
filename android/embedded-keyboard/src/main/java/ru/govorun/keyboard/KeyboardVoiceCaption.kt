@@ -17,7 +17,7 @@ class KeyboardVoiceCaption(
     private var phaseStartedAt = 0L
     private var previousPhase = VoicePhase.READY
 
-    fun text(phase: VoicePhase, cancelling: Boolean, recovery: Boolean): String {
+    fun text(phase: VoicePhase, cancelling: Boolean, recovery: Boolean, processingDelayMs: Long? = null): String {
         handler.removeCallbacks(tick)
         val now = clock()
         if (previousPhase != phase) {
@@ -27,7 +27,7 @@ class KeyboardVoiceCaption(
         if (cancelling) return ""
         if (phase == VoicePhase.CONNECTING || phase == VoicePhase.PROCESSING) {
             val elapsed = (now - phaseStartedAt).coerceAtLeast(0)
-            val delay = if (phase == VoicePhase.PROCESSING) PROCESSING_DELAY_MS else CONNECTING_DELAY_MS
+            val delay = if (phase == VoicePhase.PROCESSING) processingDelayMs ?: PROCESSING_DELAY_MS else CONNECTING_DELAY_MS
             if (elapsed < delay) {
                 handler.postDelayed(tick, delay - elapsed)
                 return ""

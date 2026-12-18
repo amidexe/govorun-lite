@@ -7,7 +7,6 @@ import android.content.Intent
 import android.database.ContentObserver
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -118,9 +117,9 @@ class OnboardingActivity : AppCompatActivity() {
             ?.let(DictationSurface::valueOf) ?: initialSurface
         val draft = savedInstanceState?.getString(STATE_SURFACE)
             ?: preferences.getString(KEY_SURFACE_DRAFT, null).takeUnless { switchSurface || recovery || replay }
-        val keyboardOnlySetup = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-            !switchSurface && !recovery && !replay && draft != DictationSurface.BIRD.name
-        val surface = DictationSurface.entries.firstOrNull { it.name == draft } ?: initialSurface
+        val keyboardOnlySetup = !DictationSurfaceSettings.supportsFloatingBird(this)
+        val surface = if (keyboardOnlySetup) DictationSurface.KEYBOARD
+            else DictationSurface.entries.firstOrNull { it.name == draft } ?: initialSurface
         val needsTrial = !switchSurface && !recovery && !replay &&
             step == OnboardingStep.DICTATION_SURFACE && includeMic && !preferences.getBoolean(KEY_TRIAL_CONTINUED, false)
         val initialStep = if (needsTrial) OnboardingStep.TRY_IT else step
@@ -266,6 +265,7 @@ class OnboardingActivity : AppCompatActivity() {
     }
 
     private fun chooseSurface(surface: DictationSurface) {
+        if (surface == DictationSurface.BIRD && !DictationSurfaceSettings.supportsFloatingBird(this)) return
         returnedSurfaceSetup = null
         if (!state.value.switchSurface && !state.value.repairing && !replay) preferences.edit().putString(KEY_SURFACE_DRAFT, surface.name).apply()
         update { copy(surface = surface) }

@@ -34,6 +34,7 @@ import com.govorun.lite.account.AccountState
 import com.govorun.lite.account.connectionMessage
 import com.govorun.lite.account.purchaseAvailable
 import com.govorun.lite.account.BillingUiState
+import com.govorun.lite.network.NetworkRefusal
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
 import com.product.ui.productScreenPadding
@@ -47,13 +48,14 @@ internal fun SubscriptionTariffsScreen(
     onSelect: (BillingPlan) -> Unit,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onOpenNetwork: (NetworkRefusal) -> Unit = {},
     onRestartCheckout: () -> Unit = {},
     onResumeCheckout: () -> Unit = {},
     onChoose: (BillingPlan) -> Unit,
     promoAction: @Composable () -> Unit,
 ) {
     if (account.connectionMessage != null) {
-        SubscriptionConnectionScreen(account, state, onBack, onRetry)
+        SubscriptionConnectionScreen(account, state, onBack, onRetry, onOpenNetwork)
         return
     }
     val trialDays = state.catalog.clientTrialDays.takeIf { it > 0 }

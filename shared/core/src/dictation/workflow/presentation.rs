@@ -100,6 +100,11 @@ impl State {
             capture.ready = true;
         }
     }
+    /// Identify the visible recording without putting a capture ID in the webview.
+    pub fn recording_revision(&self, id: u64) -> Option<u64> {
+        self.capture.as_ref().filter(|capture| capture.id == id && capture.ready)
+            .map(|_| self.revision)
+    }
     pub fn stop(&mut self, id: u64) {
         if self.capture.as_ref().is_some_and(|c| c.id == id) {
             self.capture = None;

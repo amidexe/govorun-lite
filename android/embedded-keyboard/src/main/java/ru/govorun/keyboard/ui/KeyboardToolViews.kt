@@ -2,9 +2,6 @@
 package ru.govorun.keyboard.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -17,6 +14,7 @@ import kotlin.math.roundToInt
 import ru.govorun.keyboard.Appearance
 import ru.govorun.keyboard.EmbeddedVoiceProvider
 import ru.govorun.keyboard.KeyboardIcons
+import ru.govorun.keyboard.Palette
 import ru.govorun.keyboard.KeyboardTypography
 
 internal class KeyboardToolViews(val context: Context) {
@@ -24,6 +22,9 @@ internal class KeyboardToolViews(val context: Context) {
     private val host = context.applicationContext as EmbeddedVoiceProvider
     val typeface get() = host.keyboardStatusTypeface(context) ?: KeyboardTypography.typeface(context)
     val palette get() = Appearance.palette(context)
+    private var lastOverlay: KeyboardOverlayStyle? = null
+    fun overlay(p: Palette = palette): KeyboardOverlayStyle =
+        lastOverlay?.takeIf { it.palette == p } ?: KeyboardOverlayStyle(p).also { lastOverlay = it }
     val touch get() = px(ProductTokens.Size.TouchTarget)
     val inset get() = px(ProductTokens.Spacing.Section)
     val gap get() = px(ProductTokens.Spacing.Lg)
@@ -61,7 +62,4 @@ internal class KeyboardToolViews(val context: Context) {
 
     fun addFlexible(row: LinearLayout, view: View, height: Int = touch) =
         row.addView(view, LinearLayout.LayoutParams(0, height, 1f))
-
-    fun ripple(color: Int, radius: Dp) = RippleDrawable(ColorStateList.valueOf(palette.pressed),
-        Appearance.background(color, px(radius).toFloat()), Appearance.background(Color.WHITE, px(radius).toFloat()))
 }

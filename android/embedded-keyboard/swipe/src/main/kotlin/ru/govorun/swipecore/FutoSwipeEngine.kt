@@ -11,12 +11,27 @@ import java.util.Locale
 class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
     directory: File, private val personal: PersonalWords? = null, useContext: Boolean = false,
     sharedEncoder: SwipeEncoder? = null,
+    keepDictionarySpelling: ((String, String) -> Boolean)? = null,
 ) : AutoCloseable {
     private val encoder = sharedEncoder ?: SwipeEncoder()
     private val ownsEncoder = sharedEncoder == null
-    class Result internal constructor(@JvmField val candidates: List<SwipeCandidate>, @JvmField val baselineWord: String?)
+    class Result internal constructor(
+        @JvmField val candidates: List<SwipeCandidate>,
+        @JvmField val baselineWord: String?,
+        @JvmField val compoundAlternatives: List<SwipeCandidate>,
+    )
 
-    private val words = WordIndex(File(directory, "words.dat"))
+    private val measureStartup = android.util.Log.isLoggable("GovorunSwipeTiming", android.util.Log.DEBUG)
+    private var stageStart = if (measureStartup) android.os.SystemClock.uptimeMillis() else 0
+    private fun markStartup(stage: String) {
+        if (measureStartup) {
+            val now = android.os.SystemClock.uptimeMillis()
+            android.util.Log.d("GovorunSwipeTiming", "futo stage=$stage elapsed=${now - stageStart}")
+            stageStart = now
+        }
+    }
+
+    private val words = WordIndex(File(directory, "words.dat")).also { markStartup("words") }
     private val decoder: BeamDecoder
     private val context: ContextIndex?
     private val neuralContext: NeuralContext?
@@ -33,14 +48,18 @@ class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
                 if (Integer.reverseBytes(header.readInt()) != words.size()) throw IOException("Dictionary/word index count mismatch")
             }
             context = if (useContext) ContextIndex(File(directory, "context.dat"), File(directory, "words.dat"), words.size()) else null
+            markStartup("context")
             val neuralFile = File(directory, "context-neural.dat")
             neuralContext = if (useContext && neuralFile.isFile) NeuralContext(Files.readAllBytes(neuralFile.toPath())) else null
             val spellingFile = File(directory, "spelling.dat")
             spellings = if (spellingFile.isFile) SpellingIndex(spellingFile, words.size()) else null
+            markStartup("spelling")
             beam = BeamDecoder(beamFile.absolutePath)
+            markStartup("beam")
             encoder.open(directory)
+            markStartup("encoder")
             decoder = beam
-            personalRanker = PersonalRanker(personal, words, beam)
+            personalRanker = PersonalRanker(personal, words, beam, keepDictionarySpelling = keepDictionarySpelling)
         } catch (error: Throwable) {
             words.close()
             beam?.close()
@@ -74,6 +93,7 @@ class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
     fun decodeWithContext(
         x: DoubleArray, y: DoubleArray, time: DoubleArray, boxes: DoubleArray, personalize: Boolean,
         history: List<String>, compounds: Map<String, Int> = emptyMap(), explicitWords: List<String> = emptyList(),
+        supplementalCompounds: Map<String, Int> = emptyMap(),
     ): Result {
         check(!closed) { "Swipe engine closed" }
         val prepared = GestureInput.prepare(x, y, time, boxes)
@@ -86,7 +106,13 @@ class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
         }
         val boosts = contextBoosts(history, base)
         val rankedWords = personalRanker.rank(emissions, base, personalize, boosts, explicitWords)
-        return Result(rankCompounds(emissions, rankedWords, compounds), base.firstOrNull()?.word)
+        val (regular, supplemental) = if (supplementalCompounds.isEmpty()) {
+            scoreCompounds(emissions, compounds) to emptyList()
+        } else {
+            scoreCompounds(emissions, supplementalCompounds + compounds).partition { it.word in compounds }
+        }
+        val candidates = if (compounds.isEmpty()) rankedWords else (rankedWords + regular).sortedByDescending { it.score }
+        return Result(candidates, base.firstOrNull()?.word, supplemental)
     }
 
     private fun contextBoosts(history: List<String>, base: List<SwipeCandidate>): Map<String, Double> {
@@ -103,8 +129,8 @@ class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
         return boosts
     }
 
-    private fun rankCompounds(emissions: FloatArray, base: List<SwipeCandidate>, compounds: Map<String, Int>): List<SwipeCandidate> {
-        if (compounds.isEmpty()) return base
+    private fun scoreCompounds(emissions: FloatArray, compounds: Map<String, Int>): List<SwipeCandidate> {
+        if (compounds.isEmpty()) return emptyList()
         val surfaces = compounds.keys.toList()
         val offsets = IntArray(surfaces.size + 1)
         val paths = StringBuilder()
@@ -114,17 +140,16 @@ class FutoSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
         }
         val labels = IntArray(paths.length) { GestureInput.ALPHABET.indexOf(paths[it]) }
         val likelihoods = ExactCtc.scores(emissions, labels, offsets)
-        val ranked = ArrayList(base)
+        val scored = ArrayList<SwipeCandidate>(surfaces.size)
         for (i in surfaces.indices) {
             if (!likelihoods[i].isFinite()) continue
             val length = offsets[i + 1] - offsets[i]
             val word = surfaces[i]
             val score = likelihoods[i] / Math.pow(length.toDouble(), SCORING[0]) + SCORING[1] * length +
                     SCORING[2] * Math.log1p(compounds.getValue(word).toDouble())
-            ranked.add(SwipeCandidate(-1, word, score))
+            scored.add(SwipeCandidate(-1, word, score))
         }
-        ranked.sortWith { a, b -> b.score.compareTo(a.score) }
-        return ranked
+        return scored
     }
 
     @JvmOverloads

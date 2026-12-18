@@ -37,6 +37,10 @@ internal fun Array<ArrayList<CommonWord>>.dominantOmission(raw: String, letters:
     return winner.id
 }
 
+// An edit can add or remove at most one distinct letter. Transposition changes neither set.
+internal fun withinLetterEdits(left: Long, right: Long, limit: Int): Boolean =
+    (left and right.inv()).countOneBits() <= limit && (right and left.inv()).countOneBits() <= limit
+
 internal fun commonEditDistance(needle: String, chars: CharArray, length: Int,
     rows: Array<IntArray>, limit: Int): Int {
     var older = rows[0]; var previous = rows[1]; var current = rows[2]
@@ -56,4 +60,37 @@ internal fun commonEditDistance(needle: String, chars: CharArray, length: Int,
         val spare = older; older = previous; previous = current; current = spare
     }
     return previous[needle.length]
+}
+
+/** A swap plus two nearby taps can leave no intact three-letter fragment.
+ * Reuse the common-word table, even when the ordinary search found rare words. */
+internal fun bestMixedTap(
+    words: List<CommonWord>, raw: String, letters: Long, cost: (String) -> Int, existing: List<String>,
+    expired: () -> Boolean, word: (Int) -> String, widerSearch: () -> String?,
+): String? {
+    val rows = Array(3) { IntArray(raw.length + 1) }
+    var best: String? = null
+    var bestScore = Double.NEGATIVE_INFINITY
+    for ((i, candidate) in words.withIndex()) {
+        if (i and 63 == 0 && expired()) return null
+        if (!withinLetterEdits(letters, candidate.letters, 2)) continue
+        if (commonEditDistance(raw, candidate.chars, raw.length, rows, 3) != 3) continue
+        val distance = cost(String(candidate.chars))
+        // Same per-letter limit as manual selection, capped at three nearby
+        // substitutions (or an omission plus an extra tap and a near miss).
+        if (distance > minOf(7 * raw.length, 54)) continue
+        val score = 2.4 * candidate.score - distance
+        if (score <= bestScore) continue
+        val spelling = word(candidate.id)
+        if (!spelling.all(Char::isLowerCase)) continue
+        bestScore = score
+        best = spelling
+    }
+    // The wider search only fills a vacancy, and a one-edit reading takes precedence.
+    if (best == null && existing.size < 3 && raw.length >= 8 && existing.none {
+            val key = TypedLexicon.key(it)
+            kotlin.math.abs(key.length - raw.length) <= 1 &&
+                commonEditDistance(raw, key.toCharArray(), key.length, rows, 1) <= 1
+        }) return widerSearch()
+    return best
 }

@@ -1,7 +1,10 @@
 //! Closed historical macOS journal vocabulary; no free-form text is retained.
+pub const CAPTURE_READY: &str = "Запись началась.";
+pub(super) const CAPTURE_CATEGORY: &str = "Запись";
+
 pub(super) const CATEGORIES: &[&str] = &[
     "Приложение",
-    "Запись",
+    CAPTURE_CATEGORY,
     "Распознавание",
     "Стили",
     "LLM",
@@ -38,7 +41,7 @@ pub(super) const FIXED: &[&str] = &[
     "Нет разрешения на доступ к сохранённым ключам.",
     "Хранилище ключей временно недоступно.",
     "Вся статистика сброшена.",
-    "Запись началась.",
+    CAPTURE_READY,
     "Запись остановлена.",
     "Не удалось настроить звуковое сопровождение записи.",
     "Запись отменена.",

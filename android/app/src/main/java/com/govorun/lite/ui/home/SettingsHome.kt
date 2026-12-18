@@ -75,7 +75,7 @@ internal fun SettingsHome(
     LaunchedEffect(networkRequest) {
         if (networkRequest > handledNetworkRequest) {
             handledNetworkRequest = networkRequest
-            onEvent(HomeEvent.OpenNetwork)
+            onEvent(HomeEvent.OpenNetwork())
         }
     }
     if (statisticsOpen) {

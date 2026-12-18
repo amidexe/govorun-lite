@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Dmitrii Kiselev (Говорун / Govorun)
 
-use crate::{decode, score, Dictionary, Scoring};
-use jni::objects::{JClass, JFloatArray, JIntArray, JString};
-use jni::sys::{jdouble, jdoubleArray, jintArray, jlong};
+use crate::{decode, indexes, score, Dictionary, Scoring};
+use jni::objects::{JByteBuffer, JClass, JFloatArray, JIntArray, JString};
+use jni::sys::{jboolean, jdouble, jdoubleArray, jint, jintArray, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::fs::File;
@@ -57,6 +57,58 @@ fn integers(env: &JNIEnv<'_>, array: &JIntArray<'_>, maximum: i32) -> NativeResu
     let mut values = vec![0; size as usize];
     env.get_int_array_region(array, 0, &mut values)?;
     Ok(values)
+}
+
+fn validate_mapped_index(
+    env: &JNIEnv<'_>,
+    buffer: &JByteBuffer<'_>,
+    validate: impl FnOnce(&[u8]) -> bool,
+) -> jboolean {
+    let (Ok(address), Ok(size)) = (
+        env.get_direct_buffer_address(buffer),
+        env.get_direct_buffer_capacity(buffer),
+    ) else {
+        return 0;
+    };
+    if !(1..=256 * 1024 * 1024).contains(&size) {
+        return 0;
+    }
+    // The JNI argument owns this read-only mapped slice for the duration of validation.
+    let bytes = unsafe { std::slice::from_raw_parts(address, size) };
+    jboolean::from(validate(bytes))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_SwipeIndexValidation_wordOffsets(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    buffer: JByteBuffer<'_>,
+    bytes: jint,
+) -> jboolean {
+    validate_mapped_index(&env, &buffer, |table| indexes::word_offsets(table, bytes))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_SwipeIndexValidation_spellings(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    buffer: JByteBuffer<'_>,
+    word_count: jint,
+    bytes: jint,
+) -> jboolean {
+    validate_mapped_index(&env, &buffer, |table| indexes::spellings(table, word_count, bytes))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_SwipeIndexValidation_contextRows(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    buffer: JByteBuffer<'_>,
+    rows: jint,
+    key_bytes: jint,
+    word_count: jint,
+) -> jboolean {
+    validate_mapped_index(&env, &buffer, |table| indexes::context_rows(table, rows, key_bytes, word_count))
 }
 
 #[no_mangle]

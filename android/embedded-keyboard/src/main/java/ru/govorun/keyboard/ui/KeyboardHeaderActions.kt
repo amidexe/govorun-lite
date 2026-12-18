@@ -37,7 +37,7 @@ internal fun KeyboardHeader.setLocalAction(action: KeyboardLocalAction?) {
     val alias = action?.takeUnless { it.restore }
     aliasSuggestion.text = alias?.preview.orEmpty()
     aliasSuggestion.contentDescription = alias?.label
-    updateVoiceControls()
+    // refreshBar binds the edit mode and the words next. Render them together.
 }
 
 internal fun KeyboardHeader.primaryAction() {
@@ -46,7 +46,7 @@ internal fun KeyboardHeader.primaryAction() {
 }
 
 internal fun KeyboardHeader.floatingCanCollapse() = floatingDock.movable && floatingDock.autoCollapse && !floatingDock.collapsed &&
-    !floatingDock.touching && !keepFloatingOpen && !panelMenu.visible
+    !floatingDock.touching && !keepFloatingOpen && !windows.visible
 
 internal fun KeyboardHeader.scheduleFloatingCollapse() {
     timer.removeCallbacks(collapseFloating)

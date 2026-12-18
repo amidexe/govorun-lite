@@ -22,7 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.govorun.lite.ui.NetworkStatus
-import com.govorun.lite.account.networkRefusalMessage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +47,7 @@ import com.product.ui.FeedSectionHeader
 import com.product.ui.ProductTokens
 import com.product.ui.SettingsSection
 import com.product.ui.SettingsInfoRow
+import com.product.ui.SettingsSwitchRow
 import kotlinx.coroutines.delay
 
 @Composable
@@ -83,6 +83,7 @@ internal fun StylePickerCard(
                 title = if (offer.selfHosted) "Свой сервер" else stringResource(R.string.stylization_title),
                 trailingText = when {
                     pausedByOwnServer -> "Приостановлено"
+                    !offer.selfHosted && !offer.enabled -> stringResource(R.string.stylization_automatic_off)
                     !offer.enabled -> stringResource(R.string.main_styles_disabled)
                     offer.selfHosted -> offer.selfHostedStyleTitle
                     else -> (selectedPreset?.name ?: stringResource(offer.selectedStyle.titleRes)) +
@@ -92,7 +93,9 @@ internal fun StylePickerCard(
                 onToggle = { expanded = !expanded },
             )
             if (!pausedByOwnServer && offer.networkRefusal != null) {
-                NetworkStatus(networkRefusalMessage(offer.networkRefusal), Modifier.padding(horizontal = ProductTokens.Spacing.Lg))
+                NetworkStatus(offer.networkRefusal, Modifier.padding(horizontal = ProductTokens.Spacing.Lg)) {
+                    onEvent(HomeEvent.OpenNetwork(it))
+                }
             } else if (!pausedByOwnServer) {
                 if (showProcessingStatus && servicePaused) {
                     Text("Улучшение текста временно недоступно. Обычная диктовка работает.",
@@ -191,6 +194,15 @@ private fun StyleControls(
         StyleCardNote("Чтобы использовать стили Говоруна, отключите свой сервер.")
         return
     }
+    if (!offer.selfHosted) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.stylization_automatic),
+            checked = offer.enabled,
+            onCheckedChange = { enabled ->
+                onEvent(if (enabled) HomeEvent.EnableStylization else HomeEvent.DisableStylization)
+            },
+        )
+    }
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -212,7 +224,7 @@ private fun StyleControls(
             )
         } else TextStyle.entries.filterNot { it == TextStyle.CUSTOM }.forEach { style ->
             FilterChip(
-                selected = offer.enabled && style == offer.selectedStyle,
+                selected = style == offer.selectedStyle,
                 onClick = { onEvent(HomeEvent.SelectStyle(style)) },
                 label = {
                     Text(
@@ -224,8 +236,8 @@ private fun StyleControls(
             )
         }
         offer.customStyles.forEach { preset ->
-            val selected = offer.enabled && (offer.selfHosted || offer.selectedStyle == TextStyle.CUSTOM) &&
-                offer.activeCustomStyleId == preset.id
+            val selected = offer.activeCustomStyleId == preset.id &&
+                (if (offer.selfHosted) offer.enabled else offer.selectedStyle == TextStyle.CUSTOM)
             FilterChip(
                 enabled = !offer.selfHosted || offer.canEnableDirectly,
                 selected = selected,
@@ -246,19 +258,19 @@ private fun StyleControls(
                 shape = RoundedCornerShape(ProductTokens.Radius.Md),
             )
         }
-        FilterChip(
-            selected = !offer.enabled,
-            onClick = {
-                onEvent(if (offer.selfHosted) HomeEvent.DisableSelfHostedStylization else HomeEvent.DisableStylization)
-            },
-            label = {
-                Text(
-                    stringResource(R.string.main_styles_disabled),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            },
-            shape = RoundedCornerShape(ProductTokens.Radius.Md),
-        )
+        if (offer.selfHosted) {
+            FilterChip(
+                selected = !offer.enabled,
+                onClick = { onEvent(HomeEvent.DisableSelfHostedStylization) },
+                label = {
+                    Text(
+                        stringResource(R.string.main_styles_disabled),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                shape = RoundedCornerShape(ProductTokens.Radius.Md),
+            )
+        }
     }
 }
 
@@ -275,7 +287,7 @@ internal fun SubscriptionCard(
     com.product.ui.SettingsMessageCard(PhosphorIcons.Regular.Sparkle, title) {
         if (!offer.selfHosted) StyleBetaNotice(compact = true)
         if (offer.networkRefusal != null) {
-            NetworkStatus(networkRefusalMessage(offer.networkRefusal))
+            NetworkStatus(offer.networkRefusal) { onEvent(HomeEvent.OpenNetwork(it)) }
         } else {
             Text(offer.accessLabel, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

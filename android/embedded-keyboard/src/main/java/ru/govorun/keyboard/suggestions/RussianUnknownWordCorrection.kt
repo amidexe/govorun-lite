@@ -24,8 +24,8 @@ internal class RussianUnknownWordCorrection(
 
     /** Compare a literal unknown spelling with competing alignments of the whole observed word. */
     fun decodeUnknown(raw: String, history: List<String>, taps: List<List<TypedLexicon.TapOption>>,
-        nearby: RupPrefixSearch.Result, extraCandidates: (RussianTapAlignment) -> List<RussianTapCandidates.Alternative>,
-        supported: (String) -> Boolean, expired: () -> Boolean): String? {
+        nearby: RupPrefixSearch.Result, candidates: RussianTapCandidates,
+        supported: (String) -> Boolean, rapidRun: Boolean, expired: () -> Boolean): String? {
         if (!nearby.complete || expired()) return null
         // A missed space between two known words can explain every tap at its actual position.
         // Let boundary recovery decide whether there is enough evidence to insert that space.
@@ -62,13 +62,38 @@ internal class RussianUnknownWordCorrection(
             if (expired()) return null
             consider(hit.id)
         }
-        for (option in extraCandidates(alignment)) dictionary.contextId(option.word)?.let(::consider)
+        val alternatives = candidates.alternatives(raw, alignment, expired)
+        for (option in alternatives) dictionary.contextId(option.word)?.let(::consider)
         // Longer strings carry more evidence that the literal is accidental. Keep it when either
         // it or another dictionary spelling is competitive with the proposed replacement.
         val literalScore = (1.5 - 1.75 * (raw.length - 5)).coerceAtLeast(-4.0)
-        val word = winner ?: return null
-        return word.takeIf { !expired() && best - maxOf(second, literalScore) >= 1.05 &&
-            it.all(Char::isLowerCase) && supported(it) }
+        val word = winner
+        // Speed alone cannot choose between competing spellings. Only reconsider keeping
+        // the literal when the winning alignment also explains two measured edge taps.
+        val margin = 1.05
+        if (expired() || word != null && best - second < margin) return null
+        if (word == null || best - literalScore < margin && (!rapidRun || best - (literalScore - .60) < margin ||
+                !alignment.supportsOmissionWithSlips(TypedLexicon.key(word)))) {
+            if (nearby.hits.isNotEmpty()) return null
+            return recoverExtraTaps(raw, taps, alignment, candidates, alternatives, supported, expired)
+        }
+        return word.takeIf { it.all(Char::isLowerCase) && supported(it) }
+    }
+
+    /** Only the last resort for an unlisted word with no dictionary reading within two edits. */
+    private fun recoverExtraTaps(raw: String, taps: List<List<TypedLexicon.TapOption>>, alignment: RussianTapAlignment,
+        candidates: RussianTapCandidates, alternatives: List<RussianTapCandidates.Alternative>,
+        supported: (String) -> Boolean, expired: () -> Boolean): String? {
+        if (raw.length !in RussianTapCandidates.EXTRA_LENGTHS || taps.size != raw.length || expired() ||
+            standalone?.unlikelySpelling(raw) != true ||
+            taps.indices.any { i -> taps[i].none { it.letter.lowercaseChar() == raw[i] } }) return null
+        val choice = candidates.twoExtraTaps(raw, alignment, expired).singleOrNull() ?: return null
+        val key = TypedLexicon.key(choice.word)
+        if (!alignment.supportsExtraTaps(key)) return null
+        return choice.word.takeIf { choice.count >= MIN_COMMON_TAP_COUNT &&
+            choice.cost <= RussianTapAlignment.TWO_EXTRA_AND_SLIP &&
+            alternatives.none { other -> other.score >= choice.score - RussianTapAlignment.REPEAT } &&
+            it.all(Char::isLowerCase) && supported(it) && !expired() }
     }
 
     /** One measured neighboring key, optionally accompanied by one missing key anywhere in the word. */

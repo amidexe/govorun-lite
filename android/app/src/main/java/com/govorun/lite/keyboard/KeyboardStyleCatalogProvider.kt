@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Process
 import com.govorun.lite.LiteApp
 import com.govorun.lite.overlay.KeyboardBirdPreferences
+import com.govorun.lite.settings.ClipboardLinkCleaningPrefs
 import com.govorun.lite.stylization.ManualTextStyles
 import com.govorun.lite.transcriber.DictionaryRuleEditor
 import com.govorun.lite.model.settings.UiThemeMode
@@ -49,6 +50,18 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
                 app.mainExecutor.execute(app::keyboardSettingsChanged)
                 Bundle().apply { putBoolean(SAVED, saved) }
             }
+            READ_LINK_CLEANING -> Bundle().apply {
+                putBoolean(LINK_CLEANING, ClipboardLinkCleaningPrefs.read(context))
+            }
+            SET_LINK_CLEANING -> {
+                if (extras?.containsKey(LINK_CLEANING) != true) return null
+                val saved = ClipboardLinkCleaningPrefs.write(context, extras.getBoolean(LINK_CLEANING))
+                if (saved) {
+                    val app = context.applicationContext as LiteApp
+                    app.mainExecutor.execute(app::keyboardSettingsChanged)
+                }
+                Bundle().apply { putBoolean(SAVED, saved) }
+            }
             ADD_DICTATION_TERM -> {
                 if (Binder.getCallingUid() != Process.myUid() || arg == null) return null
                 val result = DictionaryRuleEditor.addSelectedTerm(context, arg)
@@ -69,6 +82,9 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
         private const val READ = "read"
         private const val READ_APPEARANCE = "readAppearance"
         private const val SET_BIRD_SIDE = "setBirdSide"
+        private const val READ_LINK_CLEANING = "readLinkCleaning"
+        private const val SET_LINK_CLEANING = "setLinkCleaning"
+        private const val LINK_CLEANING = "linkCleaning"
         private const val ADD_DICTATION_TERM = "addDictationTerm"
         private const val TERM_RESULT = "termResult"
         private const val BIRD_ON_LEFT = "birdOnLeft"
@@ -102,5 +118,12 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
         internal fun setBirdOnLeft(context: Context, onLeft: Boolean): Boolean =
             context.contentResolver.call(uri(context), SET_BIRD_SIDE, null,
                 Bundle().apply { putBoolean(BIRD_ON_LEFT, onLeft) })?.getBoolean(SAVED) == true
+
+        internal fun readLinkCleaning(context: Context): Boolean? =
+            context.contentResolver.call(uri(context), READ_LINK_CLEANING, null, null)?.getBoolean(LINK_CLEANING)
+
+        internal fun setLinkCleaning(context: Context, enabled: Boolean): Boolean =
+            context.contentResolver.call(uri(context), SET_LINK_CLEANING, null,
+                Bundle().apply { putBoolean(LINK_CLEANING, enabled) })?.getBoolean(SAVED) == true
     }
 }

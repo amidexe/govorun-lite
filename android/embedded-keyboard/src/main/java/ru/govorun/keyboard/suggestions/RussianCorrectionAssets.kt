@@ -10,13 +10,17 @@ import java.io.InputStream
 @JvmOverloads
 internal fun loadRussianCorrectionModel(dictionary: TypedLexicon, context: RussianWordContext,
     conversation: RussianWordContext?, literalForms: RussianLiteralForms? = null,
+    prepositions: RussianPrepositionBoundaries? = null,
+    boundaryGrammar: RussianBoundaryGrammar? = null,
+    standalone: ByteBuffer? = null,
     open: (String) -> InputStream): RussianCorrectionRanker {
     fun <T> optional(name: String, load: (InputStream) -> T?): T? = try { open(name).use(load) }
         catch (_: IOException) { null }
         catch (_: IllegalArgumentException) { null }
     return RussianCorrectionRanker(dictionary, context, open("correction.rur").use { it.readBytes() }, conversation,
         optional("context-correction.scr") { it.readBytes() },
-        optional("standalone-correction.cws") { dictionary.standaloneCorrection(it.readBytes()) },
+        if (standalone != null) dictionary.standaloneCorrection(standalone) else
+            optional("standalone-correction.cws") { dictionary.standaloneCorrection(ByteBuffer.wrap(it.readBytes())) },
         optional("missing-space.tsv", MissingSpaceLexicon::load),
         optional("standalone-consensus.bin", StandaloneConsensusRescue::load),
         optional("boundary-abstention.bin", BoundaryAbstention::load),
@@ -24,7 +28,10 @@ internal fun loadRussianCorrectionModel(dictionary: TypedLexicon, context: Russi
         optional("contextual-repeat.bin") { ContextualRepeatCorrection.load(it, dictionary) },
         optional("literal-preservation.bin") { LiteralPreservation.load(it, dictionary) },
         literalForms ?: optional("literal-forms.bin") { RussianLiteralForms(it.readBytes(), dictionary) },
-        optional("place-spellings.tsv", RussianPlaceSpellings::load))
+        optional("place-spellings.tsv", RussianPlaceSpellings::load),
+        prepositions ?: optional("preposition-pairs.tsv") { RussianPrepositionBoundaries(it, dictionary) },
+        boundaryGrammar ?: optional("boundary-grammar.bin") { RussianBoundaryGrammar(it.readBytes(), dictionary) },
+        optional("short-usage.bin") { RussianShortUsage(it.readBytes()) })
 }
 
 /** Immutable word evidence and observed editing rules in the frozen ranker asset. */

@@ -24,7 +24,6 @@ import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.Spring
 import androidx.core.graphics.ColorUtils
 import com.product.ui.BirdPress
-import com.product.ui.ProductNotice
 import com.product.ui.ProductTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -44,28 +43,48 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     delete: () -> Unit, submit: () -> Unit, startDeleteRepeat: () -> HeldDeleteAction?,
     private val forget: (String) -> Unit = {},
     internal val deleteDictation: () -> Unit = {},
-    dismissAutofill: () -> Unit = {},
     internal val tools: KeyboardToolActions = KeyboardToolActions(),
     internal val changeCompactDock: (Boolean) -> Unit = {},
     private val recordingEditAvailable: () -> Boolean = { false },
     canSwipeDelete: () -> Boolean = { false },
     previewWords: (Int) -> Unit = {},
     finishWords: (Boolean) -> Unit = {},
-    addDictionaryWord: () -> Unit = {},
+    pasteQuickClip: (Long) -> Unit = {},
+    dismissQuickClip: (Long) -> Unit = {},
 ) : FrameLayout(context) {
+    internal var quickPasteOffer: Long? = null
+        set(value) {
+            if (field != value) requestLayout()
+            field = value
+        }
+    internal var quickPasteEnabled = true
+    internal val quickPasteButton = KeyboardQuickPasteButton(context, pasteQuickClip, dismissQuickClip)
     val candidatesContainer=LinearLayout(context).apply { gravity=Gravity.CENTER_VERTICAL }
-    internal val inlineAutofill = KeyboardInlineAutofill(context, dismissAutofill, ::updateVoiceControls)
-    internal val suggestions = KeyboardCandidateRow(context, candidatesContainer, choose, restore, forget, addDictionaryWord)
+    internal val inlineAutofill = KeyboardInlineAutofill(context, ::updateVoiceControls)
+    internal val suggestions = KeyboardCandidateRow(context, candidatesContainer, choose, forget)
     val candidateScroll get() = suggestions.scroll
     internal val candidateStrip get() = suggestions.view
-    internal val panelMenu = KeyboardPanelMenu(context, ::selectPanelMode, ::scheduleFloatingCollapse)
-    internal val noticeWindow = ProductNotice(this)
+    internal val swipeHint = TextView(context).apply {
+        textSize = KeyboardCandidateTypography.SIZE_SP
+        typeface = KeyboardTypography.interfaceTypeface(context)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        visibility = INVISIBLE
+    }
+    internal val windows = KeyboardWindows(this, ::selectPanelMode, ::scheduleFloatingCollapse)
     internal val commandBar = KeyboardCommandBar(context, tools, settings, ::togglePanelMode, ::showPanelModeMenu,
-        { showEditStyles(it, inTools = true) }, ::updateVoiceControls)
+        { anchor, wholeField -> showEditStyles(anchor, inTools = true, wholeField = wholeField) }, ::updateVoiceControls)
     internal var editMode = KeyboardContextualEdit.NONE
+        set(value) {
+            if (field != value) requestLayout()
+            field = value
+        }
     internal var localAction: KeyboardLocalAction? = null
+    internal var holdingRestore = false
     internal val aliasSuggestion = TextView(context).apply {
-        textSize = 14f
+        textSize = KeyboardTypography.PANEL_LABEL_SP
         typeface = KeyboardTypography.interfaceTypeface(context)
         gravity = Gravity.CENTER
         maxLines = 1
@@ -82,10 +101,10 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     internal var voiceAvailable = true
     internal var recovering = false
     internal var swipeWhileFinishing = false
-    val microphone = KeyboardIcons.headerButton(context, R.drawable.ic_govorun_bird, "Говорун: начать диктовку") {
+    val microphone: ImageButton = KeyboardIcons.headerButton(context, R.drawable.ic_govorun_bird, "Говорун: начать диктовку") {
         primaryAction()
     }
-    val cancelButton = KeyboardIcons.headerButton(context, R.drawable.ic_record_trash, "Отменить диктовку") { cancelRecording() }
+    val cancelButton: ImageButton = KeyboardIcons.headerButton(context, R.drawable.ic_dictation_cancel, "Отменить диктовку") { cancelRecording() }
     val dictationButton = KeyboardCaptionButton(context).apply {
         stateListAnimator = null; elevation = 0f
         textSize = 14f; isAllCaps = false; gravity = Gravity.CENTER; maxLines = 1
@@ -95,6 +114,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     internal val compactProgress = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
+        indeterminateDrawable = context.getDrawable(R.drawable.ic_keyboard_progress)
         isIndeterminate = true
         visibility = GONE
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -108,8 +128,10 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     internal val deleteGesture = CompactEditorKeyGesture("⌫", startDeleteRepeat,
         { compactMode && !floating && canSwipeDelete() }, previewWords, finishWords)
     internal val enterGesture = CompactEditorKeyGesture("↵")
-    val editorActionButton = KeyboardIcons.headerButton(context, R.drawable.ic_enter, "Новая строка", submit)
+    val editorActionButton: ImageButton = KeyboardIcons.headerButton(context, R.drawable.ic_enter, "Новая строка", submit)
     internal var birdSlot = 40f
+    internal var actionSlot = 36f
+    internal var pastePreview: String? = null
     internal var compactEdge = 6f
     internal var buttonStyle: Pair<Palette, Boolean>? = null
     internal var captionInk = dictationButton.currentTextColor
@@ -118,17 +140,15 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         val height = if (compactPanel.active && canHideImeStrip) DOCKED_COMPACT_HEIGHT_DP.toFloat() else ProductTokens.Size.Row.value
         return (height * resources.displayMetrics.density).roundToInt()
     }
-    val collapseButton = KeyboardIcons.headerButton(
-        context, R.drawable.ic_keyboard_tools, context.getString(R.string.keyboard_commands),
+    val collapseButton: ImageButton = KeyboardIcons.headerButton(
+        context, R.drawable.ic_keyboard_commands, context.getString(R.string.keyboard_commands),
     ) {}.apply {
         setOnClickListener {
             if (compactMode) togglePanelMode() else commandBar.toggle()
         }
         setOnLongClickListener { anchor ->
             if (compactMode) showPanelModeMenu(anchor) else {
-                context.startActivity(android.content.Intent(context, SetupActivity::class.java)
-                    .putExtra(SetupActivity.EXTRA_TOOLBAR, true)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                settings()
                 true
             }
         }
@@ -142,10 +162,12 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     internal val showsCompactTextEdit get() = compactMode && commandBar.showsImprove()
     internal val insertingCompactLineBreak get() = compactMode && (active ||
         (ime?.currentInputEditorInfo?.inputType?.and(android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) ?: 0) != 0)
-    internal val headerActionWidth get() = if (!compactMode && (compactEditButton.visibility == VISIBLE || cancelButton.visibility == VISIBLE || restoreButton.visibility == VISIBLE)) birdSlot else 0f
-
     internal val compactEdit = KeyboardEditIcon(context) {}
     internal val compactEditButton = compactEdit.view.apply {
+        compactEdit.onHold {
+            showEditStyles(it, wholeField = true)
+            scheduleFloatingCollapse()
+        }
         setOnClickListener {
             if (recordingBar.dropAnimating) return@setOnClickListener
             if (compactHistory() != KeyboardContextualEdit.NONE) tools.toggleEdit()
@@ -164,10 +186,11 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     }
 
     internal var dictationIconOn = false
-    internal val restoreButton = KeyboardIcons.headerButton(context, R.drawable.ic_restore_dictation, "Вернуть текст") {
+    internal val restoreButton = KeyboardIcons.actionButton(context, R.drawable.ic_restore_dictation, "Вернуть текст") {
         if (compactMode) {
             if (canRestore()) runCompactRestore()
-        } else localAction?.takeIf { it.restore }?.run?.invoke()
+        } else if (localAction?.restore == true) localAction?.run?.invoke()
+        else if (recovering && !active) restore()
     }.apply { visibility = GONE; background = null }
     internal val floatingSlotCount get() = if (floatingDock.collapsed) 1 else 5
     internal var u=resources.displayMetrics.density
@@ -184,7 +207,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     internal var compactMode=false
     internal var active=false
     internal var expandDown: PointF? = null
-    internal var collapseSwipe = false
+    private var panelSwipeOwned = false
     internal val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     internal var volumeHold: Any? = null
     internal val press = BirdPress(resources.displayMetrics.density)
@@ -192,6 +215,8 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     internal var downX = 0f
     internal var downY = 0f
     internal var downOnBird = false
+    internal var foldingFromBird = false
+    internal var furthestBirdDown = 0f
     internal var touchHold = false
     internal var heldRecording = false
     internal var recordingReleasePending = false
@@ -211,9 +236,10 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         visibilityThreshold = .5f,
     )
     internal var birdReturn: ValueAnimator? = null
-    internal var noticeMessage: String? = null
+    internal data class Notice(val message: String, val action: (() -> Unit)?)
+    internal var notice: Notice? = null
     internal val clearNotice = Runnable {
-        noticeMessage = null
+        notice = null
         updateVoiceControls()
     }
     internal var pendingStylingFailure = false
@@ -226,7 +252,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         }
     }
 
-    internal val canSwipeLayout: Boolean get() = !KeyboardGeometry.landscape(resources) &&
+    internal val canSwipeLayout: Boolean get() = !(compactMode && KeyboardGeometry.landscape(resources)) &&
         !floating && !heldRecording && !recordingBar.dropAnimating
 
     fun canStartVolumeHold(): Boolean = volumeHoldAvailable()
@@ -239,8 +265,8 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     init {
         clipChildren = false; clipToPadding = false; outlineProvider = null
         isMotionEventSplittingEnabled = true
-        listOf(recordingBar, collapseButton, deleteButton, editorActionButton, dictationButton, candidateStrip, commandBar,
-            inlineAutofill, aliasSuggestion, bird.view, microphone,
+        listOf(recordingBar, collapseButton, deleteButton, editorActionButton, dictationButton, candidateStrip, swipeHint, commandBar,
+            inlineAutofill, aliasSuggestion, quickPasteButton, bird.view, microphone,
             compactEdit.view, compactProgress, cancelButton).forEach { addView(it) }
         candidateScroll.id = R.id.keyboard_suggestions
         listOf(collapseButton, compactEditButton, deleteButton, cancelButton, editorActionButton).forEach {
@@ -278,13 +304,17 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
                     downX = event.rawX
                     downY = event.rawY
                     previousBirdTouchX = downX
-                    downOnBird = !floating && canSwipeDictation() && !recordingBar.cancelAnimating &&
-                        event.x + microphone.left in bird.view.left.toFloat()..<bird.view.right.toFloat() &&
-                        event.y + microphone.top in bird.view.top.toFloat()..<bird.view.bottom.toFloat()
+                    val x = event.x + microphone.left
+                    val y = event.y + microphone.top
+                    val onBird = x in bird.view.left.toFloat()..<bird.view.right.toFloat() &&
+                        y in bird.view.top.toFloat()..<bird.view.bottom.toFloat()
+                    downOnBird = onBird && !floating && canSwipeDictation() && !recordingBar.cancelAnimating
+                    foldingFromBird = onBird && y < height - touchSlop && panelGesturesOnDown && canFoldFromBird()
+                    furthestBirdDown = 0f
                     setBirdPressed(true)
                     press.down(downX, downY)
                     touchHold = canConfirm()
-                    if (!floating && canHold()) {
+                    if (canHold()) {
                         prepareVoice()
                         timer.postDelayed(hold, BirdPress.HOLD_DELAY_MS)
                     }
@@ -306,6 +336,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
                         updateVoiceControls()
                     }
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> foldingFromBird = false
                 MotionEvent.ACTION_CANCEL -> if (voiceTouchOwner === view) {
                     finishVoiceTouch()
                     updateVoiceControls()
@@ -316,16 +347,15 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         microphone.setOnTouchListener(voiceTouch)
     }
 
-    internal fun showEditMinimum(minimum: Int, anchor: View = compactEditButton.takeIf { it.isShown } ?: this) {
-        val message = resources.getQuantityString(com.product.ui.R.plurals.text_edit_minimum, minimum, minimum)
-        val recovery = if (compactMode) compactRecovery(tools.editState()) else emptyList()
-        panelMenu.showEdit(anchor, message, recovery, compactMode && floatingVertical, title = null)
+    internal fun showEditMinimum(minimum: Int) {
+        windows.dismissEdit()
+        showNotice(resources.getQuantityString(com.product.ui.R.plurals.text_edit_minimum, minimum, minimum))
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (!floating) return super.dispatchTouchEvent(event)
+        if (!floating) return dispatchPanelTouch(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) timer.removeCallbacks(collapseFloating)
-        val handled = floatingDock.dispatchTouch(event, !active && !recordingBar.cancelAnimating,
+        val handled = floatingDock.dispatchTouch(event, !press.holding && !active && !recordingBar.cancelAnimating,
             undock = { changeCompactDock(true); setFloatingCollapsed(false) },
             returnBottom = { changeCompactDock(false) }) {
             super.dispatchTouchEvent(it)
@@ -336,44 +366,36 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         return handled
     }
 
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (floating) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                collapseSwipe = false
-                val inStrip = event.x >= 0 && event.x < width && event.y >= 0 && event.y < height
-                expandDown = if (inStrip && !overInlineAutofill(event.x, event.y) && canSwipeLayout &&
-                    Appearance.prefs(context).keyboardPanelGesturesEnabled()) {
-                    PointF(event.x, event.y)
-                } else null
+    private fun dispatchPanelTouch(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            panelSwipeOwned = false
+            val inStrip = event.x >= 0 && event.x < width && event.y >= 0 && event.y < height
+            expandDown = if (compactMode && inStrip && !overInlineAutofill(event.x, event.y) && canSwipeLayout &&
+                Appearance.prefs(context).keyboardPanelGesturesEnabled()) PointF(event.x, event.y) else null
+        } else if (!panelSwipeOwned && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
+            val threshold = if (action == MotionEvent.ACTION_MOVE) touchSlop.toFloat() else gestureDistance
+            if (isExpandSwipe(event, threshold)) {
+                // End the child's touch stream before committing the panel gesture on release.
+                panelSwipeOwned = true
+                val cancel = MotionEvent.obtain(event)
+                try {
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel)
+                } finally {
+                    cancel.recycle()
+                }
             }
-            MotionEvent.ACTION_MOVE -> {
-                val threshold = if (compactMode && !deleteButton.isPressed) touchSlop.toFloat() else gestureDistance
-                if (isExpandSwipe(event, threshold)) return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> expandDown = null
         }
-        return super.onInterceptTouchEvent(event)
+        val owned = panelSwipeOwned
+        val toggle = action == MotionEvent.ACTION_UP && owned && expandDown != null && canSwipeLayout &&
+            isExpandSwipe(event)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) panelSwipeOwned = false
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+            action == MotionEvent.ACTION_POINTER_DOWN) expandDown = null
+        if (toggle) compact()
+        return owned || super.dispatchTouchEvent(event) || expandDown != null
     }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (expandDown == null || !canSwipeLayout) return super.onTouchEvent(event)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> isExpandSwipe(event)
-            MotionEvent.ACTION_UP -> {
-                val expand = isExpandSwipe(event)
-                expandDown = null
-                if (expand) compact()
-            }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> expandDown = null
-        }
-        return true
-    }
-
-    internal val awaitingDownwardSwipe: Boolean get() = !compactMode && expandDown != null
-
-    internal fun ownsDownwardSwipe(event: MotionEvent): Boolean =
-        !compactMode && isExpandSwipe(event, x = event.x - left, y = event.y - top)
 
     internal fun moveBird(offset: Float) {
         bird.view.translationX = offset
@@ -386,8 +408,7 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
     }
 
     override fun onDetachedFromWindow() {
-        noticeWindow.reset()
-        panelMenu.dismiss()
+        windows.reset()
         commandBar.reset()
         voiceCaption.detach()
         timer.removeCallbacksAndMessages(null)
@@ -431,8 +452,8 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
         }
         val widthUnits = width / u
         // Snap each full toolbar slot once so adjacent touch targets share a single pixel boundary.
-        birdSlot = if (compactMode) 48f else (44f * u).roundToInt() / u
-        compactEdge = if (compactMode) 6f else u.roundToInt() / u
+        birdSlot = if (compactMode) 48f else (COMMAND_ACTION_DP * u).roundToInt() / u
+        compactEdge = if (compactMode) 6f else (COMMAND_EDGE_DP * u).roundToInt() / u
         val strip = rowHeight / u
         setMeasuredDimension(width, rowHeight + if (compactMode) compactRowTop() else 0)
         fun size(view: View, widthUnits: Float, heightUnits: Float = strip) {
@@ -440,32 +461,34 @@ class KeyboardHeader(context: Context, internal val settings: () -> Unit, intern
                 MeasureSpec.makeMeasureSpec((heightUnits * u).roundToInt(), MeasureSpec.EXACTLY))
         }
         val controlWidth = if (compactMode) minOf(birdSlot, widthUnits / floatingSlotCount) else birdSlot
+        val contentPx = if (compactMode) width - 2 * ((compactEdge + birdSlot) * u).roundToInt()
+            else commandContentWidth(width, u)
+        val content = contentPx / u
+        if (!compactMode && commandBar.visibility == VISIBLE) commandBar.fit(contentPx)
+        actionSlot = if (compactMode) controlWidth else 36f
         size(collapseButton, controlWidth)
-        size(compactEdit.view, controlWidth)
         size(deleteButton, controlWidth)
         size(cancelButton, controlWidth)
         size(editorActionButton, controlWidth)
         size(recordingBar, widthUnits, measuredHeight / u)
         size(bird.view, controlWidth, controlWidth)
-        val middle = (width - 2 * ((compactEdge + birdSlot) * u).roundToInt()) / u - headerActionWidth
         size(microphone, if (compactMode) controlWidth else widthUnits - birdX(widthUnits))
-        size(dictationButton, middle - headerActionWidth)
-        size(candidateStrip, middle)
-        size(commandBar, commandBar.viewportWidth(middle, headerActionWidth))
+        size(dictationButton, content)
+        measureToolbarActions(contentPx.coerceAtLeast(0), (controlWidth * u).roundToInt())
+        size(candidateStrip, content)
+        size(swipeHint, content)
+        size(commandBar, content)
         val suggestionInset = (8 * u).roundToInt()
         aliasSuggestion.setPadding(suggestionInset, 0, suggestionInset, 0)
-        aliasSuggestion.measure(MeasureSpec.makeMeasureSpec((middle * u).roundToInt().coerceAtLeast(0), MeasureSpec.AT_MOST),
+        aliasSuggestion.measure(MeasureSpec.makeMeasureSpec(contentPx.coerceAtLeast(0), MeasureSpec.AT_MOST),
             MeasureSpec.makeMeasureSpec(rowHeight, MeasureSpec.EXACTLY))
-        size(restoreButton, if (compactMode) controlWidth else birdSlot)
-        size(inlineAutofill, middle)
+        size(inlineAutofill, content)
         compactPanel.measure(width, rowHeight)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = layoutHeaderChildren(changed, l, t, r, b)
 
-    fun allowsSwipeStart(x: Float, y: Float): Boolean = acceptsSwipeOrigin(x, y)
-
-    fun render(p: Palette,words: List<String>,status: String,phase: VoicePhase,blocked: Boolean,recovery: Boolean,compact: Boolean,alternateSpelling: String?=null,recommendation: String?=null,swipeWhileFinishing: Boolean=false, gestureAlternatives: List<String> = emptyList(), dictionaryWord: String? = null, showAddWord: Boolean = false): Unit = renderPanel(p, words, status, phase, blocked, recovery, compact, alternateSpelling, recommendation, swipeWhileFinishing, gestureAlternatives, dictionaryWord, showAddWord)
+    fun render(p: Palette,words: List<String>,status: String,phase: VoicePhase,blocked: Boolean,recovery: Boolean,compact: Boolean,alternateSpelling: String?=null,recommendation: String?=null,swipeWhileFinishing: Boolean=false, gestureAlternatives: List<String> = emptyList(), typedLiteral: String? = null): Unit = renderPanel(p, words, status, phase, blocked, recovery, compact, alternateSpelling, recommendation, swipeWhileFinishing, gestureAlternatives, typedLiteral)
 
     internal var floatingPalette: Pair<Palette, Int?>? = null
 }

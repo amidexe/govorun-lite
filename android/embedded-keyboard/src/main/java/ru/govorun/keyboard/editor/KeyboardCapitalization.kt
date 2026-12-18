@@ -12,6 +12,10 @@ import ru.govorun.keyboard.EditorOps
 import ru.govorun.keyboard.KeyboardService
 import ru.govorun.keyboard.KeyboardTextContext
 import ru.govorun.keyboard.RecoveryText
+import ru.govorun.keyboard.isKeyboardLookup
+import ru.govorun.keyboard.TABLET_CAPS_LOCK
+import ru.govorun.keyboard.TABLET_CURSOR_LEFT
+import ru.govorun.keyboard.TABLET_CURSOR_RIGHT
 import ru.govorun.keyboard.suggestions.AcceptedCandidate
 import ru.govorun.keyboard.ui.KeyboardPreferences
 import ru.govorun.keyboard.ui.noteManualEdit
@@ -21,12 +25,12 @@ import ru.govorun.keyboard.ui.startManualEdit
 
 internal fun KeyboardService.preferredKeyAtBoundary(letter: Char): Char? {
     val prefix = currentInputConnection?.let(backspace::typedBoundaryPrefix) ?: return null
-    return typedSuggestions.preferredBoundaryKey(if (surface.russian) "ru" else "en", prefix, letter)
+    return typedSuggestions.boundaryCorrection.preferredBoundaryKey(if (surface.russian) "ru" else "en", prefix, letter)
 }
 
 internal fun KeyboardService.englishSpaceBias(letter: Char): Float {
     val prefix = currentInputConnection?.let(backspace::typedBoundaryPrefix) ?: return 0f
-    return typedSuggestions.englishSpaceBias(prefix, letter)
+    return typedSuggestions.boundaryCorrection.englishSpaceBias(prefix, letter)
 }
 
 internal fun KeyboardService.suppressGlobeTap(downTime: Long): Boolean =
@@ -53,6 +57,7 @@ internal fun KeyboardService.applyKeyboardLanguage(russian: Boolean) {
     clearSlate()
     refreshCase()
     resize()
+    restoreVisibleTypedSuggestions()
 }
 
 internal fun KeyboardService.resize() {
@@ -65,7 +70,8 @@ internal fun KeyboardService.resize() {
 
 internal fun KeyboardService.refreshCase() {
     if (!surfaceInitialized || gestures.activeDeleteRepeat != null) return
-    val automatic = !password && Appearance.prefs(this).getBoolean(KeyboardPreferences.CAPITALS, true) &&
+    val prefs = Appearance.prefs(this)
+    val automatic = !password && prefs.getBoolean(KeyboardPreferences.CAPITALS, true) &&
         automaticCaseAtCaret()
     surface.updateCase(capsLock || shift || automatic, capsLock)
 }
@@ -79,12 +85,6 @@ internal fun KeyboardService.scheduleHeaderRefresh() {
     }
 }
 
-internal fun KeyboardService.resumeCaseAfterSpaceDrag(forLetter: Boolean) {
-    if (gestures.spaceDragSelection == null) return
-    gestures.spaceDragSelection = null
-    if (forLetter) refreshCase()
-}
-
 private fun KeyboardService.automaticCaseAtCaret(): Boolean {
     val type = currentInputEditorInfo?.inputType ?: return false
     if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
@@ -93,7 +93,12 @@ private fun KeyboardService.automaticCaseAtCaret(): Boolean {
     if (modes == 0) return false
     val connection = currentInputConnection ?: return false
     if (!backspace.confirmedFreshPrefix(connection).isNullOrEmpty()) return false
-    return connection.getCursorCapsMode(modes) != 0
+    val automatic = connection.getCursorCapsMode(modes) or pendingPunctuationCaps(connection, modes)
+    if (automatic == 0) return false
+    if (!surface.russian || automatic and InputType.TYPE_TEXT_FLAG_CAP_WORDS != 0 ||
+        isKeyboardLookup(currentInputEditorInfo) || KeyboardTextContext.isAddressField(type)) return true
+    val before = connection.getTextBeforeCursor(RussianAbbreviations.LOOKBACK, 0) ?: return true
+    return !RussianAbbreviations.keepsLowercase(before)
 }
 
 internal fun KeyboardService.resetShift() {
@@ -130,16 +135,23 @@ internal fun KeyboardService.key(value: String) {
         editRecordingField(value)
         return
     }
+    // A DEL key queued at the start of the field could arrive after Undo has reinserted text.
+    if (value == "⌫" && deletionUndo.lastOrNull()?.caret == 0 && editorAction?.isCurrent?.invoke() == true) return
     val editsText = when (value) {
         "Язык", "АБВ", "?123", "!?#", "=\\<", "Цифры", "Эмодзи", "⇧" -> false
+        TABLET_CAPS_LOCK, TABLET_CURSOR_LEFT, TABLET_CURSOR_RIGHT -> false
         else -> true
     }
     if (!editsText) { keyInBatch(value, ic); return }
     // The candidate buttons stay in place until the debounced suggestions arrive.
     // Most letters change only the editor and key casing, with nothing to repaint in the header.
-    val letterHeaderChanged = status != "Готово" || voice.active || editorAction != null ||
+    val headerChanged = status != "Готово" || voice.active || editorAction != null ||
         editing.selection != null || suggestions.offer.recommendation != null || suggestions.offer.alternateSpelling != null ||
-        suggestions.offer.swipeAlternatives.isNotEmpty() || dictationEditor.hasInsertion || RecoveryText.text.isNotEmpty()
+        suggestions.offer.swipeAlternatives.isNotEmpty() ||
+        dictationEditor.hasInsertion || RecoveryText.text.isNotEmpty() ||
+        (headerInitialized && header.editMode == KeyboardContextualEdit.TYPED && editing.paragraphCaret == null)
+    val continuingDeletion = value == "⌫" && deletionUndo.isNotEmpty()
+    if (continuingDeletion) beginDeletionUndo(ic)
     if (value == "⌫") dictationEditor.forgetLearning() else confirmKeptDictation(ic)
     startManualEdit()
     RecoveryText.clear()
@@ -149,19 +161,23 @@ internal fun KeyboardService.key(value: String) {
             EditorOps.position(ic)?.takeIf { it.first == it.second }?.first?.plus(if (wordEdit.needsSeparator) 2 else 1) else null
         var accepted = false
         ru.govorun.input.EditorCommands.batch(ic) {
-            keyInBatch(value, ic, letterHeaderChanged = letterHeaderChanged) {
+            keyInBatch(value, ic, headerChanged = headerChanged) {
                 accepted = true
                 // endBatchEdit can synchronously report the caret moved by this key.
                 noteManualEdit(value, ic)
             }
         }
+        if (value == "⌫" && deletionCandidate != null) finishDeletionUndo()
+        if (continuingDeletion && editorAction == null) finishFollowingDeletion(ic)
         typedDigit = if (accepted && digitEnd != null) AcceptedCandidate(ic, digitEnd, value) else null
         if (accepted) {
+            // Read the editor's final caret after endBatchEdit, including replacements and spacing.
+            if (voice.canEditRecordingField) dictationTarget?.recordEditorEdit(ic)
             if (typedDigit != null && !surface.compact) pendingTypedSuggestions = true
             scheduleTypedRefresh()
         }
         if (value.singleOrNull()?.isLetter() == true) prepareTypedBoundary(ic)
-        else typedSuggestions.discardBoundary()
+        else typedSuggestions.boundaryCorrection.discardBoundary()
     }
     finally {
         if (visible && currentInputConnection === ic) {

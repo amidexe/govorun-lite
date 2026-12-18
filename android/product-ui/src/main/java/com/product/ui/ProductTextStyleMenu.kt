@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -32,6 +33,11 @@ fun productTextStyleMenu(
     pressed: Int,
     font: Typeface = context.resources.getFont(R.font.geist_variable),
     checkIcon: () -> Drawable? = { null },
+    onSubtitleClick: (() -> Unit)? = null,
+    itemSizeSp: Float = 16f,
+    titleSizeSp: Float = 18f,
+    maxLabelLines: Int? = null,
+    compact: Boolean = false,
     onItemClick: (ProductTextStyleItem) -> Unit = { it.action() },
 ): ScrollView {
     val density = context.resources.displayMetrics.density
@@ -44,12 +50,17 @@ fun productTextStyleMenu(
     }
     val content = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(0, 0, 0, dp(4))
+        setPadding(0, if (compact && title == null && subtitle.isEmpty()) dp(4) else 0, 0, dp(4))
         if (title != null || subtitle.isNotEmpty()) addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(8))
-            title?.let { addView(textBlock(it, 18f, ink).apply { isAccessibilityHeading = true }) }
-            if (subtitle.isNotEmpty()) addView(textBlock(subtitle, 13f, supportingInk))
+            title?.let { addView(textBlock(it, titleSizeSp, ink).apply { isAccessibilityHeading = true }) }
+            if (subtitle.isNotEmpty()) addView(textBlock(subtitle, 13f, supportingInk).apply {
+                onSubtitleClick?.let { action ->
+                    isFocusable = true
+                    setOnClickListener { action() }
+                }
+            })
         })
         items.forEach { item ->
             if (item.separatorBefore) addView(View(context).apply {
@@ -61,10 +72,16 @@ fun productTextStyleMenu(
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = (ProductTokens.Size.Row.value * density).roundToInt()
-                setPadding(dp(16), dp(5), dp(16), dp(5))
+                val row = if (compact) ProductTokens.Size.KeyboardMenuRow else ProductTokens.Size.Row
+                minimumHeight = (row.value * density).roundToInt()
+                val inset = if (compact) dp(12) else dp(16)
+                setPaddingRelative(inset, dp(5), inset, dp(5))
                 background = RippleDrawable(ColorStateList.valueOf(pressed), null, ColorDrawable(Color.WHITE))
-                addView(textBlock(item.label, 16f, ink).apply {
+                addView(textBlock(item.label, itemSizeSp, ink).apply {
+                    if (maxLabelLines != null) {
+                        maxLines = maxLabelLines
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
                     if (item.checked) {
                         val check = checkIcon()?.mutate()?.apply { setTint(ink) }
                         setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, check, null)

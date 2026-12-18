@@ -15,7 +15,7 @@ object GigaAmModel {
 
     val FILES = listOf(
         ModelFile(ENCODER, 242_986_632L),
-        ModelFile(DECODER, 6_417_298L),
+        ModelFile(DECODER, 6_423_427L),
         ModelFile(TOKENS, 5_961L),
     )
     val TOTAL_BYTES = FILES.sumOf { it.sizeBytes }

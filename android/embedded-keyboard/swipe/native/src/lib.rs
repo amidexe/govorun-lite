@@ -11,6 +11,8 @@ mod dictionary;
 
 #[cfg(feature = "android-jni")]
 mod android;
+#[cfg(any(feature = "android-jni", test))]
+mod indexes;
 
 pub use beam::{decode, Candidate, Scoring};
 pub use ctc::score;

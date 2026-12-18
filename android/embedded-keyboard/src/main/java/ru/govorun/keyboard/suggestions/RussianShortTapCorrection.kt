@@ -31,6 +31,8 @@ internal class RussianShortTapCorrection(
     // Prepared with the dictionary off the input thread. The space key has a 2 ms deadline.
     private val fourLetterIndex = FourLetterTapIndex(dictionary)
 
+    internal fun indexedWord(key: String) = fourLetterIndex.words[key]
+
     /** Two neighboring presses can both land in the centers of unintended keys. */
     fun consecutiveSlips(raw: String, taps: List<List<TypedLexicon.TapOption>>, expired: () -> Boolean): String? {
         if (raw.length != 4 || measuredShortWord(raw, taps) == null || fourLetterIndex.hasCloserWord(raw)) return null

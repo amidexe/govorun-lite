@@ -52,6 +52,7 @@ object ProductTokens {
         val TopBarActionIcon = 18.dp
         val SlotIcon = 14.dp
         val ActiveIcon = 18.dp
+        val KeyboardMenuRow = 40.dp
         val TextEditMenuWidth = 280.dp
     }
 

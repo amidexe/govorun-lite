@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.GearSix
@@ -24,7 +25,9 @@ import com.adamglin.phosphoricons.regular.Keyboard
 import com.adamglin.phosphoricons.regular.Microphone
 import com.adamglin.phosphoricons.regular.Ghost
 import com.adamglin.phosphoricons.regular.Sparkle
+import com.govorun.lite.R
 import com.govorun.lite.model.settings.SettingsChange
+import com.govorun.lite.network.NetworkRefusal
 import com.govorun.lite.util.DictationSurface
 import com.product.ui.FeedCard
 import com.product.ui.ProductSettingsScaffold
@@ -44,6 +47,7 @@ fun SettingsScreen(
     state: SettingsUiState,
     initialPage: SettingsPage? = null,
     openNetwork: Boolean = false,
+    networkRefusal: NetworkRefusal? = null,
     openKeyboardAdvanced: Boolean = false,
     openAbout: Boolean = false,
     openBird: Boolean = false,
@@ -60,6 +64,7 @@ fun SettingsScreen(
     val listState = key(selectedPage) { rememberLazyListState() }
     var journalOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(openAbout) }
+    var additionalOpen by rememberSaveable { mutableStateOf(false) }
     var birdPage by rememberSaveable {
         mutableStateOf(when {
             openControls -> BirdSettingsPage.CONTROLS
@@ -67,14 +72,26 @@ fun SettingsScreen(
             else -> null
         })
     }
+    var controlsFromDictation by rememberSaveable { mutableStateOf(false) }
     val overlayMode = state.dictationSurface != DictationSurface.KEYBOARD
     birdPage?.takeIf { overlayMode || it == BirdSettingsPage.CONTROLS }?.let { page ->
         val back: () -> Unit = {
             if (openControls || openBird && page == BirdSettingsPage.APPEARANCE) onEvent(SettingsEvent.Back)
-            else birdPage = if (overlayMode && page != BirdSettingsPage.APPEARANCE) BirdSettingsPage.APPEARANCE else null
+            else {
+                birdPage = BirdSettingsPage.APPEARANCE.takeIf {
+                    overlayMode && page != BirdSettingsPage.APPEARANCE && !controlsFromDictation
+                }
+                controlsFromDictation = false
+            }
         }
         BackHandler(onBack = back)
         BirdSettingsScaffold(page, state, back, onEvent, onOpen = { birdPage = it })
+        return
+    }
+
+    if (additionalOpen && state.additionalFeaturesEnabled) {
+        BackHandler { additionalOpen = false }
+        AdditionalSettings(state, onBack = { additionalOpen = false }, onEvent = onEvent)
         return
     }
 
@@ -83,7 +100,7 @@ fun SettingsScreen(
             if (openAbout) onEvent(SettingsEvent.Back) else aboutOpen = false
         }
         BackHandler(onBack = back)
-        ProjectAboutScreen(onBack = back, onEvent = onEvent)
+        ProjectAboutScreen(state, onBack = back, onOpenAdditional = { additionalOpen = true }, onEvent = onEvent)
         return
     }
 
@@ -117,11 +134,16 @@ fun SettingsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(ProductTokens.Settings.GroupGap)) {
                     when (page) {
-                        null -> SettingsIndex(state.selfHosted, onSelect = { selectedPage = it }, onEvent = onEvent)
-                        SettingsPage.DICTATION -> DictationSettings(state, onEvent, onOpenBirdPage = { birdPage = it })
+                        null -> SettingsIndex(state, onSelect = { selectedPage = it },
+                            onOpenAdditional = { additionalOpen = true }, onEvent = onEvent)
+                        SettingsPage.DICTATION -> DictationSettings(state, onEvent, onOpenBirdPage = {
+                            controlsFromDictation = it == BirdSettingsPage.CONTROLS
+                            birdPage = it
+                        })
                         SettingsPage.IMPROVEMENT -> Unit
                         SettingsPage.APPLICATION -> ApplicationSettings(state, openAbout = { aboutOpen = true },
-                            openNetwork = openNetwork) {
+                            openAdditional = { additionalOpen = true },
+                            openNetwork = openNetwork, networkRefusal = networkRefusal) {
                             when (it) {
                                 SettingsEvent.OpenJournal -> journalOpen = true
                                 else -> onEvent(it)
@@ -135,7 +157,13 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsIndex(selfHosted: Boolean, onSelect: (SettingsPage) -> Unit, onEvent: (SettingsEvent) -> Unit) {
+private fun SettingsIndex(
+    state: SettingsUiState,
+    onSelect: (SettingsPage) -> Unit,
+    onOpenAdditional: () -> Unit,
+    onEvent: (SettingsEvent) -> Unit,
+) {
+    val additionalTitle = stringResource(R.string.additional_settings_title)
     SettingsDestinationList(buildList {
         add(
             SettingsDestination(
@@ -155,7 +183,7 @@ private fun SettingsIndex(selfHosted: Boolean, onSelect: (SettingsPage) -> Unit,
         )
         add(
             SettingsDestination(
-                icon = if (selfHosted) PhosphorIcons.Regular.Ghost else PhosphorIcons.Regular.Sparkle,
+                icon = if (state.selfHosted) PhosphorIcons.Regular.Ghost else PhosphorIcons.Regular.Sparkle,
                 title = SettingsPage.IMPROVEMENT.title,
                 summary = "Стили, правила приложений и свой сервер",
                 onClick = { onEvent(SettingsEvent.OpenStylization) },
@@ -167,6 +195,13 @@ private fun SettingsIndex(selfHosted: Boolean, onSelect: (SettingsPage) -> Unit,
                 title = SettingsPage.APPLICATION.title,
                 summary = "Сеть, оформление и справка",
                 onClick = { onSelect(SettingsPage.APPLICATION) },
+            )
+        )
+        if (state.additionalFeaturesEnabled) add(
+            SettingsDestination(
+                icon = PhosphorIcons.Regular.GearSix,
+                title = additionalTitle,
+                onClick = onOpenAdditional,
             )
         )
     })
@@ -210,7 +245,7 @@ private fun BirdSettingsScaffold(
 
 @Composable
 private fun KeyboardAdvancedSettings(state: SettingsUiState, onEvent: (SettingsEvent) -> Unit) {
-    ProductSettingsScaffold(title = "Дополнительно о панели", onBack = { onEvent(SettingsEvent.Back) }) { insets ->
+    ProductSettingsScaffold(title = "Поиск и кнопка громкости", onBack = { onEvent(SettingsEvent.Back) }) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets),
             contentPadding = productSettingsPadding(),

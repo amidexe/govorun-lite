@@ -36,26 +36,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.govorun.keyboard.Appearance
 import ru.govorun.keyboard.keyboardPanelGesturesEnabled
-import ru.govorun.keyboard.spaceCursorEnabled
 
 internal const val EXAMPLE_WORD = "кот"
 
 internal enum class GestureExample(val title: String, val instruction: String) {
-    FOLD("Перейти в компактный режим", "Держите телефон вертикально и проведите вниз от верхней панели. Останется панель диктовки."),
-    EXPAND("Вернуть полную клавиатуру", "Проведите вверх от закреплённой компактной панели. Ещё можно нажать значок клавиатуры. Удерживайте его, чтобы выбрать режим."),
-    DISCARD("Отменить запись", "На компактной панели зажмите птичку, чтобы начать запись. Для отмены перетащите её к корзине и отпустите."),
+    FOLD("Перейти в компактный режим", "Потяните птичку вниз примерно до второго ряда букв и отпустите. Запись, включённая тапом, продолжится в компактной панели."),
+    EXPAND("Вернуть полную клавиатуру", "Нажмите значок клавиатуры или проведите вверх от закреплённой компактной панели в портрете. Удерживайте значок, чтобы выбрать режим."),
+    DISCARD("Отменить запись", "На компактной панели нажмите крестик или перетащите птичку к крестику и отпустите."),
     DICTATION("Убрать голосовую вставку", "После записи проведите от птички к центру панели. Чтобы вернуть вставку, нажмите «Вернуть текст»."),
-    CURSOR("Переместить курсор", "Удерживайте пробел и ведите палец влево или вправо. Курсор последует за пальцем."),
+    CURSOR("Переместить курсор", "Удерживайте пробел и ведите палец влево или вправо. Для точной подгонки ведите палец медленнее."),
+    SELECT("Выделить текст", "В режиме трекпада коснитесь клавиатуры вторым пальцем. Первым двигайте конец выделения. Если упёрлись в край, оставьте первый палец на месте, переставьте второй и продолжайте им."),
+    LANGUAGE("Переключить язык", "Проведите влево или вправо по пробелу без предварительного удержания. Язык сменится, когда вы отпустите палец."),
     DELETE("Удалить слова", "Проведите влево от клавиши удаления. Отпустите палец, чтобы удалить выделенные слова."),
     WORD("Набрать слово свайпом", "Чтобы набрать «$EXAMPLE_WORD», ведите палец от «к» через «о» к «т». Затем отпустите."),
     ;
 
     val compactRecording get() = this == DISCARD
+    val trackpad get() = this == CURSOR || this == SELECT
 }
 
 @Composable
-internal fun GestureExamplesLink(open: () -> Unit) =
+internal fun GestureLearningRows(open: () -> Unit) {
     SettingsLinkRow(PhosphorIcons.Regular.HandSwipeLeft, "Как пользоваться жестами", onClick = open)
+}
 
 @Composable
 internal fun KeyboardGestureExamples(onBack: () -> Unit) {
@@ -125,6 +128,14 @@ private fun GestureLesson(lesson: GestureExample, active: Boolean, practice: Boo
         }
         if (practice) SwipeLessonPractice() else GestureIllustration(lesson, stage,
             Modifier.padding(horizontal = ProductTokens.Settings.RowInset))
+        if (lesson == GestureExample.DISCARD) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = ProductTokens.Settings.RowInset),
+                verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg)) {
+                Text("На полной клавиатуре нажмите крестик или потяните птичку к центру, пока запись не остановится.",
+                    style = MaterialTheme.typography.bodyLarge)
+                RecordingHeaderExample()
+            }
+        }
         val prefs = Appearance.prefs(LocalContext.current)
         val disabledHint = when (lesson) {
             GestureExample.FOLD, GestureExample.EXPAND, GestureExample.DICTATION,
@@ -132,11 +143,12 @@ private fun GestureLesson(lesson: GestureExample, active: Boolean, practice: Boo
                 "Сейчас «Жесты панели» выключены." else null
             GestureExample.WORD -> if (!prefs.getBoolean(KeyboardPreferences.WORD_SWIPE, true))
                 "На вашей клавиатуре набор свайпом выключен. Здесь его можно попробовать." else null
-            GestureExample.CURSOR -> if (!prefs.spaceCursorEnabled())
-                "Включите «Курсор жестом по пробелу» в разделе «Жесты»." else null
+            GestureExample.CURSOR, GestureExample.SELECT -> if (!KeyboardPreferences.spaceCursorEnabled(prefs))
+                "Включите «Управление курсором» в разделе «Жесты»." else null
+            GestureExample.LANGUAGE -> if (!KeyboardPreferences.spaceLanguageSwipeEnabled(prefs))
+                "Включите «Смена языка свайпом» в разделе «Жесты»." else null
             GestureExample.DELETE -> if (!prefs.getBoolean(KeyboardPreferences.GESTURE_DELETE, true))
                 "Включите «Удаление слов жестом влево» в разделе «Жесты»." else null
-            else -> null
         }
         if (disabledHint != null || lesson == GestureExample.WORD) {
             Column(Modifier.padding(horizontal = ProductTokens.Settings.RowInset),

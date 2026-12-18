@@ -20,7 +20,8 @@ object PersonalDictionary {
         private fun languageModel(language: String, section: String, alphabet: String) = lazy {
             val lexicon by lazy { TypingCompletionData.get(assets, language) }
             PersonalVocabulary(PersonalWords(storage.section(section), alphabet), language == "ru",
-                savedSpelling = { spellings(language).contains(it) }) { word ->
+                savedSpelling = { spellings(language).contains(it) },
+                learnedFromTyping = { feedback.learnedFromTyping(language, it) }) { word ->
                 lexicon?.id(word) != null || language == "ru" && properNames.knows(word)
             }
         }

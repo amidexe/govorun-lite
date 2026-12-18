@@ -7,6 +7,9 @@ data class BusinessCommandEvent2_styleProcessing(
     val `failed`: Boolean,
     val `slow`: Boolean
 ) : BusinessCommandEvent2 { override val `kind`: String = "styleProcessing" }
+data class BusinessCommandEvent2_dictationCompleted(
+    val `surface`: BusinessCommandDictationSurface
+) : BusinessCommandEvent2 { override val `kind`: String = "dictationCompleted" }
 data class BusinessCommandEvent2_words(
     val `count`: Long
 ) : BusinessCommandEvent2 { override val `kind`: String = "words" }

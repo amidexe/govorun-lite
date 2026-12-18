@@ -137,6 +137,9 @@ pub struct Snapshot {
     pub microphone_id: Option<String>,
     pub launch_at_login: Login,
     pub play_sounds: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::features::dto::Omitted<bool>"))]
+    pub play_bluetooth_sounds: Option<bool>,
     pub mute_audio: bool,
     pub max_minutes: u32,
     pub duration_mode: Duration,

@@ -2,7 +2,9 @@
 package com.govorun.core.generated
 
 data class BusinessCommandDeviceDay(
+    val `birdDictations`: Long,
     val `date`: String,
+    val `keyboardDictations`: Long,
     val `recognitionErrors`: Long,
     val `recognitionRtfBuckets`: List<Long>,
     val `recognitions`: Long,

@@ -39,6 +39,7 @@ internal object AndroidSettingsModule {
                 if (SettingsEffect.SIDE in effects) applyBubbleSideFromPrefs()
                 if (SettingsEffect.EDGE_MARGIN in effects) applyBubbleEdgeMarginFromPrefs()
                 if (SettingsEffect.SELECTION_EDIT in effects) refreshBirdSelection()
+                if (SettingsEffect.BIRD_AVAILABILITY in effects) refreshDictationSurface()
             }
         },
     )

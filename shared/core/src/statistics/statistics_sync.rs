@@ -43,6 +43,10 @@ pub(crate) struct DeviceDay {
     pub(crate) style_failures: i64,
     #[serde(default)]
     pub(crate) style_slow: i64,
+    #[serde(default)]
+    pub(crate) keyboard_dictations: i64,
+    #[serde(default)]
+    pub(crate) bird_dictations: i64,
 }
 #[derive(Clone, Default, Debug, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -124,7 +128,8 @@ pub(crate) fn validate_upload(value: Value) -> Result<()> {
     let mut dates = std::collections::HashSet::new();
     for day in upload.days {
         date(&day.date)?;
-        counters(&[day.words, day.speech_seconds, day.recognitions, day.recognition_errors, day.style_attempts, day.style_failures, day.style_slow])?;
+        counters(&[day.words, day.speech_seconds, day.recognitions, day.recognition_errors,
+            day.style_attempts, day.style_failures, day.style_slow, day.keyboard_dictations, day.bird_dictations])?;
         counters(&day.recognition_rtf_buckets)?;
         if day.style_failures > day.style_attempts || day.style_slow > day.style_attempts - day.style_failures || day.recognition_rtf_buckets.len() != 5 || day.revision != wire_revision(&day)
             || !dates.insert(day.date) {
@@ -209,7 +214,8 @@ fn accept(current: Snapshot, response: Response) -> Result<Value> {
 }
 
 pub(crate) fn wire_revision(day: &DeviceDay) -> i64 {
-    [day.words, day.speech_seconds, day.recognitions, day.recognition_errors, day.style_attempts, day.style_failures, day.style_slow]
+    [day.words, day.speech_seconds, day.recognitions, day.recognition_errors, day.style_attempts, day.style_failures,
+        day.style_slow, day.keyboard_dictations, day.bird_dictations]
         .iter().chain(&day.recognition_rtf_buckets)
         .fold(1_i64, |sum, value| sum.saturating_add(*value).min(MAX_GENERATION))
 }
@@ -241,6 +247,7 @@ fn prepare(
             day.speech_seconds,
             day.recognitions,
             day.recognition_errors, day.style_attempts, day.style_failures, day.style_slow,
+            day.keyboard_dictations, day.bird_dictations,
         ])?;
         counters(&day.recognition_rtf_buckets)?;
         if day.style_failures > day.style_attempts || day.style_slow > day.style_attempts - day.style_failures || day.recognition_rtf_buckets.len() != 5 {
@@ -264,6 +271,14 @@ fn prepare(
             if let Some(fields) = wire.as_object_mut() {
                 fields.remove("styleAttempts"); fields.remove("styleFailures");
                 fields.remove("styleSlow");
+            }
+        }
+        if let Some(fields) = wire.as_object_mut() {
+            if day.keyboard_dictations == 0 {
+                fields.remove("keyboardDictations");
+            }
+            if day.bird_dictations == 0 {
+                fields.remove("birdDictations");
             }
         }
         wire
