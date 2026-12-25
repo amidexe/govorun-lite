@@ -1,11 +1,19 @@
 <resources>
+    <string name="keyboard_height_title">Высота клавиатуры</string>
+    <string name="keyboard_height_portrait">В портретной ориентации</string>
+    <string name="keyboard_height_landscape">В альбомной ориентации</string>
     <string name="keyboard_commands">Команды клавиатуры</string>
     <string name="keyboard_compact_panel">Компактная панель</string>
     <string name="keyboard_compact_in_landscape">Компактная панель в альбомном режиме</string>
     <string name="keyboard_compact_in_landscape_summary">Если выключено, при открытии сразу видны клавиши.</string>
     <string name="keyboard_delete_acceleration">Ускорение удаления</string>
     <string name="keyboard_delete_acceleration_summary">При удержании Backspace в текстовых полях удаляются слова с нарастающей скоростью. В обычном режиме символы удаляются по одному с постоянным интервалом.</string>
+    <string name="keyboard_split">Разделить клавиатуру</string>
+    <string name="keyboard_join">Объединить клавиатуру</string>
     <string name="keyboard_command_settings">Настройки клавиатуры</string>
+    <string name="keyboard_command_left">Курсор влево</string>
+    <string name="keyboard_command_right">Курсор вправо</string>
+    <string name="keyboard_command_emoji">Эмодзи</string>
     <string name="keyboard_panel_modes">Режимы клавиатуры</string>
     <string name="keyboard_panel_mode_full">Полная клавиатура</string>
     <string name="keyboard_panel_mode_compact">Компактная панель</string>
@@ -19,4 +27,9 @@
     <string name="keyboard_vibration_settings_unavailable">Откройте настройки телефона и найдите вибрацию в разделе звука.</string>
     <string name="keyboard_fold_action">Свернуть клавиатуру</string>
     <string name="keyboard_expand_action">Развернуть клавиатуру</string>
+    <string name="keyboard_float_keys">Плавающая клавиатура</string>
+    <string name="keyboard_dock_keys">Закрепить внизу</string>
+    <string name="keyboard_move_keys">Переместить или изменить размер</string>
+    <string name="keyboard_reset_keys">Вернуть исходный размер и положение</string>
+    <string name="keyboard_release_dock">Отпустите, чтобы закрепить</string>
 </resources>

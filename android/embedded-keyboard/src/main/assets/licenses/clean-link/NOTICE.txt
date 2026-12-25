@@ -1,0 +1,10 @@
+Clean link rule data derived from AdGuard URL Tracking Filter.
+AdGuard and the contributors to AdguardFilters. GPL-3.0 (see ../GPL-3.0.txt).
+Source: https://github.com/AdguardTeam/AdguardFilters/tree/07662bc10725dd45b014c81607438c29d5c98fba/TrackParamFilter/sections
+AdGuardQueryRules.json SHA-256: 6382c70e7fa519734b2f2f736f4ae979d86e431a294b7d727f5808839d3c002d
+
+The bundled data is a reviewed subset of AdGuard's parameter-removal rules.
+For updates, obtain general_url.txt, specific.txt and allowlist.txt from one upstream
+revision. Run android/embedded-keyboard/tools/build_adguard_clean_link.py SECTIONS
+--revision COMMIT, review the output and run the clipboard link-cleaning checks.
+The keyboard only reads the bundled file.

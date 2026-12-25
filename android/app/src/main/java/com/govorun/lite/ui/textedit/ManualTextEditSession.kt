@@ -8,8 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.govorun.lite.storage.GovorunPreferences
 import com.govorun.lite.R
-import com.govorun.lite.model.stylization.StylizationClientOutcome
-import com.govorun.lite.model.stylization.StylizationResult
+import com.govorun.lite.network.NetworkPolicy
 import com.govorun.lite.model.stylization.StylizationSkipReason
 import com.govorun.lite.shared.SharedDictationRules
 import com.govorun.lite.stylization.ManualTextStyle
@@ -33,7 +32,12 @@ internal class ManualTextEditSession(
     private val app = context.applicationContext
     private val coordinator by lazy { StylizationCoordinator(app) }
     private var pending: Job? = null
-    private var receipt: StylizationResult? = null
+    private val receipt = ManualEditReceipt { pass, outcome, latency ->
+        // The handoff can finish the Activity before its lifecycle can report.
+        CoroutineScope(Dispatchers.IO).launch {
+            coordinator.reportClientOutcome(pass, outcome, latency)
+        }
+    }
     private val text = source.trim()
     val minimum = ManualTextStyles.minimum(app)
     val maximum = SharedDictationRules.maximumCharacters
@@ -59,6 +63,8 @@ internal class ManualTextEditSession(
         choose(style, copyUnchanged = true)
     }
 
+    var networkRefusal by mutableStateOf(NetworkPolicy.activeRefusal(app))
+        private set
     var available by mutableStateOf(ManualTextStyles.available(app))
         private set
     var busy by mutableStateOf(false)
@@ -72,7 +78,10 @@ internal class ManualTextEditSession(
 
     val canReplace get() = replace != null
 
-    fun refresh() { available = ManualTextStyles.available(app) }
+    fun refresh() {
+        networkRefusal = NetworkPolicy.activeRefusal(app)
+        available = ManualTextStyles.available(app)
+    }
 
     fun choose(style: ManualTextStyle, copyUnchanged: Boolean = false) {
         if (busy || !eligibleLength) return
@@ -87,7 +96,7 @@ internal class ManualTextEditSession(
         pending = scope.launch {
             try {
                 val response = coordinator.processManualEdit(text, style.id, editorPackage)
-                receipt = response
+                receipt.begin(response.outcomePass, response.latencyBucket)
                 val edited = response.text.trim()
                 when {
                     response.skipReason == StylizationSkipReason.SHORT_PHRASE -> tooShort = true
@@ -98,7 +107,7 @@ internal class ManualTextEditSession(
                     else -> preview = Preview(style, source.takeWhile(Char::isWhitespace) +
                         edited + source.takeLastWhile(Char::isWhitespace))
                 }
-                if (preview == null) finishReceipt(false)
+                if (preview == null) receipt.close()
             } finally {
                 busy = false
             }
@@ -106,19 +115,18 @@ internal class ManualTextEditSession(
     }
 
     fun chooseAgain() {
-        finishReceipt(false)
+        receipt.close()
         preview = null
         notice = null
     }
 
     fun replaceResult(): Boolean {
         val value = preview?.text ?: return false
-        if (replace?.invoke(value) == true) {
-            finishReceipt(true)
-            return true
-        }
-        loseTarget()
-        return false
+        val action = replace ?: return false
+        val replaced = action(value)
+        receipt.attempted(replaced)
+        if (!replaced) loseTarget()
+        return replaced
     }
 
     fun loseTarget() {
@@ -133,24 +141,13 @@ internal class ManualTextEditSession(
             app.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText(app.getString(R.string.manual_edit_title), value))
         }.isSuccess
-        if (copied) finishReceipt(true) else notice = R.string.manual_edit_copy_failed
+        receipt.attempted(copied)
+        if (!copied) notice = R.string.manual_edit_copy_failed
         return copied
     }
 
     fun close() {
         pending?.cancel()
-        finishReceipt(false)
-    }
-
-    private fun finishReceipt(delivered: Boolean) {
-        val result = receipt ?: return
-        receipt = null
-        val pass = result.outcomePass ?: return
-        // The handoff may finish the Activity before its lifecycle can report.
-        CoroutineScope(Dispatchers.IO).launch {
-            coordinator.reportClientOutcome(pass,
-                if (delivered) StylizationClientOutcome.DELIVERED else StylizationClientOutcome.INSERTION_FAILED,
-                result.latencyBucket)
-        }
+        receipt.close()
     }
 }

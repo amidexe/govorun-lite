@@ -52,6 +52,9 @@ internal class AccountSessionPublisher(
             OfficialSessionNetworkGate.revokeAll()
             val effects = runCatching {
                 if (reserveAction == "clear" && !signedOutApplied) {
+                    if (com.govorun.lite.BuildConfig.KEYBOARD_TEST_UPDATE_FEED.isNotEmpty()) {
+                        com.govorun.lite.training.TypingGameEntry.onSignOut(appContext)
+                    }
                     com.govorun.lite.notifications.NotificationRepository.onSignedOut()
                     Prefs.setStylizationEnabled(appContext, false)
                     onStylizationDisabled()

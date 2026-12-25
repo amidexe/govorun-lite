@@ -34,7 +34,13 @@ pub mod scheduler;
 pub mod usage;
 pub mod workers;
 
-pub type StatisticsSink = Arc<dyn Fn(u64, bool, bool) -> govorun_core::Future<'static, ()> + Send + Sync>;
+use crate::statistics_repository::ImprovementSource;
+pub type StatisticsSink = Arc<dyn Fn(u64, bool, bool, Option<ImprovementSource>) -> govorun_core::Future<'static, ()> + Send + Sync>;
+#[derive(Default)]
+pub(crate) struct ProcessingMetrics {
+    pub(crate) timing: Option<govorun_core::stylization::timing::Sink>,
+    pub(crate) source: Option<ImprovementSource>,
+}
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 pub struct Stylization {
     account: AccountSession,
@@ -338,14 +344,15 @@ impl Stylization {
         preparation_millis: u64,
         progress: &(dyn Fn(Stage) + Send + Sync),
     ) -> Result<Output> {
-        self.process_with_timing(epoch,payload,lease_id,request_id,preparation_millis,progress,None).await
+        self.process_with_timing(epoch,payload,lease_id,request_id,preparation_millis,progress,ProcessingMetrics::default()).await
     }
-    pub async fn process_with_timing(
+    pub(crate) async fn process_with_timing(
         &self, epoch: u64, payload: Value, lease_id: String, request_id: String,
         preparation_millis: u64, progress: &(dyn Fn(Stage) + Send + Sync),
-        timing: Option<govorun_core::stylization::timing::Sink>,
+        metrics: ProcessingMetrics,
     ) -> Result<Output> {
         self.current(epoch)?;
+        let source = metrics.source.filter(|_| payload["product"].is_null() && payload["textOperation"].is_null());
         let required = crate::style_text::admit_class(payload["text"].as_str()
             .ok_or(Error::InvalidRequest)?.encode_utf16().collect(),
             crate::style_text::digest_payload(&payload).then_some(crate::style_text::DIGEST))?["requiredCredits"]
@@ -362,7 +369,7 @@ impl Stylization {
                 Box::pin(async {
                     self.demand_ready(epoch, required).await
                 }),
-                timing,
+                metrics.timing,
             )
             .await;
         if self.account.current(epoch).is_ok() {
@@ -371,7 +378,7 @@ impl Stylization {
                 self.statistics.get(),
             ) {
                 let slow = result.as_ref().is_ok_and(|v| v.is_slow());
-                sink(epoch, failed, slow).await;
+                sink(epoch, failed, slow, source).await;
             }
         }
         if let Some(workers) = self.workers.get() {

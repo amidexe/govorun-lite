@@ -242,11 +242,12 @@ impl DocumentsHost {
     /// These extra numbers ride the next ordinary sync; recording them never
     /// starts a separate request or timer. The following dictation session facts
     /// already wake the existing sync owner.
-    pub async fn record_style_processing(&self, account: String, failed: bool, slow: bool) -> Result<(), &'static str> {
+    pub async fn record_style_processing(&self, account: String, failed: bool, slow: bool,
+        source: Option<crate::statistics_repository::ImprovementSource>) -> Result<(), &'static str> {
         let _gate = self.gate.lock().await;
         self.admit()?;
         self.local.statistics.execute(json!({"kind":"record","today":(self.today)(),
-            "event":{"kind":"styleProcessing","account":account,"failed":failed,"slow":slow}}), false, false).await?;
+            "event":{"kind":"styleProcessing","account":account,"failed":failed,"slow":slow,"source":source}}), false, false).await?;
         Ok(())
     }
     pub async fn record(&self, event: Value) -> Result<(), &'static str> {

@@ -1,7 +1,9 @@
+import com.android.build.api.artifact.SingleArtifact
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -9,7 +11,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Source builds can omit the signing properties and produce an unsigned release.
+// Without a signing file, release builds are unsigned.
 val externalSigningProperties = providers.environmentVariable("GOVORUN_SIGNING_PROPERTIES_FILE").orNull
 val signingPropertiesFile = externalSigningProperties?.let { file(it) }
     ?: rootProject.file("keystore.properties")
@@ -20,14 +22,12 @@ val keystoreProps = Properties().apply {
     if (signingPropertiesFile.isFile) signingPropertiesFile.inputStream().use { load(it) }
 }
 
-// Optional local settings for public service origins. Explicit -P values take precedence.
 val localBuildProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) load(f.inputStream())
 }
 
-// Public origins for the account/statistics service and the isolated official
-// styles service. Empty values hide account-only UI in local builds.
+// Service URLs are optional for a local build.
 fun publicBuildUrl(name: String): String = providers.gradleProperty(name)
     .orElse(localBuildProps.getProperty(name, ""))
     .get()
@@ -72,8 +72,8 @@ android {
         applicationId = "com.govorun.lite"
         minSdk = 31
         targetSdk = 35
-        versionCode = 471
-        versionName = "2.2.29"
+        versionCode = 596
+        versionName = "2.3.2"
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")
         buildConfigField("String", "ACCOUNT_API_URL", "\"$accountApiUrl\"")
         buildConfigField("String", "NOTIFICATIONS_API_URL", "\"$notificationsApiUrl\"")
@@ -82,6 +82,7 @@ android {
         buildConfigField("String", "BILLING_BROWSER_PACKAGE", "\"\"")
         buildConfigField("String", "OFFICIAL_STYLES_API_URL", "\"$officialStylesApiUrl\"")
         buildConfigField("boolean", "BILLING_DEMO_ENABLED", billingDemoEnabled.toString())
+        buildConfigField("String", "KEYBOARD_TEST_UPDATE_FEED", "\"\"")
         manifestPlaceholders["govorunApplicationClass"] = "com.govorun.lite.keyboard.EmbeddedKeyboardApp"
         manifestPlaceholders["govorunAppLabel"] = "@string/app_name"
         ndk {
@@ -131,8 +132,10 @@ android {
     // buffered IO without extra decompression.
     // Both pinned AARs ship the identical ARM64 ONNX Runtime (verified by the downloader).
     packaging.jniLibs.pickFirsts += "lib/arm64-v8a/libonnxruntime.so"
+    // The local prefix model selects its CPU backend from nativeLibraryDir.
+    packaging.jniLibs.useLegacyPackaging = true
     androidResources {
-        noCompress += listOf("onnx", "rup")
+        noCompress += listOf("onnx", "rup", "ctxrank", "cws")
     }
 
     compileOptions {
@@ -179,9 +182,49 @@ dependencies {
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
 }
 
+val appSource = project.buildFile.canonicalFile.parentFile.resolve("src")
+val bundledVoiceAssets = listOf(
+    "silero_vad.onnx",
+    "models/gigaam-v4/encoder.int8.onnx",
+    "models/gigaam-v4/decoder.onnx",
+    "models/gigaam-v4/tokens.txt",
+).associateWith { appSource.resolve("main/assets/$it") }
+val checkVoiceAssets by tasks.registering {
+    doLast {
+        val missing = bundledVoiceAssets.filterValues { !it.isFile || it.length() == 0L }.keys
+        check(missing.isEmpty()) {
+            "Missing bundled voice assets: ${missing.joinToString()}. Run android/scripts/download-model.sh."
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkVoiceAssets) }
+androidComponents.onVariants { variant ->
+    val variantName = variant.name.replaceFirstChar(Char::uppercaseChar)
+    val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
+    val verifyVoiceApk = tasks.register("verify${variantName}VoiceApk") {
+        inputs.dir(apkDirectory)
+        inputs.files(bundledVoiceAssets.values)
+        doLast {
+            val apks = apkDirectory.get().asFile.listFiles { file -> file.extension == "apk" }.orEmpty()
+            check(apks.isNotEmpty()) { "No APK available to verify for $variantName" }
+            apks.forEach { apk ->
+                ZipFile(apk).use { archive ->
+                    val invalid = bundledVoiceAssets.filter { (path, source) ->
+                        val packaged = archive.getEntry("assets/$path")
+                        packaged == null || packaged.size == 0L || packaged.size != source.length()
+                    }.keys
+                    check(invalid.isEmpty()) {
+                        "${apk.name} has missing or incomplete dictation assets: ${invalid.joinToString()}"
+                    }
+                }
+            }
+        }
+    }
+    tasks.matching { it.name == "assemble$variantName" }.configureEach { dependsOn(verifyVoiceApk) }
+}
+
 // Optional build customization supplied explicitly by the caller.
 providers.gradleProperty("govorunBuildExtension").orNull?.let { apply(from = it) }
-val appSource = project.buildFile.canonicalFile.parentFile.resolve("src")
 android.buildTypes.configureEach {
     val sources = android.sourceSets.getByName(name)
     sources.java.srcDir(appSource.resolve("microphone/java"))

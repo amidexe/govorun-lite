@@ -16,6 +16,7 @@ data class DictationSnapshot(
     val `muteAudio`: Boolean,
     val `pause`: DictationPause,
     val `permissions`: DictationPermissions,
+    val `playBluetoothSounds`: Boolean,
     val `playSounds`: Boolean,
     val `pushToTalk`: Boolean,
     val `voiceMarker`: DictationMarker

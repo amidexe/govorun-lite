@@ -7,23 +7,30 @@ import android.widget.*
 import ru.govorun.keyboard.editor.signalKeyboardFailure
 import ru.govorun.keyboard.KeyboardHeader
 
-internal fun KeyboardHeader.resetTools() {
-    panelMenu.dismiss()
-    commandBar.reset()
+internal fun KeyboardHeader.resetTools(preserveAutomatic: Boolean = false) {
+    windows.dismiss()
+    if (!preserveAutomatic || commandBar.manuallyOpen) commandBar.reset()
 }
 
 internal fun KeyboardHeader.disposeTools() {
     pendingStylingFailure = false
     timer.removeCallbacks(clearNotice)
-    noticeMessage = null
+    notice = null
     commandBar.close()
 }
 
-internal fun KeyboardHeader.showNotice(message: String) {
-    noticeMessage = message
+internal fun KeyboardHeader.showNotice(message: String, action: (() -> Unit)? = null) {
+    val onClick = action?.let {
+        {
+            timer.removeCallbacks(clearNotice)
+            clearNotice.run()
+            it()
+        }
+    }
+    notice = KeyboardHeader.Notice(message, onClick)
     updateVoiceControls()
     timer.removeCallbacks(clearNotice)
-    timer.postDelayed(clearNotice, noticeWindow.timeoutMillis())
+    timer.postDelayed(clearNotice, windows.noticeTimeout(actionable = action != null))
 }
 
 internal fun KeyboardHeader.showDictationStyleFailure() {

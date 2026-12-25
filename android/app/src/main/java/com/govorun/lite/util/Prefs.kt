@@ -13,8 +13,8 @@ import org.json.JSONObject
 object Prefs {
 
     private const val FILE_NAME = StorageKeys.PREFS_FILE
-    private const val KEY_HAPTICS_ENABLED = StorageKeys.Key.HAPTICS_ENABLED
-    private const val KEY_HIDE_IN_SEARCH = StorageKeys.Key.HIDE_IN_SEARCH
+    private val KEY_HAPTICS_ENABLED = StorageKeys.Key.HAPTICS_ENABLED
+    private val KEY_HIDE_IN_SEARCH = StorageKeys.Key.HIDE_IN_SEARCH
     private const val KEY_BUBBLE_ALPHA = StorageKeys.Key.BUBBLE_ALPHA
     private const val KEY_BUBBLE_RECORDING_ALPHA = StorageKeys.Key.BUBBLE_RECORDING_ALPHA
     private const val KEY_BUBBLE_COLOR = StorageKeys.Key.BUBBLE_COLOR
@@ -26,7 +26,7 @@ object Prefs {
     private const val KEY_DICTIONARY_ENABLED = StorageKeys.Key.DICTIONARY_ENABLED
     private const val KEY_PAUSE_LENGTH = StorageKeys.Key.PAUSE_LENGTH
     private const val KEY_PAUSE_CHOICE = StorageKeys.Key.PAUSE_CHOICE
-    private const val KEY_KEEP_SCREEN_ON = StorageKeys.Key.KEEP_SCREEN_ON
+    private val KEY_KEEP_SCREEN_ON = StorageKeys.Key.KEEP_SCREEN_ON
     private const val KEY_AUTO_STOP_MINUTES = StorageKeys.Key.AUTO_STOP_MINUTES
 
     const val BUBBLE_SIDE_RIGHT = "right"
@@ -360,6 +360,8 @@ object Prefs {
     // ends the session via screenOffReceiver). Stored as minutes; 0 means
     // "no cap". Surfaced as a 4-button toggle in Settings only when the
     // Keep-Screen-On switch above it is enabled.
+    const val AUTO_STOP_5M = 5
+    const val AUTO_STOP_10M = 10
     const val AUTO_STOP_15M = 15
     const val AUTO_STOP_1H = 60
     const val AUTO_STOP_3H = 180
@@ -370,13 +372,14 @@ object Prefs {
         val raw = GovorunPreferences.of(context, FILE_NAME)
             .getInt(KEY_AUTO_STOP_MINUTES, AUTO_STOP_DEFAULT)
         return when (raw) {
-            AUTO_STOP_15M, AUTO_STOP_1H, AUTO_STOP_3H, AUTO_STOP_OFF -> raw
+            AUTO_STOP_5M, AUTO_STOP_10M, AUTO_STOP_15M, AUTO_STOP_1H, AUTO_STOP_3H, AUTO_STOP_OFF -> raw
             else -> AUTO_STOP_DEFAULT
         }
     }
 
     fun setAutoStopMinutes(context: Context, minutes: Int) {
-        require(minutes == AUTO_STOP_15M || minutes == AUTO_STOP_1H ||
+        require(minutes == AUTO_STOP_5M || minutes == AUTO_STOP_10M ||
+                minutes == AUTO_STOP_15M || minutes == AUTO_STOP_1H ||
                 minutes == AUTO_STOP_3H || minutes == AUTO_STOP_OFF) {
             "Invalid auto-stop minutes: $minutes"
         }
@@ -444,7 +447,7 @@ object Prefs {
 
     // Lock bubble position — when ON, drag gestures on the bubble are ignored.
     // OFF by default so existing users are unaffected.
-    private const val KEY_BUBBLE_POSITION_LOCKED = StorageKeys.Key.BUBBLE_POSITION_LOCKED
+    private val KEY_BUBBLE_POSITION_LOCKED = StorageKeys.Key.BUBBLE_POSITION_LOCKED
 
     fun isBubblePositionLocked(context: Context): Boolean =
         GovorunPreferences.of(context, FILE_NAME)

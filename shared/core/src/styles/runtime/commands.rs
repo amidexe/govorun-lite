@@ -20,6 +20,8 @@ pub enum Command {
         preparation_millis: u64,
         #[serde(default)]
         request_id: Option<String>,
+        #[serde(default)]
+        improvement_source: Option<crate::statistics_repository::ImprovementSource>,
     },
     #[serde(rename = "stylizationBeginRecording")]
     BeginRecording { session_generation: u64 },
@@ -52,6 +54,8 @@ pub enum Command {
     Observation {},
     #[serde(rename = "stylizationRecover")]
     Recover { session_generation: u64 },
+    #[serde(rename = "stylizationCheckpointUsage")]
+    CheckpointUsage { session_generation: u64 },
     #[serde(rename = "stylizationOutcome")]
     Outcome {
         session_generation: u64,
@@ -93,6 +97,7 @@ impl Command {
                 | "stylizationPreparationPlan"
                 | "stylizationJoinPreparation"
                 | "stylizationRecover"
+                | "stylizationCheckpointUsage"
                 | "stylizationOutcome"
                 | "stylizationFailure"
                 | "stylizationConnectivity"
@@ -100,6 +105,16 @@ impl Command {
     }
 }
 impl Stylization {
+    // A dismissed preview still consumed credits, but has no delivery outcome.
+    async fn checkpoint_usage(&self, session_generation: u64) -> Result<()> {
+        self.current(session_generation)?;
+        self.vault.checkpoint_usage().await?;
+        if let Some(worker) = self.usage_worker.get() {
+            worker.request();
+        }
+        Ok(())
+    }
+
     pub(crate) async fn dispatch_configured(
         &self,
         command: Command,
@@ -157,17 +172,19 @@ impl Stylization {
                 payload,
                 preparation_millis,
                 request_id,
+                improvement_source,
             } => {
                 let request_id = request_id.map(Ok).unwrap_or_else(random_id)?;
                 let _connection = ConnectionGuard(&self.foreground, &request_id);
                 let result = self
-                    .process(
+                    .process_with_timing(
                         session_generation,
                         payload,
                         random_id()?,
                         request_id.clone(),
                         preparation_millis,
                         progress,
+                        super::ProcessingMetrics { timing: None, source: improvement_source },
                     )
                     .await;
                 let result = result?;
@@ -241,18 +258,17 @@ impl Stylization {
                 )
             }
             Command::Recover { session_generation } => self.recovery_step(session_generation).await,
+            Command::CheckpointUsage { session_generation } => {
+                self.checkpoint_usage(session_generation).await?;
+                Ok(json!({}))
+            }
             Command::Outcome {
                 session_generation,
                 pass,
                 outcome,
                 latency_bucket,
             } => {
-                self.current(session_generation)?;
-                // This callback follows insertion (or its failure) on both hosts.
-                self.vault.checkpoint_usage().await?;
-                if let Some(worker) = self.usage_worker.get() {
-                    worker.request();
-                }
+                self.checkpoint_usage(session_generation).await?;
                 self.foreground
                     .reporting()
                     .outcome(session_generation, pass, &outcome, &latency_bucket)

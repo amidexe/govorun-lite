@@ -367,6 +367,8 @@
         "scalarKeys": [
           "audioInputDeviceUID",
           "playRecordingSounds",
+          "playBluetoothRecordingSounds",
+          "disableBluetoothRecordingSounds",
           "muteAudioDuringRecording",
           "maxRecordingMinutes",
           "asrAccelerationMode",

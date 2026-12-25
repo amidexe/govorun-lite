@@ -1,5 +1,5 @@
 //! Frozen privacy and bounded journal-write rules shared by physical stores.
-use super::{macos_catalog, privacy, timing, MacEvent, WindowsEvent, MAXIMUM};
+use super::{macos, macos_catalog, privacy, timing, MacEvent, WindowsEvent, MAXIMUM};
 
 pub fn macos(mut event: MacEvent) -> Option<MacEvent> {
     if !super::valid_id(&event.id)
@@ -12,7 +12,9 @@ pub fn macos(mut event: MacEvent) -> Option<MacEvent> {
     if !macos_catalog::CATEGORIES.contains(&event.category.as_str()) {
         event.category = "Приложение".into();
     }
-    event.timing = event.timing.filter(|value| timing::parse(value).is_some());
+    if macos::capture_detail(&event).is_none() {
+        event.timing = event.timing.filter(|value| timing::parse(value).is_some());
+    }
     (!event.message.is_empty() || event.timing.is_some()).then_some(event)
 }
 pub fn windows(mut event: WindowsEvent) -> Option<WindowsEvent> {

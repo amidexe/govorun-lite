@@ -29,15 +29,14 @@ class WordIndex @Throws(IOException::class) constructor(path: File) : AutoClosea
             count = buffer.getInt(8)
             val bytes = buffer.getInt(12)
             if (count !in 1..5_000_000 || bytes < 1 || 16L + 4L * (count + 1) + bytes != size) throw IOException("Word index counts")
-            var previous = buffer.getInt(16)
-            if (previous != 0) throw IOException("Word index offsets")
-            for (id in 1..count) {
-                val next = buffer.getInt(16 + 4 * id)
-                if (next <= previous || next - previous > 256 || next > bytes) throw IOException("Word index entry")
-                previous = next
-            }
-            if (previous != bytes) throw IOException("Word index trailing data")
             payload = 16 + 4 * (count + 1)
+            if (buffer.getInt(16) != 0) throw IOException("Word index offsets")
+            if (buffer.getInt(payload - 4) != bytes) throw IOException("Word index trailing data")
+            val offsets = buffer.duplicate().apply {
+                position(16)
+                limit(payload)
+            }.slice()
+            if (!SwipeIndexValidation.wordOffsets(offsets, bytes)) throw IOException("Word index entry")
             data = buffer
         } catch (error: Throwable) {
             file.close()

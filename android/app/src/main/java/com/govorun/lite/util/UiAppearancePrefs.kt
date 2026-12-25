@@ -34,6 +34,8 @@ object UiAppearancePrefs {
         context.contentResolver.notifyChange(changesUri(context), null, 0)
     }
 
+    internal fun reload(context: Context) = publish(context, read(context))
+
     fun initialize(context: Context) {
         mutableAppearance.value = read(context)
     }

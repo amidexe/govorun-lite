@@ -10,6 +10,10 @@ use tokio::time::Instant;
 
 #[derive(Clone, Copy)]
 pub enum ExchangeEvent {
+    Connecting,
+    Tls,
+    HttpSetup,
+    Sending,
     Headers(u16),
     Complete,
     Deadline(u64),
@@ -43,6 +47,10 @@ impl Exchange {
     pub(super) fn observe(&self, event: ExchangeEvent) {
         if let Ok(mut sample) = self.sample.lock() {
             match event {
+                ExchangeEvent::Connecting => sample.stage = "connect",
+                ExchangeEvent::Tls => sample.stage = "tls",
+                ExchangeEvent::HttpSetup => sample.stage = "transport",
+                ExchangeEvent::Sending => sample.stage = "send",
                 ExchangeEvent::Headers(status) if (100..=599).contains(&status) => {
                     sample.status = Some(status);
                     sample.stage = "body";

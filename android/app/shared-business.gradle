@@ -27,7 +27,6 @@ android.applicationVariants.all { variant ->
     if (binding == null) {
         def root = 'generated/shared-business/' + (id ? id + '/' : '')
         def jniOutput = layout.buildDirectory.dir(root + 'android')
-        def hostOutput = layout.buildDirectory.dir(root + 'jvm')
         def buildAndroid = tasks.register('buildSharedBusinessAndroid' + id, Exec) {
             inputs.files(sharedInputs)
             inputs.properties(accountOrigin: origin, authScheme: scheme, appVersion: android.defaultConfig.versionName, stylesOrigin: stylesOrigin, testCa: testCa ?: '')
@@ -35,23 +34,10 @@ android.applicationVariants.all { variant ->
             commandLine(['python3', builder.absolutePath, '--account-origin', origin,
                 '--auth-scheme', scheme, '--styles-origin', stylesOrigin, '--output', jniOutput.get().asFile.absolutePath] + caArgs)
         }
-        def buildHost = tasks.register('buildSharedBusinessJvm' + id, Exec) {
-            inputs.files(sharedInputs)
-            inputs.properties(accountOrigin: origin, authScheme: scheme, appVersion: android.defaultConfig.versionName, stylesOrigin: stylesOrigin, testCa: testCa ?: '')
-            outputs.dir(hostOutput)
-            commandLine(['python3', builder.absolutePath, '--host', '--account-origin', origin,
-                '--auth-scheme', scheme, '--styles-origin', stylesOrigin, '--output', hostOutput.get().asFile.absolutePath] + caArgs)
-        }
-        binding = [android: buildAndroid, host: buildHost, jni: jniOutput, jvm: hostOutput]
+        binding = [android: buildAndroid, jni: jniOutput]
         configurations[id] = binding
     }
     android.sourceSets.getByName(variant.name).jniLibs.srcDir(binding.jni.get().asFile)
     def variantName = variant.name.capitalize()
     tasks.named('pre' + variantName + 'Build').configure { dependsOn(binding.android) }
-    tasks.withType(Test).configureEach {
-        if (name == 'test' + variantName + 'UnitTest') {
-            dependsOn(binding.host)
-            systemProperty 'java.library.path', binding.jvm.get().asFile.absolutePath
-        }
-    }
 }

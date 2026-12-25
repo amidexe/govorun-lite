@@ -110,7 +110,7 @@ pub(super) fn request(params: Value) -> Result<Value, Error> {
             session_generation,
             request,
         } => {
-            crate::statistics_sync::validate_upload(request.clone())?;
+            let request = crate::statistics_sync::upload(request)?;
             (session_generation, "PUT", "/v3/stats/days", request, None)
         }
         Command::StatisticsDelete {

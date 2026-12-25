@@ -84,6 +84,7 @@ class StylizationActivity : AppCompatActivity() {
                     onCustomEditorVisibilityChange = ::setCustomEditorVisible,
                     onReadTerms = { openOnlineProcessingDocuments(this) },
                     onOpenAccess = ::openAccess,
+                    onOpenNetwork = { SettingsActivity.openNetwork(this, it) },
                     onAcceptTerms = ::acceptTerms,
                     onChooseServer = ::chooseServer,
                     onEditServer = { id -> if (!changingServer) startActivity(SelfHostedServerActivity.connection(this, id)) },
@@ -224,6 +225,7 @@ class StylizationActivity : AppCompatActivity() {
             termsAccepted = !currentOnlineTermsActionRequired(localConsent, account),
             processingReady = processing.ready,
             processingMessage = processing.message,
+            networkRefusal = account.networkRefusal,
         )
     }
 

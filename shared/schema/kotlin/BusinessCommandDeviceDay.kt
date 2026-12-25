@@ -2,7 +2,10 @@
 package com.govorun.core.generated
 
 data class BusinessCommandDeviceDay(
+    val `birdDictations`: Long,
     val `date`: String,
+    val `dictationImprovements`: Long,
+    val `keyboardDictations`: Long,
     val `recognitionErrors`: Long,
     val `recognitionRtfBuckets`: List<Long>,
     val `recognitions`: Long,
@@ -11,5 +14,6 @@ data class BusinessCommandDeviceDay(
     val `styleAttempts`: Long,
     val `styleFailures`: Long,
     val `styleSlow`: Long,
+    val `textImprovements`: Long,
     val `words`: Long
 )

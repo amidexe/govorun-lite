@@ -2,16 +2,17 @@
 package ru.govorun.keyboard.ui
 
 import android.content.SharedPreferences
-import android.view.View
-import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,9 +21,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,18 +41,29 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -59,21 +74,28 @@ import androidx.compose.ui.zIndex
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowCounterClockwise
+import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.regular.MinusCircle
 import com.adamglin.phosphoricons.regular.PlusCircle
+import com.product.ui.FeedSectionHeader
 import com.product.ui.ProductAlertDialog
 import com.product.ui.ProductChoiceSheet
 import com.product.ui.ProductTokens
 import com.product.ui.SettingsCells
+import com.product.ui.SettingsInfoRow
 import com.product.ui.SettingsLinkRow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import ru.govorun.keyboard.*
 import ru.govorun.keyboard.R
 
+
 @Composable
 internal fun KeyboardToolbarSettings(
     prefs: SharedPreferences, provider: EmbeddedVoiceProvider, onEditShortcut: (KeyboardStyleShortcut) -> Unit,
+    autoCommands: Boolean, suggestionPosition: Boolean?, onPosition: (Boolean) -> Unit,
+    onAutoCommands: (Boolean) -> Unit,
+    wideOptions: @Composable () -> Unit,
 ) {
     var toolbar by remember(provider) {
         mutableStateOf(KeyboardToolbarSnapshot(provider.keyboardEditStyles(), provider.keyboardControlsOnLeft, provider.keyboardUsesOwnServer))
@@ -87,7 +109,10 @@ internal fun KeyboardToolbarSettings(
     val selfHosted = toolbar.selfHosted
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var choosingSide by remember { mutableStateOf(false) }
+    var choosingBirdSide by remember { mutableStateOf(false) }
+    var choosingPosition by remember { mutableStateOf(false) }
+    val positionTitle = stringResource(R.string.keyboard_commands_position)
+    val center = stringResource(R.string.keyboard_command_align_center)
     val sideTitle = stringResource(R.string.keyboard_bird_position)
     val left = stringResource(R.string.keyboard_command_align_start)
     val right = stringResource(R.string.keyboard_command_align_end)
@@ -100,6 +125,8 @@ internal fun KeyboardToolbarSettings(
     var revision by remember(prefs, selfHosted) { mutableIntStateOf(0) }
     val shortcuts = remember(prefs, catalog, revision) { KeyboardEditingStyles.shortcuts(prefs, catalog) }
     var choosingStyle by remember { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     val customized = remember(prefs, selfHosted, revision) {
         layout != KeyboardCommandLayout.defaults() || prefs.all.keys.any { KeyboardEditingStyles.isShortcutPreference(it, selfHosted) }
@@ -113,15 +140,21 @@ internal fun KeyboardToolbarSettings(
     }
     val active = layout.items(shortcuts, selfHosted = selfHosted)
     val move: (Int, Int) -> Unit = { from, to -> save(layout.move(active, from, to)) }
+    val header = keyboardHeaderWidth()
+    val density = LocalDensity.current.density
+    val wide = splitWingWidth(header.toFloat(), density) > 0f
+    // The editor always offers split, even where the live preview cannot show it.
+    val preview = if (wide) active else active.filterNot { it.key == KeyboardCommand.SPLIT.name }
+    val grid = commandSlots(commandContentWidth(header, density), density, ProductTokens.Size.TouchTarget.value,
+        preview.size, layout.columnLimit, wide, layout.position)
+    val previewScroll = remember(grid, toolbar.birdOnLeft, preview.map { it.key }) { ScrollState(0) }
     Column(verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg)) {
-        ToolbarCaption(stringResource(if (selfHosted) R.string.keyboard_own_command_preview else R.string.keyboard_command_preview))
-        ToolbarPreview(layout, active, palette, toolbar.birdOnLeft, move, onEditShortcut)
-        SettingsCells(1) {
-            SettingsLinkRow(title = sideTitle, value = sideLabel(toolbar.birdOnLeft), enabled = sideEditable,
-                onClick = { choosingSide = true })
-        }
+        val title = stringResource(if (selfHosted) R.string.keyboard_own_command_preview else R.string.keyboard_command_preview)
+        ToolbarCaption(title, preview.size > grid.columns)
+        ToolbarPreview(provider, preview, palette, toolbar.birdOnLeft, layout.position, grid, previewScroll,
+            { from, to -> move(active.indexOf(preview[from]), active.indexOf(preview[to])) }, onEditShortcut)
     }
-    if (choosingSide) ProductChoiceSheet(
+    if (choosingBirdSide) ProductChoiceSheet(
         title = sideTitle,
         selected = toolbar.birdOnLeft,
         options = listOf(true, false),
@@ -140,21 +173,8 @@ internal fun KeyboardToolbarSettings(
                 }
             }
         },
-        onDismissRequest = { choosingSide = false },
+        onDismissRequest = { choosingBirdSide = false },
     )
-    Column(verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Sm)) {
-        ToolbarCaption(stringResource(R.string.keyboard_command_alignment))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md)) {
-            KeyboardCommandPosition.entries.forEach { position ->
-                FilterChip(
-                    selected = position == layout.position,
-                    onClick = { save(layout.copy(position = position)) },
-                    label = { Text(stringResource(position.label)) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
     if (active.isNotEmpty()) {
         KeyboardReorderRows(active, stringResource(R.string.keyboard_command_active), label = { it.name(context) },
             move = move) { item, modifier, handle ->
@@ -182,25 +202,68 @@ internal fun KeyboardToolbarSettings(
     }
     val available = layout.commands - layout.visible.toSet()
     val unassigned = catalog.filter { style -> shortcuts.none { it.style.id == style.id } }
-    val rows = available.size + if (unassigned.isEmpty()) 0 else 1
-    SettingsCells(rows, title = stringResource(R.string.keyboard_command_available)) { index ->
-        if (index == available.size) {
-            SettingsLinkRow(PhosphorIcons.Regular.PlusCircle, stringResource(R.string.keyboard_shortcut_add),
-                onClick = { choosingStyle = true })
-        } else {
-            val command = available[index]
-            CommandRow(KeyboardToolbarItem.Command(command, selfHosted), palette) {
-                IconButton(onClick = { save(layout.show(command)) }) {
-                    Icon(PhosphorIcons.Regular.PlusCircle,
-                        stringResource(R.string.keyboard_command_add, stringResource(command.label)), Modifier.size(21.dp))
-                }
-            }
+    if (available.isNotEmpty() || unassigned.isNotEmpty()) {
+        SettingsCells(1) {
+            SettingsLinkRow(PhosphorIcons.Regular.PlusCircle, stringResource(R.string.keyboard_add_tool),
+                onClick = { adding = true })
+        }
+        if (adding) AddToolSheet(available, selfHosted, palette, unassigned.isNotEmpty(),
+            onDismiss = { adding = false },
+            onCommand = { command ->
+                adding = false
+                save(layout.show(command))
+            },
+            onStyle = { adding = false; choosingStyle = true },
+        )
+    }
+    wideOptions()
+    FeedSectionHeader("Дополнительно", expanded = advanced, onToggle = { advanced = !advanced })
+    val positionLabel: (KeyboardCommandPosition) -> String = { position ->
+        when (position) {
+            KeyboardCommandPosition.START -> left
+            KeyboardCommandPosition.CENTER -> center
+            KeyboardCommandPosition.END -> right
         }
     }
-    if (customized) {
-        SettingsCells(1, title = "Исходная раскладка") {
-            SettingsLinkRow(PhosphorIcons.Regular.ArrowCounterClockwise, stringResource(R.string.keyboard_toolbar_reset),
-                onClick = { confirmReset = true })
+    if (choosingPosition) ProductChoiceSheet(
+        title = positionTitle,
+        selected = layout.position,
+        options = KeyboardCommandPosition.entries,
+        optionLabel = positionLabel,
+        onSelected = { position ->
+            if (position != layout.position) save(layout.copy(position = position))
+        },
+        onDismissRequest = { choosingPosition = false },
+    )
+    if (advanced) {
+        SettingsCells(if (suggestionPosition == null) 5 else 6) { index ->
+            if (index == 0) {
+                toggle(stringResource(R.string.keyboard_commands_expanded), layout.expanded) {
+                    save(layout.copy(expanded = it))
+                }
+            } else if (index == 1) {
+                ToolbarChoiceRow(positionTitle, positionLabel(layout.position)) { choosingPosition = true }
+            } else if (index == 2) {
+                ToolbarChoiceRow(sideTitle, sideLabel(toolbar.birdOnLeft), enabled = sideEditable) {
+                    choosingBirdSide = true
+                }
+            } else if (index == 4 && suggestionPosition != null) {
+                SuggestionPositionSetting(suggestionPosition, onPosition)
+            } else if (index == 3) {
+                toggle(
+                    title = stringResource(R.string.keyboard_auto_commands),
+                    summary = stringResource(R.string.keyboard_auto_commands_summary),
+                    checked = autoCommands, change = onAutoCommands,
+                )
+            } else {
+                row("Поиск и кнопка громкости") { provider.openKeyboardPanelSettings(context) }
+            }
+        }
+        if (customized) {
+            SettingsCells(1, title = "Исходная раскладка") {
+                SettingsLinkRow(PhosphorIcons.Regular.ArrowCounterClockwise, stringResource(R.string.keyboard_toolbar_reset),
+                    onClick = { confirmReset = true })
+            }
         }
     }
     if (confirmReset) {
@@ -230,15 +293,44 @@ internal fun KeyboardToolbarSettings(
 }
 
 @Composable
-private fun ToolbarCaption(text: String) {
+private fun ToolbarChoiceRow(title: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.alpha(if (enabled) 1f else .38f).clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
+        SettingsInfoRow(title = title) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = ink)
+                Icon(PhosphorIcons.Regular.CaretRight, null, Modifier.size(ProductTokens.Size.ActiveIcon), tint = ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun keyboardHeaderWidth(): Int {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val width = LocalWindowInfo.current.containerSize.width
+    val insets = WindowInsets.navigationBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout)
+    val left = insets.getLeft(density, direction)
+    val right = insets.getRight(density, direction)
+    val gutter = KeyboardGeometry.centeredInset(width, left, right, LocalContext.current.resources)
+    return width - (gutter ?: left) - (gutter ?: right)
+}
+
+@Composable
+private fun ToolbarCaption(title: String, overflow: Boolean) {
     Text(
-        text, modifier = Modifier.padding(horizontal = 8.dp),
+        if (overflow) stringResource(R.string.keyboard_command_preview_scroll, title) else title,
+        modifier = Modifier.padding(horizontal = 8.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge,
     )
 }
 
 @Composable
-private fun CommandRow(
+internal fun CommandRow(
     item: KeyboardToolbarItem,
     palette: Palette,
     modifier: Modifier = Modifier,
@@ -260,15 +352,16 @@ private fun CommandRow(
 
 @Composable
 private fun ToolbarPreview(
-    layout: KeyboardCommandLayout,
+    provider: EmbeddedVoiceProvider,
     items: List<KeyboardToolbarItem>,
     palette: Palette,
     birdOnLeft: Boolean,
+    position: KeyboardCommandPosition,
+    grid: CommandSlots,
+    scroll: ScrollState,
     onMove: (Int, Int) -> Unit,
     onEdit: (KeyboardStyleShortcut) -> Unit,
 ) {
-    val ink = Color(palette.muted)
-    val slot = ProductTokens.Size.TouchTarget
     val birdAtStart = birdOnLeft != (LocalLayoutDirection.current == LayoutDirection.Rtl)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -276,33 +369,41 @@ private fun ToolbarPreview(
         shape = RoundedCornerShape(ProductTokens.Radius.Lg),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.padding(2.dp)) {
-            Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                PreviewIcon(if (birdAtStart) R.drawable.ic_govorun_bird else R.drawable.ic_keyboard_tools, ink, 36.dp)
-                val alignment = when (layout.position) {
-                    KeyboardCommandPosition.START -> Alignment.CenterStart
-                    KeyboardCommandPosition.CENTER -> Alignment.Center
-                    KeyboardCommandPosition.END -> Alignment.CenterEnd
-                }
-                Box(Modifier.weight(1f).height(44.dp).clipToBounds(), contentAlignment = alignment) {
-                    PreviewCommands(items, palette, onMove, onEdit)
-                }
-                PreviewIcon(if (birdAtStart) R.drawable.ic_keyboard_tools else R.drawable.ic_govorun_bird, ink, 36.dp)
-            }
-            AndroidView(
-                factory = { context ->
-                    FrameLayout(context).apply {
-                        clipChildren = true
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                        val keyboard = KeyboardSurface(context, {}, {}, {}, startDeleteRepeat = { null })
-                        keyboard.isEnabled = false
-                        keyboard.setOnTouchListener { _, _ -> true }
-                        addView(keyboard, FrameLayout.LayoutParams(-1, -2))
+        Row(Modifier.fillMaxWidth().padding(horizontal = COMMAND_EDGE_DP.dp).height(ProductTokens.Size.Row), verticalAlignment = Alignment.CenterVertically) {
+            ToolbarPreviewEdge(provider, birdAtStart, palette.muted)
+            BoxWithConstraints(Modifier.weight(1f).height(ProductTokens.Size.Row)
+                .clipToBounds()) {
+                val density = LocalDensity.current
+                val slots = grid.inPreview(constraints.maxWidth)
+                with(density) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = when (position) {
+                        KeyboardCommandPosition.START -> Alignment.CenterStart
+                        KeyboardCommandPosition.END -> Alignment.CenterEnd
+                        KeyboardCommandPosition.CENTER -> Alignment.Center
+                    }) {
+                        PreviewCommands(items, palette, slots.viewport.toDp(), slots, scroll, onMove, onEdit)
                     }
-                },
-                modifier = Modifier.fillMaxWidth().height(48.dp).clipToBounds(),
+                }
+            }
+            ToolbarPreviewEdge(provider, !birdAtStart, palette.muted)
+        }
+    }
+}
+
+@Composable
+private fun ToolbarPreviewEdge(provider: EmbeddedVoiceProvider, showBird: Boolean, ink: Int) {
+    if (showBird) {
+        val context = LocalContext.current
+        key(provider, context) {
+            val bird = remember { provider.createBird(context) }
+            AndroidView(
+                factory = { bird.view },
+                modifier = Modifier.size(COMMAND_ACTION_DP.dp, ProductTokens.Size.Row),
+                update = { bird.render(VoicePhase.READY, ink) },
             )
         }
+    } else {
+        PreviewIcon(R.drawable.ic_keyboard_commands, Color(ink), COMMAND_ACTION_DP.dp)
     }
 }
 
@@ -310,13 +411,33 @@ private fun ToolbarPreview(
 private fun PreviewCommands(
     items: List<KeyboardToolbarItem>,
     palette: Palette,
+    viewport: Dp,
+    slots: CommandSlots,
+    scroll: ScrollState,
     onMove: (Int, Int) -> Unit,
     onEdit: (KeyboardStyleShortcut) -> Unit,
 ) {
     val move by rememberUpdatedState(onMove)
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val width = ProductTokens.Size.TouchTarget
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
+    Row(Modifier.width(viewport).commandScrollHint(scroll, palette).drawWithCache {
+        // Match the word strip's fading edge against the preview surface.
+        val background = Color(palette.background)
+        val fade = HEADER_SCROLL_FADE_DP.dp.toPx().coerceAtMost(size.width / 2)
+        val brush = Brush.horizontalGradient(listOf(background, background.copy(alpha = 0f)), endX = fade)
+        val edge = Size(fade, size.height)
+        onDrawWithContent {
+            drawContent()
+            if (scroll.maxValue == 0 || fade == 0f) return@onDrawWithContent
+            val start = scroll.value
+            val end = scroll.maxValue - start
+            val left = if (direction > 0) start else end
+            val right = if (direction > 0) end else start
+            if (left > 0) scale(minOf(1f, left / fade), 1f, Offset.Zero) { drawRect(brush, size = edge) }
+            if (right > 0) scale(-1f, 1f) {
+                scale(minOf(1f, right / fade), 1f, Offset.Zero) { drawRect(brush, size = edge) }
+            }
+        }
+    }.horizontalScroll(scroll), horizontalArrangement = Arrangement.Center) {
         items.forEachIndexed { index, item -> key(item.key) {
             var dragging by remember { mutableStateOf(false) }
             var offset by remember { mutableFloatStateOf(0f) }
@@ -325,13 +446,14 @@ private fun PreviewCommands(
                 val editLabel = stringResource(R.string.keyboard_shortcut_customize, name)
                 Modifier.clickable(onClickLabel = editLabel) { onEdit(item.shortcut) }
             } else Modifier
+            val width = with(LocalDensity.current) { slots.width(index).toDp() }
             PreviewIcon(item.icon, Color(item.ink(palette)), width,
                 modifier = Modifier.zIndex(if (dragging) 1f else 0f)
                     .offset { IntOffset(offset.roundToInt(), 0) }
                     .background(if (dragging) Color(palette.key) else Color.Transparent, RoundedCornerShape(8.dp))
                     .then(click)
                     .semantics { contentDescription = name }
-                    .pointerInput(item.key, index, items.size, direction) {
+                    .pointerInput(item.key, index, items.size, direction, width) {
                         val slotPx = width.toPx()
                         detectDragGesturesAfterLongPress(
                             onDragStart = { dragging = true },
@@ -356,10 +478,10 @@ private fun PreviewCommands(
 private fun PreviewIcon(
     icon: Int,
     tint: Color,
-    width: androidx.compose.ui.unit.Dp,
+    width: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.size(width, 44.dp), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), null, Modifier.size(20.dp), tint = tint)
+    Box(modifier.size(width, ProductTokens.Size.Row), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), null, Modifier.size(ProductTokens.Size.KeyboardToolbarIcon), tint = tint)
     }
 }

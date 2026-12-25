@@ -73,6 +73,15 @@ object HomePreferences {
         GovorunPreferences.of(context, FILE_NAME).edit().putBoolean("statistics_review_seen", true).apply()
     }
 
+    // This is an explicit choice in setup. A denied or revoked permission alone isn't a choice.
+    fun microphoneDeferred(context: Context) = GovorunPreferences.of(context, FILE_NAME)
+        .getBoolean("keyboard_microphone_deferred", false)
+
+    fun deferMicrophone(context: Context, deferred: Boolean) {
+        GovorunPreferences.of(context, FILE_NAME).edit()
+            .putBoolean("keyboard_microphone_deferred", deferred).apply()
+    }
+
     fun microphoneSettingsRequired(context: Context): Boolean = GovorunPreferences.of(context, FILE_NAME)
         .getBoolean(KEY_MICROPHONE_SETTINGS_REQUIRED, false)
 

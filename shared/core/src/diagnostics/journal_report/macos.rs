@@ -1,4 +1,12 @@
 use super::{privacy, support, timing, MacEvent, Row, MAXIMUM};
+use super::macos_catalog::{CAPTURE_CATEGORY, CAPTURE_READY};
+
+pub(super) fn capture_detail(event: &MacEvent) -> Option<&str> {
+    if event.category != CAPTURE_CATEGORY || event.level != "info" || event.message != CAPTURE_READY {
+        return None;
+    }
+    event.timing.as_deref().filter(|detail| super::capture_startup::valid_detail(detail))
+}
 
 pub(super) fn rows(events: &[MacEvent]) -> Vec<Row> {
     events.iter().filter_map(row).rev().take(MAXIMUM).collect()
@@ -35,6 +43,8 @@ fn row(event: &MacEvent) -> Option<Row> {
         ("Не удалось начать запись.".into(), super::capture_failure::failure_detail(code))
     } else if let Some(code) = super::insertion::from_stored(&message) {
         (super::insertion::failure_summary(), Some(super::insertion::failure_detail(code)))
+    } else if let Some(detail) = capture_detail(event) {
+        (CAPTURE_READY.into(), Some(detail.into()))
     } else if category == "Подписка"
         && [
             "Не удалось проверить промокод:",

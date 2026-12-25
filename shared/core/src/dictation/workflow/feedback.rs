@@ -11,6 +11,7 @@ pub enum Effect {
 struct Capture {
     id: u64,
     ready: bool,
+    early_mute: bool,
     cue_finished: bool,
     mute: bool,
     scheduled: bool,
@@ -20,18 +21,16 @@ pub struct State {
     active: Option<Capture>,
     last: u64,
     delay: Duration,
-    cue_on_admission: bool,
 }
 impl State {
-    pub fn new(delay: Duration, cue_on_admission: bool) -> Self {
+    pub fn new(delay: Duration) -> Self {
         Self {
             active: None,
             last: 0,
             delay,
-            cue_on_admission,
         }
     }
-    pub fn start(&mut self, id: u64, play: bool) -> Vec<Effect> {
+    pub fn start(&mut self, id: u64, mute: bool) -> Vec<Effect> {
         if id <= self.last {
             return Vec::new();
         }
@@ -43,13 +42,14 @@ impl State {
         self.active = Some(Capture {
             id,
             ready: false,
-            cue_finished: !play && self.cue_on_admission,
+            early_mute: mute,
+            cue_finished: false,
             mute: false,
             scheduled: false,
             mute_at: None,
         });
-        if play && self.cue_on_admission {
-            effects.push(Effect::StartCue(id));
+        if mute {
+            effects.push(Effect::Mute(id, Duration::ZERO));
         }
         effects
     }
@@ -63,12 +63,15 @@ impl State {
         };
         capture.ready = true;
         capture.mute = mute;
+        if capture.early_mute {
+            // Opening a Bluetooth microphone can change the default output or
+            // clear its mute. Check the current device once capture starts.
+            return if mute { vec![Effect::Mute(id, Duration::ZERO)] } else { Vec::new() };
+        }
         capture.mute_at = now.checked_add(self.delay);
-        if !self.cue_on_admission {
-            capture.cue_finished = !play;
-            if play {
-                return vec![Effect::StartCue(id)];
-            }
+        capture.cue_finished = !play;
+        if play {
+            return vec![Effect::StartCue(id)];
         }
         self.schedule(now)
     }
@@ -80,7 +83,7 @@ impl State {
     }
     fn schedule(&mut self, now: Instant) -> Vec<Effect> {
         let Some(capture) = self.active.as_mut().filter(|capture| {
-            capture.ready && capture.cue_finished && capture.mute && !capture.scheduled
+            capture.ready && capture.cue_finished && capture.mute && !capture.early_mute && !capture.scheduled
         }) else {
             return Vec::new();
         };
@@ -94,14 +97,15 @@ impl State {
     }
     pub fn cue_allowed(&self, id: u64, starting: bool) -> bool {
         if starting {
-            self.active.as_ref().is_some_and(|capture| capture.id == id)
+            self.active.as_ref().is_some_and(|capture| capture.id == id && capture.ready)
         } else {
             self.last == id && self.active.is_none()
         }
     }
     pub fn owns_mute(&self, id: u64) -> bool {
         self.active.as_ref().is_some_and(|capture| {
-            capture.id == id && capture.ready && capture.cue_finished && capture.mute
+            capture.id == id
+                && (capture.early_mute || (capture.ready && capture.cue_finished && capture.mute))
         })
     }
     pub fn finish(&mut self, id: u64, play: bool) -> Vec<Effect> {

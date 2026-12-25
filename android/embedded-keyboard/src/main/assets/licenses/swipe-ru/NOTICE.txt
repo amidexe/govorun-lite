@@ -27,3 +27,19 @@ ranking floor of 1, which is not an observed corpus count. Alias count 0 means
 lexical presence only, not measured usage. Compiled combined dictionary is
 distributed under CC BY-SA 3.0 with these retained additional source notices.
 No swipe training/validation/test targets are read by this builder.
+
+Govorun, 2026-12-25. The accompanying russian-swipe-exclusions.bin indexes
+probable misdecoded subtitle tokens and rare two- or three-letter forms
+without independent support for lowercase use. It preserves the dictionary
+order and is bound to the digest of words.dat. Derived from the sources
+above, with protection for the Russian completion and name dictionaries,
+OpenCorpora revision 417150, https://opencorpora.org/ (CC BY-SA 3.0),
+and short forms attested in Russian Tatoeba sentences. For the latter,
+see licenses/russian-suggestions/NOTICE.txt and Tatoeba-short-usage.json
+in that directory for source, contributors and CC BY 2.0 France credits.
+The accompanying russian-swipe-evidence.bin flags entries outside the
+typing lexicon with fewer than three observations in the complete Russian
+FrequencyWords source. See licenses/russian-suggestions/NOTICE.txt for
+the typing dictionary sources. This flag only enables a comparison.
+Both indices are distributed under CC BY-SA 4.0, see CALIBRATION-CC-BY-SA-4.0.txt.
+Reproduce with tools/build_swipe_exclusions.py.

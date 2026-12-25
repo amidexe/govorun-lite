@@ -5,8 +5,6 @@ use govorun_core::{
     style_pass_vault::{StoredVault, VaultStore},
     Error, Future, StoreError, StoreResult,
 };
-#[cfg(feature = "private-fixtures")]
-use govorun_core::stylization::{Failure, Gateway, Kind, Request, Response};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -63,39 +61,6 @@ impl VaultStore for StylePorts {
                 Some("invalid") => Err(StoreError::Invalid),
                 _ => Err(StoreError::Unavailable),
             }
-        })
-    }
-}
-#[cfg(feature = "private-fixtures")]
-impl Gateway for StylePorts {
-    fn send(&self, request: Request) -> Future<'_, std::result::Result<Response, Failure>> {
-        Box::pin(async move {
-            let headers = match request.kind() {
-                Kind::Start => json!({"X-Govorun-Request-ID":request.request_id(),"Prefer":request.prefer_header()}),
-                Kind::Status => json!({"X-Govorun-Job-Token":request.job_token(),"Prefer":request.prefer_header()}),
-                Kind::Outcome => json!({"X-Govorun-Style-Pass":request.outcome_pass()}),
-                _ => json!({}),
-            };
-            let method = if matches!(request.kind(),Kind::Status|Kind::Availability) {"GET"} else {"POST"};
-            let value = self.0.effect(json!({"operation":"stylesHttp","method":method,
-                "path":request.path(),"headers":headers,"body":request.body(),
-                "timeoutMillis":request.timeout().as_millis() as u64}),true).await.map_err(|e|match e {
-                    Error::StyleTransport(failure)=>failure,
-                    Error::SessionChanged=>Failure::Cancelled,
-                    Error::ResponseTooLarge=>Failure::TooLarge,
-                    Error::InvalidResponse=>Failure::InvalidBody,
-                    _=>Failure::Network,
-                })?;
-            let status = value["status"].as_u64().and_then(|v|u16::try_from(v).ok())
-                .filter(|v|(100..=599).contains(v)).ok_or(Failure::InvalidBody)?;
-            let body = value["body"].as_str().ok_or(Failure::InvalidBody)?.to_owned();
-            let header = |name:&str|->std::result::Result<Option<String>,Failure> {
-                match value.get(name).filter(|v|!v.is_null()) {
-                    None=>Ok(None),
-                    Some(v)=>v.as_str().map(|s|Some(s.to_owned())).ok_or(Failure::InvalidBody),
-                }
-            };
-            Ok(Response {status,body,retry_after:header("retryAfter")?,date:header("date")?,last_modified:header("lastModified")?})
         })
     }
 }

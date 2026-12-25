@@ -49,6 +49,39 @@ internal class RussianWordContext(bytes: ByteArray, private val dictionary: Type
         return if (first == null) pair else maxOf(pair, 4L * count(first, target, last))
     }
 
+    /** Check only observed continuations for a missing or extra key, without a dictionary-wide search. */
+    fun supportsGap(raw: String, first: Int?, last: Int, minimum: Long, expired: () -> Boolean,
+        allowSlip: Boolean): Boolean {
+        if (minimum > 4L * Int.MAX_VALUE) return false
+        var found = false
+        fun consider(id: Int, count: Int) {
+            if (found || kotlin.math.abs(dictionary.characterCount(id) - raw.length) != 1) return
+            val key = TypedLexicon.key(dictionary.word(id))
+            if (key.any { it !in 'а'..'я' }) return
+            val longer = if (key.length > raw.length) key else raw
+            val shorter = if (key.length > raw.length) raw else key
+            var i = 0
+            while (i < shorter.length && longer[i] == shorter[i]) i++
+            found = longer.regionMatches(i + 1, shorter, i, shorter.length - i)
+            // A missing character and a neighbouring key can look like two slips.
+            // Check only attested continuations, without a second lexicon search.
+            if (!found && allowSlip && key.length > raw.length && i < raw.length) {
+                var j = i
+                while (j < raw.length && raw[j] == key[j + 1]) j++
+                val gapFirst = j < raw.length && dictionary.adjacentKeys(raw[j], key[j + 1]) == true &&
+                    raw.regionMatches(j + 1, key, j + 2, raw.length - j - 1)
+                j = i + 1
+                while (j < raw.length && raw[j] == key[j]) j++
+                found = gapFirst || dictionary.adjacentKeys(raw[i], key[i]) == true &&
+                    raw.regionMatches(j, key, j + 1, raw.length - j)
+            }
+        }
+        // Match correctionSupport's weighting of trigrams.
+        if (first != null && !visitFollowing(first, last, ((minimum + 3) / 4).toInt(), expired, ::consider)) return false
+        if (!found && minimum <= Int.MAX_VALUE) visitFollowing(last, null, minimum.toInt(), expired, ::consider)
+        return found
+    }
+
     /** A pair can survive inside the retained trigrams after its direct bigram is pruned. */
     fun attestsPair(first: Int, second: Int, minimum: Int): Boolean {
         if (count(first, second) >= minimum) return true
@@ -209,10 +242,23 @@ internal class RussianWordContext(bytes: ByteArray, private val dictionary: Type
             .filter { TypedLexicon.key(it).startsWith(normalized) }.take(limit).toList()
     }
 
+    private data class ContinuationRanking(
+        val last: Int,
+        val before: Int?,
+        val conversation: RussianWordContext?,
+        val orderedIds: IntArray,
+    )
+
+    @Volatile private var lastRanking: ContinuationRanking? = null
+
     fun rankedContinuations(history: List<String>, conversation: RussianWordContext? = null): Sequence<String> {
         val word = history.lastOrNull() ?: return emptySequence()
         val last = dictionary.contextId(word) ?: return emptySequence()
         val before = history.getOrNull(history.lastIndex - 1)?.let(dictionary::contextId)
+        // Every letter in the current word shares this ranking of the preceding context.
+        val cached = lastRanking
+        if (cached != null && cached.last == last && cached.before == before && cached.conversation === conversation)
+            return cached.orderedIds.asSequence().map(dictionary::word)
         val scores = scores(last, before).probabilities
         val conversational = conversation?.scores(last, before)
         if (conversational != null && conversational.observations > 0) {
@@ -222,8 +268,10 @@ internal class RussianWordContext(bytes: ByteArray, private val dictionary: Type
             scores.replaceAll { _, score -> (1 - weight) * score }
             conversational.probabilities.forEach { (id, score) -> scores[id] = (scores[id] ?: 0.0) + weight * score }
         }
-        return scores.entries.sortedWith(compareByDescending<Map.Entry<Int, Double>> { it.value }.thenBy { it.key })
-            .asSequence().map { dictionary.word(it.key) }
+        val ordered = scores.entries.sortedWith(compareByDescending<Map.Entry<Int, Double>> { it.value }.thenBy { it.key })
+        val ids = IntArray(ordered.size) { ordered[it].key }
+        lastRanking = ContinuationRanking(last, before, conversation, ids)
+        return ids.asSequence().map(dictionary::word)
     }
 
     private data class Distribution(val probabilities: MutableMap<Int, Double>, val observations: Long)

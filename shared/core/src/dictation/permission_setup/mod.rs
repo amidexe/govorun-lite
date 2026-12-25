@@ -30,6 +30,7 @@ pub enum Permission {
 pub enum Field {
     MicrophoneId,
     PlaySounds,
+    PlayBluetoothSounds,
     MuteAudio,
     MaxMinutes,
     Acceleration,

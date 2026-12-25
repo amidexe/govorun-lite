@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard.ui
 
-import ru.govorun.keyboard.suggestions.addDictionaryWord
 import android.content.*
 import android.os.*
-import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.*
 import android.widget.*
 import ru.govorun.keyboard.dictation.deleteLastDictation
+import ru.govorun.keyboard.dictation.previewDictationDeletion
 import ru.govorun.keyboard.dictation.restoreDictation
 import ru.govorun.keyboard.editor.*
 import ru.govorun.keyboard.*
@@ -21,13 +20,25 @@ internal fun KeyboardService.createKeyboardInputView(): View {
     toolPane = null
     if (headerInitialized) header.disposeTools()
     var navigationBottom = 0
-    root = object : LinearLayout(this) {
+    root = object : KeyboardSwipePanel(this,
+        covered = { toolPane?.visibility == View.VISIBLE },
+        systemBottom = { navigationBottom },
+    ) {
         override fun onMeasure(width: Int, height: Int) {
+            if (this.height == 0 && surfaceInitialized && !surface.compact && !header.floating && floatingKeys?.active != true) {
+                val bottom = dockedKeyboardSystemBottom(this, window.window, rootWindowInsets) + keyboardExtraBottom(this)
+                setPadding(paddingLeft, paddingTop, paddingRight, bottom)
+            }
             val resolvedHeight = if (headerInitialized && header.floating &&
                 View.MeasureSpec.getMode(height) != View.MeasureSpec.UNSPECIFIED) {
                 View.MeasureSpec.makeMeasureSpec(View.MeasureSpec.getSize(height), View.MeasureSpec.EXACTLY)
             } else height
             super.onMeasure(width, resolvedHeight)
+            // The context menu is a zero-height sibling, like the clipboard pane. Never resize the IME.
+            if (surfaceInitialized) surface.keyMenu?.measure(
+                View.MeasureSpec.makeMeasureSpec(surface.measuredWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(surface.measuredHeight, View.MeasureSpec.EXACTLY),
+            )
             toolPane?.takeIf { it.visibility == View.VISIBLE }?.measure(
                 View.MeasureSpec.makeMeasureSpec(header.measuredWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(header.measuredHeight + surface.measuredHeight, View.MeasureSpec.EXACTLY),
@@ -37,85 +48,13 @@ internal fun KeyboardService.createKeyboardInputView(): View {
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             super.onLayout(changed, l, t, r, b)
             if (headerInitialized) header.placeFloatingDock()
+            if (surfaceInitialized) surface.keyMenu?.layout(surface.left, surface.top, surface.right, surface.bottom)
             toolPane?.takeIf { it.visibility == View.VISIBLE }?.let {
                 it.layout(header.left, header.top, header.right, surface.bottom)
             }
         }
-        private var headerTouch = false
-        private var headerSwipe = false
-
-        private fun sendToSurface(event: MotionEvent) {
-            val local = MotionEvent.obtain(event)
-            try {
-                local.offsetLocation(-surface.left.toFloat(), -surface.top.toFloat())
-                surface.dispatchTouchEvent(local)
-            } finally {
-                local.recycle()
-            }
-        }
-
-        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-            if (toolPane?.visibility == View.VISIBLE) return super.dispatchTouchEvent(event)
-            val action = event.actionMasked
-            if (action == MotionEvent.ACTION_DOWN) {
-                headerSwipe = false
-                headerTouch = surface.acceptsWordSwipes &&
-                    header.allowsSwipeStart(event.x - header.left, event.y - header.top)
-            }
-            val startedInHeader = headerTouch
-            val collapsingStrip = startedInHeader && !headerSwipe &&
-                action == MotionEvent.ACTION_MOVE && header.ownsDownwardSwipe(event)
-            if (startedInHeader && !headerSwipe && action == MotionEvent.ACTION_MOVE && event.pointerCount == 1 &&
-                event.y >= surface.top && surface.acceptsWordSwipes && !header.awaitingDownwardSwipe
-            ) {
-                val cancel = MotionEvent.obtain(event)
-                try {
-                    cancel.action = MotionEvent.ACTION_CANCEL
-                    super.dispatchTouchEvent(cancel)
-                } finally {
-                    cancel.recycle()
-                }
-                headerSwipe = true
-            }
-            val ended = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || collapsingStrip
-            val handledBySwipe = headerSwipe
-            if (startedInHeader) {
-                if (ended || event.pointerCount > 1) {
-                    headerTouch = false
-                    headerSwipe = false
-                }
-                if (!handledBySwipe && ended && action != MotionEvent.ACTION_CANCEL) {
-                    val cancel = MotionEvent.obtain(event)
-                    try {
-                        cancel.action = MotionEvent.ACTION_CANCEL
-                        sendToSurface(cancel)
-                    } finally {
-                        cancel.recycle()
-                    }
-                } else {
-                    sendToSurface(event)
-                }
-            }
-            return handledBySwipe || super.dispatchTouchEvent(event) || startedInHeader
-        }
-
-        override fun dispatchDraw(canvas: android.graphics.Canvas) {
-            if (headerInitialized) header.drawFloatingDockPreview(canvas)
-            super.dispatchDraw(canvas)
-            if (toolPane?.visibility == View.VISIBLE) return
-            canvas.save()
-            canvas.translate(surface.left.toFloat(), surface.top.toFloat())
-            val fading = surface.drawTrail(canvas)
-            surface.drawKeyPreview(canvas, -surface.top.toFloat())
-            canvas.restore()
-            if (surface.symbolPopup.dimKeyboard) {
-                val background = Appearance.palette(context).background
-                canvas.drawColor(androidx.core.graphics.ColorUtils.setAlphaComponent(background, 104))
-            }
-            if (fading) postInvalidateOnAnimation()
-        }
     }.apply {
-        orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; addOnLayoutChangeListener { v, l, _, r, _, previousLeft, _, previousRight, _ -> if (r - l != previousRight - previousLeft) v.requestApplyInsets() }
+        addOnLayoutChangeListener { v, l, _, r, _, previousLeft, _, previousRight, _ -> if (r - l != previousRight - previousLeft) v.requestApplyInsets() }
         setOnApplyWindowInsetsListener { v,insets ->
             navigationBottom = applyKeyboardWindowLayout(v,
                 if (surfaceInitialized) surface else null,
@@ -124,10 +63,28 @@ internal fun KeyboardService.createKeyboardInputView(): View {
             insets
         }
     }
-    header = KeyboardHeader(this, dismissAutofill = ::dismissInlineAutofill, recordingEditAvailable = ::recordingEditAvailable, tools = KeyboardToolActions(editState = ::toolEditState, clipboardAvailable = ::canUseClipboard, clipboard = ::openClipboard, canAddDictationTerm = ::canAddSelectedDictationTerm,
-        addDictationTerm = ::addSelectedDictationTerm, defaultEditAvailable = ::defaultEditAvailable, selfHostedEdits = ::selfHostedEdits, shortcuts = ::editShortcuts, selection = { editing.selection }, contextualRange = { currentInputConnection?.let(::editorSelection) }, shortEditMinimum = ::shortEditMinimum, editorRange = { currentInputConnection?.let(EditorOps::position) }, applyEdit = { style, selection -> improveText(style, expected = selection) }, toggleEdit = { improveText(undo = true) }, dictationStyling = { voice.dictationStylingEnabled }, displayedDictationStyling = { voice.displayedDictationStyling }, dictationStyleBlock = { voice.dictationStyleBlock }, toggleDictationStyling = { voice.toggleDictationStyling() }, dictationStyleName = { voice.dictationStyleName }), forget = ::forgetSuggestion, deleteDictation = ::deleteLastDictation, delete = { key("⌫") }, submit = ::compactEnter, startDeleteRepeat = ::startDeleteRepeat,
+    header = KeyboardHeader(this, pasteQuickClip = ::pasteQuickClip, dismissQuickClip = quickPaste::dismiss, recordingEditAvailable = ::recordingEditAvailable, tools = KeyboardToolActions(acceptSwipe = wordEdit::acceptSwipe, editState = ::toolEditState, clipboardAvailable = ::canUseClipboard, clipboard = ::openClipboard,
+        pasteTimestamp = { quickPaste.pinnedTimestamp }, paste = ::pastePinnedClip,
+        moveCursor = { direction -> if (!voice.active) key(direction) },
+        splitState = { if (surfaceInitialized) surface.splitState() else null },
+        keysFloating = { floatingKeys?.active == true },
+        toggleFloatingKeys = { floatingKeys?.toggle() },
+        toggleSplit = {
+            surface.splitState()?.let { split ->
+                // The shared preference listener also handles changes from settings.
+                Appearance.prefs(this).edit().putBoolean(splitPreference(resources), !split).apply()
+            }
+        },
+        canOpenEmoji = { !surface.numeric && !surface.emoji }, openEmoji = { key("Эмодзи") },
+        canSelectAll = ::canSelectAll, selectAll = ::selectAll, canCopySelection = ::canCopySelection, copySelection = ::copySelection,
+        cutSelection = ::cutSelection,
+        canAddDictationTerm = ::canAddSelectedDictationTerm, addDictationTerm = ::addSelectedDictationTerm, defaultEditAvailable = ::defaultEditAvailable, selfHostedEdits = ::selfHostedEdits, shortcuts = ::editShortcuts, selection = { editing.selection }, contextualRange = { currentInputConnection?.let(::editorSelection) }, shortEditMinimum = ::shortEditMinimum,
+        previewStyle = ::previewStyle,
+        editorRange = { currentInputConnection?.let(EditorOps::position) }, applyEdit = { style, selection -> improveText(style, expected = selection) }, toggleEdit = { improveText(undo = true) }, dictationStyling = { voice.dictationStylingEnabled }, displayedDictationStyling = { voice.displayedDictationStyling }, dictationStyleBlock = { voice.dictationStyleBlock }, toggleDictationStyling = { voice.toggleDictationStyling() }, dictationStyleName = { voice.dictationStyleName }), forget = ::forgetSuggestion, deleteDictation = ::deleteLastDictation,
+        hasDictation = { dictationEditor.hasDeletionTarget(currentInputConnection) },
+        previewDictation = ::previewDictationDeletion, delete = { key("⌫") }, submit = ::compactEnter, startDeleteRepeat = ::startDeleteRepeat,
         canSwipeDelete = { !password && Appearance.prefs(this).getBoolean(KeyboardPreferences.GESTURE_DELETE, true) },
-        previewWords = ::previewDelete, finishWords = ::finishDelete, addDictionaryWord = ::addDictionaryWord,
+        previewWords = ::previewDelete, finishWords = ::finishDelete,
         settings={ (application as EmbeddedVoiceProvider).openGovorun(this) },
         compact={ surface.compact = !surface.compact; keyboardLayout.onManualChange(currentInputEditorInfo, surface.compact); surface.emoji = false; resize() }, changeCompactDock=::changeCompactDock,
         microphoneAction={
@@ -143,29 +100,25 @@ internal fun KeyboardService.createKeyboardInputView(): View {
             restoreDictation()
         })
     root.addView(header,LinearLayout.LayoutParams(-1,-2))
-    surface = KeyboardSurface(this, ::key, ::recognize, ::moveCursor, ::previewDelete, ::finishDelete, ::finishCursor, ::startDeleteRepeat, ::holdShift, canClearAll = { !voice.active }, preferredBoundaryKey = ::preferredKeyAtBoundary,
-        englishSpaceBias = ::englishSpaceBias, suppressGlobe = ::suppressGlobeTap,
-        lastLetterTapTime = { backspace.lastLetterTap })
-        .apply { overlayHost = root }
-    surface.russian=Appearance.prefs(this).getString("language","ru")!="en"
-    root.addView(surface)
-    // The view below the keycaps belongs to the IME until the system navigation inset.
-    var lowerTouch = false
-    root.setOnTouchListener { view, event ->
-        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            lowerTouch = surface.acceptsWordSwipes && event.y >= surface.bottom && event.y < view.height - navigationBottom
-        }
-        if (!lowerTouch) return@setOnTouchListener false
-        val forwarded = android.view.MotionEvent.obtain(event)
-        try {
-            forwarded.offsetLocation(-surface.left.toFloat(), -surface.top.toFloat())
-            surface.dispatchTouchEvent(forwarded)
-        } finally {
-            forwarded.recycle()
-            if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
-                lowerTouch = false
-            }
+    surface = KeyboardSurface(this, ::key, ::recognize, { moveCursor(it) }, ::previewDelete, ::finishDelete, ::finishCursor, ::startDeleteRepeat, ::holdShift, canClearAll = { !voice.active }, preferredBoundaryKey = ::preferredKeyAtBoundary,
+        preferAdjacent = ::preferAdjacentLetter, englishSpaceBias = ::englishSpaceBias, suppressGlobe = ::suppressGlobeTap,
+        typedLetterCount = { backspace.typedLetterCount },
+        lastLetterTapTime = { backspace.lastLetterTap },
+        startCursor = { beginCursor() }, selectByCursor = { moveCursor(it, extendSelection = true) },
+        onSpaceDown = { typedSuggestions.prepareNextWordOnSpaceDown() })
+        .apply { swipePreview = SwipePreview(this@createKeyboardInputView, this) }
+    surface.keyboardLayout = Appearance.prefs(this).savedKeyboardLayout()
+    (root as KeyboardSwipePanel).attachKeys(header, surface)
+    val host = FloatingKeyboardHost(this)
+    // The first refresh when docking still sees the width of the moving window.
+    // Re-evaluate the split command once Android has laid out the attached keys.
+    surface.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
+        val threshold = WIDE_KEYBOARD_DP * view.resources.displayMetrics.density
+        if (view === surface && surface.supportsSplit &&
+            (right - left >= threshold) != (oldRight - oldLeft >= threshold)) {
+            scheduleHeaderRefresh()
         }
     }
-    refreshBar(); return root
+    refreshBar()
+    return host
 }

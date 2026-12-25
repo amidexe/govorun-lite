@@ -3,14 +3,19 @@
 
 // Keep the decoder's license with the native library when distributed on its own.
 #[no_mangle]
-pub static GOVORUN_SWIPE_DECODER_LICENSE: [u8; include_bytes!("../LICENSE").len()] = *include_bytes!("../LICENSE");
+pub static GOVORUN_SWIPE_DECODER_LICENSE: [u8; include_bytes!("../LICENSE").len()] =
+    *include_bytes!("../LICENSE");
 
 mod beam;
 mod ctc;
 mod dictionary;
+#[cfg(feature = "android-jni")]
+mod routes;
 
 #[cfg(feature = "android-jni")]
 mod android;
+#[cfg(feature = "android-jni")]
+mod indexes;
 
 pub use beam::{decode, Candidate, Scoring};
 pub use ctc::score;

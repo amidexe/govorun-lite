@@ -1,6 +1,8 @@
 package com.govorun.lite.ui.settings
 
+import com.govorun.lite.model.settings.BirdClipboardMode
 import com.govorun.lite.model.settings.SettingsChange
+import com.govorun.lite.model.settings.MicrophoneMode
 import com.govorun.lite.util.DictationSurface
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.util.UiAppearance
@@ -9,7 +11,8 @@ import com.govorun.lite.model.settings.UiThemeMode
 import com.govorun.lite.model.settings.VoiceMarkerMode
 
 data class SettingsUiState(
-    val headsetMicrophone: Boolean = false,
+    val microphoneMode: MicrophoneMode = MicrophoneMode.HEADSET,
+    val pauseMediaForDictation: Boolean = true,
     val themeMode: UiThemeMode,
     val dynamicColor: Boolean,
     val bubbleSide: String,
@@ -46,11 +49,16 @@ data class SettingsUiState(
     val rememberLastDictation: Boolean = true,
     val noNetworkInRoaming: Boolean = true,
     val offline: Boolean = false,
+    val additionalFeaturesEnabled: Boolean = false,
+    val dictionaryRegexEnabled: Boolean = false,
     val signedIn: Boolean = false,
     val selfHosted: Boolean = false,
     val birdSelectionEdit: Boolean = false,
     /** The documents base did not open: settings read as defaults and are not kept. */
     val storageUnavailable: Boolean = false,
+    val legacyBirdOptIn: Boolean? = null,
+    val volumeDoublePress: Boolean = false,
+    val birdClipboardMode: BirdClipboardMode = BirdClipboardMode.INSERT,
 ) {
     internal val volumeKeyUnavailable get() = volumeKey && !(serviceEnabled && serviceConnected)
 
@@ -95,6 +103,8 @@ sealed interface SettingsEvent {
     data class SetCompactOnVolumeHold(val enabled: Boolean) : SettingsEvent
     data class SetFullKeyboardInSearch(val enabled: Boolean) : SettingsEvent
     data class SetOffline(val enabled: Boolean) : SettingsEvent
+    data class SetAdditionalFeatures(val enabled: Boolean) : SettingsEvent
+    data class SetDictionaryRegex(val enabled: Boolean) : SettingsEvent
     data object OpenStylization : SettingsEvent
     data object OpenAccount : SettingsEvent
     data object OpenSubscription : SettingsEvent

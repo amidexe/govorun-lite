@@ -23,18 +23,12 @@ internal class SpellingIndex(file: File, wordCount: Int) {
         if (data.getInt(0) != 0x31415753 || records !in 1..wordCount || bytes < 1 ||
             HEADER + 8L * records + bytes != data.capacity().toLong()) throw IOException("Spelling index header")
         payload = HEADER + 8 * records
-        var priorId = -1
-        var priorEnd = 0
-        for (row in 0 until records) {
-            val id = id(row)
-            val end = end(row)
-            if (id <= priorId || id >= wordCount || end <= priorEnd || end - priorEnd > 256 || end > bytes) {
-                throw IOException("Spelling index record")
-            }
-            priorId = id
-            priorEnd = end
-        }
-        if (priorEnd != bytes) throw IOException("Spelling index trailing bytes")
+        if (end(records - 1) != bytes) throw IOException("Spelling index trailing bytes")
+        val entries = data.duplicate().apply {
+            position(HEADER)
+            limit(payload)
+        }.slice()
+        if (!SwipeIndexValidation.spellings(entries, wordCount, bytes)) throw IOException("Spelling index record")
     }
 
     private fun id(row: Int) = data.getInt(HEADER + row * 8)

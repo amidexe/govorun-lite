@@ -24,6 +24,8 @@ data class HeldDeleteAction(
     val perform: () -> Boolean,
     val clearAll: () -> Boolean,
     val byWord: Boolean = false,
+    val previewClear: (Boolean) -> Boolean = { false },
+    val commitClear: () -> Boolean = { false },
     val finish: () -> Unit = {},
 )
 
@@ -38,7 +40,10 @@ internal class BackspaceRepeat(
     private var source: View? = null
     private val anchor = RectF()
     private var tick = 0
+    val repeated get() = step != null && tick > 0 && !choosingClear
     private var choosingClear = false
+    private var canResume = false
+    private var resumed = false
     private val showAlternates = Runnable { showPopup() }
 
     private fun showPopup() {
@@ -46,8 +51,8 @@ internal class BackspaceRepeat(
         val action = step ?: return
         val view = source ?: return
         if (popup == null) popup = KeyboardDeletePopup(view) {
-            try { if (canClearAll()) action.clearAll() } finally { stop() }
-        }.also { it.show(anchor) }
+            if (canClearAll()) action.commitClear()
+        }.takeIf { it.show(anchor) }
     }
 
     fun start(view: View? = null, bounds: RectF? = null) {
@@ -70,10 +75,9 @@ internal class BackspaceRepeat(
         if (current.perform() && step === current) {
             tick = (tick + 1).coerceAtMost(1_000)
             handler.postDelayed(this, BackspaceCadence.interval(tick, current.byWord))
-        } else if (step === current) {
-            // Keep the gesture active until release even at the start of the field.
-            closePopup()
         }
+        // A failed step ends repetition only. The finger still owns the popup
+        // until UP/CANCEL and there can be text after the cursor.
     }
 
     fun move(x: Float, y: Float): Boolean {
@@ -89,7 +93,22 @@ internal class BackspaceRepeat(
             handler.removeCallbacks(this)
             onHeld()
         }
-        if (choosingClear) popup?.move(x, y)
+        if (choosingClear) {
+            val target = popup ?: return true
+            val wasOver = target.hovered
+            target.move(x, y)
+            if (wasOver != target.hovered) {
+                canResume = step?.previewClear?.invoke(target.hovered) == true && !target.hovered
+            }
+            // Returning to the key cancels the selection. Only a continued hold
+            // on Backspace itself should restart ordinary deletion.
+            val backOnKey = canResume && anchor.contains(x, y)
+            if (backOnKey != resumed) {
+                resumed = backOnKey
+                handler.removeCallbacks(this)
+                if (resumed) handler.postDelayed(this, BackspaceCadence.interval(tick, step?.byWord == true))
+            }
+        }
         return choosingClear
     }
 
@@ -112,6 +131,8 @@ internal class BackspaceRepeat(
     private fun closePopup() {
         handler.removeCallbacks(showAlternates)
         popup?.dismiss(); popup = null; source = null; choosingClear = false
+        canResume = false
+        resumed = false
     }
 
     fun stop() {
@@ -131,9 +152,12 @@ internal class BackspaceEditing {
     private var firstTapTime: Long? = null
     private var rapidPair = false
     private var rapidRun = false
+    private var awaitingRetype = false
+    private var beforeSpace: TypedEvidence? = null
 
     var lastLetterTap: Long? = null
         private set
+    val typedLetterCount get() = if (awaitingRetype) 0 else typed.length
     val needsRapidConfirmation get() = composing.needsRapidConfirmation
 
     fun rapidPrefix(connection: InputConnection, tap: Long?): String? {
@@ -145,8 +169,22 @@ internal class BackspaceEditing {
     fun settleRapidPrefix(connection: InputConnection, snapshot: SurroundingText?) =
         composing.settleRapidPrefix(connection, snapshot)
 
-    fun rememberCommittedSpace(connection: InputConnection, before: SurroundingText?, tapTime: Long?) =
+    fun typedBeforeSpace(connection: InputConnection, snapshot: SurroundingText): TypedEvidence? {
+        val end = snapshot.selectionEnd
+        if (end != snapshot.selectionStart || end != snapshot.text.length || typed.length !in 1..32 ||
+            snapshot.offset + end != composing.ownedCaret(connection) || !composing.ownsIsolatedPrefix(connection, typed) ||
+            !snapshot.text.endsWith(typed)) return null
+        return typedEvidence(connection)
+    }
+
+    fun rememberCommittedSpace(connection: InputConnection, before: SurroundingText?, tapTime: Long?, prefix: TypedEvidence?) {
         composing.rememberCommittedSpace(connection, before, tapTime)
+        beforeSpace = prefix?.takeIf { composing.spaceTapTime(connection) != null }
+    }
+
+    fun adjacentLetterPrefix(connection: InputConnection): String? =
+        typed.takeIf { !awaitingRetype && it.length in 1..32 && lastLetterTap != null &&
+            composing.ownsIsolatedPrefix(connection, it) }?.toString()
 
     fun typedBoundaryPrefix(connection: InputConnection): String? =
         typed.takeIf { it.length in 2..32 && lastLetterTap != null && composing.ownsWord(connection) }?.toString()
@@ -175,24 +213,29 @@ internal class BackspaceEditing {
         val rapidPair: Boolean = false,
         val adjacentWord: Boolean = false,
         val rapidRun: Boolean = false,
+        val retypedSuffix: Boolean = false,
+        val afterComma: Boolean = false,
     )
 
     fun typedEvidence(connection: InputConnection): TypedEvidence? {
-        if (typed.isEmpty()) return null
+        if (awaitingRetype || typed.isEmpty()) return null
         val history = composing.correctionHistory(connection, typed) ?: return null
         return correctionEvidence(typed.toString(), history)
     }
 
     fun tapEvidence(connection: InputConnection, word: String): List<List<TypedLexicon.TapOption>> =
-        if (ownsWord(connection) && word.contentEquals(typed)) taps.toList() else emptyList()
+        if (!awaitingRetype && ownsWord(connection) && word.contentEquals(typed)) taps.toList() else emptyList()
 
     fun type(connection: InputConnection, text: String, enabled: Boolean, neighbor: Char? = null,
         options: List<TypedLexicon.TapOption> = emptyList(), tapTime: Long? = null, inBatch: Boolean = false,
-        beforeEdit: SurroundingText? = null, rapid: Boolean = false): Boolean {
-        val appended = if (rapid && enabled && inBatch && beforeEdit == null)
+        beforeEdit: SurroundingText? = null, rapid: Boolean = false, spaceBefore: Boolean = false): Boolean {
+        beforeSpace = null
+        val appended = if (rapid && enabled && inBatch && beforeEdit == null && !spaceBefore)
             composing.appendRapidLetterInBatch(connection, text) else null
-        val accepted = appended ?: if (inBatch) composing.typeInBatch(connection, text, enabled, beforeEdit) else composing.type(connection, text, enabled)
+        val accepted = appended ?: if (inBatch) composing.typeInBatch(connection, text, enabled, beforeEdit, spaceBefore) else composing.type(connection, text, enabled)
+        if (beforeEdit != null && beforeEdit.selectionStart != beforeEdit.selectionEnd) clearTapEvidence()
         if (accepted && enabled && text.singleOrNull()?.isLetter() == true && typed.length < 64) {
+            awaitingRetype = false
             // Require consecutive real key-down intervals within this word. An edit or pause ends the run.
             rapidRun = if (typed.isEmpty()) tapTime != null else rapidRun &&
                 lastLetterTap?.let { tapTime != null && tapTime - it in 1L..160L } == true
@@ -208,12 +251,20 @@ internal class BackspaceEditing {
 
     fun correct(connection: InputConnection, delimiter: String, lengths: IntRange,
         beforeEdit: SurroundingText? = null, rangeAllowed: (CharSequence, Int, Int) -> Boolean = { _, _, _ -> true }, replacement: (TypedEvidence) -> String?) =
-        composing.correct(connection, delimiter, lengths, beforeEdit, rangeAllowed) { word, history -> replacement(correctionEvidence(word, history)) }
-            .also { clearTapEvidence() }
+        composing.correct(connection, delimiter, lengths, beforeEdit, rangeAllowed) { word, history ->
+            // WordComposition has verified a fresh, owned token against the live field.
+            // A deletion on its own does not assert that the remaining spelling is unintended.
+            val input = correctionEvidence(word, history)
+            if (delimiter == " " && input.taps.isEmpty() && lastLetterTap != null &&
+                typed.isNotEmpty() && typed.length < word.length && word.endsWith(typed)) {
+                replacement(input.copy(retypedSuffix = true))
+            } else replacement(input)
+        }.also { clearTapEvidence() }
 
     private fun correctionEvidence(word: String, history: ru.govorun.input.WordComposition.WordHistory): TypedEvidence {
-        if (!word.contentEquals(typed)) return TypedEvidence(word, emptyList(), history.words, emptyList(), adjacentWord = history.adjacent)
-        return TypedEvidence(word, neighbors.toList(), history.words, taps.toList(), typed.length == 2 && rapidPair, history.adjacent, typed.length >= 3 && rapidRun)
+        if (awaitingRetype || !word.contentEquals(typed)) return TypedEvidence(word, emptyList(), history.words, emptyList(), adjacentWord = history.adjacent)
+        return TypedEvidence(word, neighbors.toList(), history.words, taps.toList(), typed.length == 2 && rapidPair, history.adjacent,
+            typed.length >= 3 && rapidRun, afterComma = history.afterComma)
     }
 
     fun discardLearningPrefix(word: String) {
@@ -224,6 +275,11 @@ internal class BackspaceEditing {
         typed.setLength(0)
         neighbors.clear()
         taps.clear()
+        awaitingRetype = false
+        endTapRun()
+    }
+
+    private fun endTapRun() {
         firstTapTime = null
         lastLetterTap = null
         rapidPair = false
@@ -242,15 +298,46 @@ internal class BackspaceEditing {
         composing.reopen(connection, afterBackspace = true)
     }
 
-    fun deleteCharacter(connection: InputConnection, markWord: Boolean): Boolean {
-        clearTapEvidence()
-        if (markWord) composing.deleteLast(connection, EditorOps::previousGrapheme)?.let { return it }
+    fun deleteCharacter(connection: InputConnection, markWord: Boolean, editorInfo: EditorInfo?): Boolean {
+        val prefix = beforeSpace
+        beforeSpace = null
+        if (markWord && prefix != null) {
+            val history = WordComposition.WordHistory(prefix.history, prefix.adjacentWord, prefix.afterComma)
+            composing.deleteCommittedSpace(connection, prefix.word, history)?.let { accepted ->
+                clearTapEvidence()
+                if (accepted) {
+                    typed.append(prefix.word)
+                    neighbors.addAll(prefix.neighbors)
+                    taps.addAll(prefix.taps)
+                    awaitingRetype = true
+                }
+                return accepted
+            }
+        }
+        if (markWord) composing.deleteLast(connection, EditorOps::previousGrapheme)?.let { accepted ->
+            // Preserve only taps that still match the whole IME-owned prefix. The editor
+            // has confirmed its caret and text in deleteLast. Never carry the fast run over.
+            if (accepted && typed.length > 1) {
+                val last = typed.lastIndex
+                typed.setLength(last)
+                if (composing.correctionHistory(connection, typed) != null) {
+                    neighbors.removeAt(last)
+                    taps.removeAt(last)
+                    endTapRun()
+                    awaitingRetype = true
+                    return true
+                }
+            }
+            clearTapEvidence()
+            return accepted
+        }
         if (!release(connection)) return false
-        return EditorOps.delete(connection).also { if (it && markWord) markWord(connection) }
+        return EditorOps.delete(connection, editorInfo = editorInfo).also { if (it && markWord) markWord(connection) }
     }
 
     /** Drop the tracked word and tap history before an unrelated edit. */
     fun release(connection: InputConnection?): Boolean {
+        beforeSpace = null
         clearTapEvidence()
         return composing.finish(connection)
     }
@@ -258,7 +345,10 @@ internal class BackspaceEditing {
     fun onSelectionChanged(connection: InputConnection?, oldStart: Int, oldEnd: Int,
         start: Int, end: Int, composingStart: Int = -1, composingEnd: Int = -1): Boolean =
         composing.onSelectionChanged(connection, oldStart, oldEnd, start, end, composingStart, composingEnd)
-            .also { if (!composing.ownsWord) clearTapEvidence() }
+            .also {
+                if (!composing.ownsWord) clearTapEvidence()
+                if (connection == null || composing.spaceTapTime(connection) == null) beforeSpace = null
+            }
 
     fun clearAll(connection: InputConnection): Boolean {
         val previous = EditorOps.position(connection) ?: return false
@@ -266,8 +356,8 @@ internal class BackspaceEditing {
         return EditorCommands.clearAll(connection, previous.first, previous.second)
     }
 
-    fun deleteRepeatStep(connection: InputConnection, byWord: Boolean): Boolean {
+    fun deleteRepeatStep(connection: InputConnection, byWord: Boolean, editorInfo: EditorInfo?): Boolean {
         if (!release(connection)) return false
-        return EditorOps.delete(connection, byWord)
+        return EditorOps.delete(connection, byWord, editorInfo, repeating = true)
     }
 }

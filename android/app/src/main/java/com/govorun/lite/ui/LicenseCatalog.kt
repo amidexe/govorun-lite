@@ -70,8 +70,10 @@ internal class LicenseCatalog(private val assets: AssetManager) {
 
     private val keyboardNotices = listOf(
         "Обучение клавиатуры · HeliBoard" to "licenses/keyboard-history/NOTICE.txt",
+        "Очистка ссылок · AdGuard URL Tracking" to "licenses/clean-link/NOTICE.txt",
         "Каталог эмодзи · источники" to "licenses/keyboard-emoji/NOTICE.txt",
         "Каталог эмодзи · MIT" to "licenses/keyboard-emoji/MIT.txt",
+        "FlorisBoard · Apache 2.0" to "licenses/keyboard-input/FLORISBOARD-NOTICE.txt",
         "AOSP LatinIME · Apache 2.0" to "licenses/keyboard-input/AOSP-NOTICE.txt",
         "Непрерывный ввод · RU" to "licenses/swipe-ru/ENGINE-NOTICE.txt",
         "Декодер Говоруна · GPLv3" to "licenses/swipe-ru/DECODER-LICENSE.txt",
@@ -79,6 +81,10 @@ internal class LicenseCatalog(private val assets: AssetManager) {
         "Словарь RU · источники" to "licenses/swipe-ru/NOTICE.txt",
         "Словарь Лебедева" to "licenses/swipe-ru/README_ru_RU.txt",
         "Русские подсказки · источники и изменения" to "licenses/russian-suggestions/NOTICE.txt",
+        "Модель подсказок Говоруна · источники" to "licenses/prefix-ranker/NOTICE.txt",
+        "Модель подсказок · авторы Tatoeba" to "licenses/prefix-ranker/Tatoeba-authors.txt",
+        "llama.cpp · MIT" to "licenses/prefix-ranker/llama.cpp-MIT.txt",
+        "SentencePiece · Apache 2.0" to "licenses/prefix-ranker/SentencePiece-Apache-2.0.txt",
         "Разговорные подсказки · участники Tatoeba" to "licenses/russian-suggestions/Tatoeba-conversation.json",
         "Английские подсказки · источники и изменения" to "licenses/english-suggestions/NOTICE.txt",
         "Русские подсказки · CC BY-SA 4.0" to "licenses/russian-suggestions/CC-BY-SA-4.0.txt",

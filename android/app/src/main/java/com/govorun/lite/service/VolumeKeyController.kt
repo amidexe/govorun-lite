@@ -44,9 +44,11 @@ internal object VolumeKeyRules {
 }
 
 internal class VolumeDictationTarget(
+    val owner: Any,
     val prepare: () -> Unit,
     val discardPreparation: () -> Unit,
     val startHold: () -> (() -> Unit)?,
+    val startHandsFree: (() -> (() -> Boolean)?)? = null,
 )
 
 /** Routes the key to the visible dictation surface, keeping that choice through release. */
@@ -54,27 +56,39 @@ internal fun volumeKeyForDictation(
     context: Context,
     bubble: BubbleOverlayController.Callbacks,
     bubbleAvailable: () -> Boolean,
+    startBirdHandsFree: () -> (() -> Boolean)?,
+    activeWindow: () -> Int?,
     cameraInForeground: () -> Boolean,
 ): VolumeKeyController {
-    val overlay = VolumeDictationTarget(bubble::onPointerDown, bubble::onPointerCancel) {
-        if (bubbleAvailable() && !bubble.isVadActive()) {
-            bubble.onHoldStart(fromVolumeKey = true)
-            val stop = { bubble.onHoldStop(false) }
-            stop
-        } else null
-    }
+    val overlay = VolumeDictationTarget(
+        owner = bubble,
+        prepare = bubble::onPointerDown,
+        discardPreparation = bubble::onPointerCancel,
+        startHold = {
+            if (bubbleAvailable() && !bubble.isVadActive()) {
+                bubble.onHoldStart(fromVolumeKey = true)
+                val stop = { bubble.onHoldStop(false) }
+                stop
+            } else null
+        },
+        startHandsFree = startBirdHandsFree,
+    )
     return VolumeKeyController(context, dictationTarget = {
         (context.applicationContext as? LiteApp)?.keyboardVolumeTarget()
             ?: overlay.takeIf { bubbleAvailable() && !bubble.isVadActive() }
-    }, cameraInForeground = cameraInForeground)
+    }, cameraInForeground = cameraInForeground, activeWindow = activeWindow)
 }
 
 internal class VolumeKeyController(
     private val context: Context,
     private val dictationTarget: () -> VolumeDictationTarget?,
     private val cameraInForeground: () -> Boolean = { false },
+    private val activeWindow: () -> Int? = { null },
 ) {
-    private enum class Phase { Idle, Pending, Active, Passthrough }
+    private enum class Phase { Idle, Pending, Active, Passthrough, Consumed }
+
+    private data class PressTarget(val window: Int, val owner: Any)
+    private data class ShortPress(val upTime: Long, val target: PressTarget)
 
     private val handler = Handler(Looper.getMainLooper())
     private var phase = Phase.Idle
@@ -83,6 +97,10 @@ internal class VolumeKeyController(
     private var dictation: VolumeDictationTarget? = null
     private var stopDictation: (() -> Unit)? = null
     private val longPress = Runnable(::onLongPress)
+    private var firstPress: ShortPress? = null
+    private var secondPress = false
+    private var stopHandsFree: (() -> Boolean)? = null
+    private val singlePress = Runnable(::finishSinglePress)
 
     /** True when the event is consumed; anything Govorun does not take reaches the system as an ordinary key. */
     fun onKeyEvent(event: KeyEvent): Boolean {
@@ -90,7 +108,7 @@ internal class VolumeKeyController(
         return runCatching {
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> onDown(event)
-                KeyEvent.ACTION_UP -> onUp()
+                KeyEvent.ACTION_UP -> onUp(event)
                 else -> false
             }
         }.getOrElse {
@@ -101,8 +119,14 @@ internal class VolumeKeyController(
     }
 
     private fun onDown(event: KeyEvent): Boolean {
-        if (event.repeatCount > 0) return phase == Phase.Pending || phase == Phase.Active
+        if (event.repeatCount > 0) return phase == Phase.Pending || phase == Phase.Active || phase == Phase.Consumed
         if (phase != Phase.Idle) return phase != Phase.Passthrough
+        val stop = stopHandsFree
+        stopHandsFree = null
+        if (stop?.invoke() == true) {
+            phase = Phase.Consumed
+            return true
+        }
         val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         target = if (locked) appTarget() else null
         val enabled = VolumeKeyPrefs.isEnabled(context)
@@ -118,9 +142,15 @@ internal class VolumeKeyController(
             )
         // Decide on the first down. The physical shutter needs the original down/up pair.
         if (route == VolumeKeyRoute.PASS || cameraInForeground()) {
+            finishSinglePress()
             phase = Phase.Passthrough
             return false
         }
+        val pressTarget = doublePressTarget(dictation)
+        secondPress = firstPress?.let {
+            it.target == pressTarget && event.eventTime - it.upTime in 0 until DOUBLE_PRESS_MS
+        } == true
+        if (secondPress) handler.removeCallbacks(singlePress) else finishSinglePress()
         phase = Phase.Pending
         if (route == VolumeKeyRoute.DICTATE) dictation?.prepare?.invoke()
         handler.postDelayed(longPress, VolumeKeyRules.HOLD_MS)
@@ -129,6 +159,10 @@ internal class VolumeKeyController(
 
     private fun onLongPress() {
         if (phase != Phase.Pending) return
+        if (secondPress) {
+            finishSinglePress()
+            secondPress = false
+        }
         phase = Phase.Active
         Log.i(TAG, "event=volume_key_hold route=$route")
         when (route) {
@@ -142,7 +176,7 @@ internal class VolumeKeyController(
         }
     }
 
-    private fun onUp(): Boolean {
+    private fun onUp(event: KeyEvent): Boolean {
         val was = phase
         handler.removeCallbacks(longPress)
         phase = Phase.Idle
@@ -152,13 +186,11 @@ internal class VolumeKeyController(
         stopDictation = null
         return when (was) {
             Phase.Pending -> {
-                // A short press: the volume the person meant, as the system would have set it.
-                if (route == VolumeKeyRoute.DICTATE) pending?.discardPreparation?.invoke()
-                context.getSystemService(AudioManager::class.java)?.adjustSuggestedStreamVolume(
-                    AudioManager.ADJUST_LOWER,
-                    AudioManager.USE_DEFAULT_STREAM_TYPE,
-                    AudioManager.FLAG_SHOW_UI,
-                )
+                if (event.isCanceled) {
+                    if (secondPress) finishSinglePress()
+                    secondPress = false
+                    pending?.discardPreparation?.invoke()
+                } else onShortPress(event, pending)
                 true
             }
             Phase.Active -> {
@@ -170,11 +202,60 @@ internal class VolumeKeyController(
                 true
             }
             Phase.Passthrough, Phase.Idle -> false
+            Phase.Consumed -> true
         }
+    }
+
+    private fun onShortPress(event: KeyEvent, target: VolumeDictationTarget?) {
+        val pressTarget = doublePressTarget(target)
+        if (secondPress) {
+            secondPress = false
+            val stop = if (pressTarget != null && firstPress?.target == pressTarget && !cameraInForeground() && !audioBusy())
+                target?.startHandsFree?.invoke() else null
+            if (stop != null) {
+                firstPress = null
+                stopHandsFree = stop
+                return
+            }
+            finishSinglePress()
+            target?.discardPreparation?.invoke()
+            lowerVolume()
+        } else {
+            target?.discardPreparation?.invoke()
+            if (pressTarget == null) lowerVolume()
+            else {
+                firstPress = ShortPress(event.eventTime, pressTarget)
+                handler.postAtTime(singlePress, event.eventTime + DOUBLE_PRESS_MS)
+            }
+        }
+    }
+
+    private fun doublePressTarget(target: VolumeDictationTarget?): PressTarget? =
+        if (target?.startHandsFree != null && VolumeKeyPrefs.isEnabled(context) &&
+            VolumeKeyPrefs.doublePressEnabled(context)) activeWindow()?.let { PressTarget(it, target.owner) } else null
+
+    private fun finishSinglePress() {
+        if (firstPress == null) return
+        firstPress = null
+        handler.removeCallbacks(singlePress)
+        lowerVolume()
+    }
+
+    private fun lowerVolume() {
+        runCatching {
+            context.getSystemService(AudioManager::class.java)?.adjustSuggestedStreamVolume(
+                AudioManager.ADJUST_LOWER,
+                AudioManager.USE_DEFAULT_STREAM_TYPE,
+                AudioManager.FLAG_SHOW_UI,
+            )
+        }.onFailure { Log.w(TAG, "event=volume_adjust_failed", it) }
     }
 
     fun reset() {
         handler.removeCallbacks(longPress)
+        finishSinglePress()
+        secondPress = false
+        stopHandsFree = null
         if (phase == Phase.Pending) dictation?.discardPreparation?.invoke()
         if (phase == Phase.Active) stopDictation?.invoke()
         dictation = null
@@ -226,6 +307,7 @@ internal class VolumeKeyController(
     }
 
     private companion object {
+        const val DOUBLE_PRESS_MS = 400L
         const val TAG = "VolumeKey"
     }
 }

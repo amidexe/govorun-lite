@@ -5,7 +5,7 @@ import android.widget.Button
 import android.widget.TextView
 
 internal object KeyboardCandidateTypography {
-    const val SIZE_SP = 16f
+    const val SIZE_SP = 18f
 
     fun apply(button: Button) {
         button.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)

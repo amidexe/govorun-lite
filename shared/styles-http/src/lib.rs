@@ -50,7 +50,8 @@ impl Client {
             return Err(Error::InvalidRequest);
         }
         let mut roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        // Use the public trust roots and add a test CA only when supplied at build time.
+        // Only a build for the local test stand (scripts/stand in the private repository) is compiled with the
+        // stand's own CA; every other build trusts the public roots alone.
         if let Some(hex) = option_env!("GOVORUN_STYLES_TEST_CA_DER_HEX") {
             roots
                 .add(rustls::pki_types::CertificateDer::from(decode_hex(hex)?))
@@ -86,7 +87,7 @@ impl Client {
         let origin = self.origin.clone();
         let tls = self.tls.clone();
         let task = tokio::spawn(async move {
-            tokio::time::timeout(Duration::from_secs(5), connection::open(&origin, tls))
+            tokio::time::timeout(Duration::from_secs(5), connection::open(&origin, tls, &|_| {}))
                 .await
                 .unwrap_or(Err(Failure::Network))
         });
@@ -192,12 +193,14 @@ impl Client {
                 Some(connection) => connection,
                 None => tokio::time::timeout(
                     Duration::from_secs(5),
-                    connection::open(&self.origin, self.tls.clone()),
+                    connection::open(&self.origin, self.tls.clone(), observe),
                 )
                 .await
                 .unwrap_or(Err(Failure::Network))?,
             };
             // Never replay a transmitted body here; the common owner controls one exact retry.
+            // Hyper exposes response headers, not a separate request-body acknowledgement.
+            observe(ExchangeEvent::Sending);
             let response = connection
                 .sender
                 .send_request(prepared)
@@ -252,34 +255,6 @@ impl Client {
                 observe(ExchangeEvent::Deadline(timeout.as_millis() as u64));
                 Err(Failure::Network)
             })
-    }
-    #[cfg(test)]
-    pub(crate) fn synthetic_peer(origin: &str, root: Option<&[u8]>) -> Result<Self> {
-        let parsed = url::Url::parse(origin).map_err(|_| Error::InvalidRequest)?;
-        if parsed.scheme() != "https"
-            || parsed.host_str() != Some("127.0.0.1")
-            || parsed.port().is_none()
-            || parsed.path() != "/"
-            || !parsed.username().is_empty()
-            || parsed.password().is_some()
-            || parsed.query().is_some()
-            || parsed.fragment().is_some()
-        {
-            return Err(Error::InvalidRequest);
-        }
-        let mut roots = RootCertStore::empty();
-        if let Some(root) = root {
-            roots
-                .add(rustls::pki_types::CertificateDer::from(root.to_vec()))
-                .map_err(|_| Error::InvalidRequest)?;
-        }
-        Ok(Self {
-            origin: parsed,
-            user_agent: "Govorun-Windows/2".into(),
-            version: None,
-            tls: tls(roots),
-            prepared: Mutex::new(None),
-        })
     }
 }
 impl Drop for Client {

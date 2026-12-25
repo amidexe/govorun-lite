@@ -5,6 +5,7 @@ use std::io::{self, Read};
 
 /// The packed lexicon shared by the Russian and English swipe decoders.
 pub struct Dictionary {
+    pub(crate) unique_prefix_ranks: bool,
     pub(crate) root: usize,
     pub(crate) letters: usize,
     pub(crate) offsets: Vec<u32>,
@@ -36,7 +37,8 @@ impl Dictionary {
             return Err(invalid("Dictionary size mismatch"));
         }
 
-        let dictionary = Self {
+        let mut dictionary = Self {
+            unique_prefix_ranks: false,
             root: root as usize,
             letters: letters as usize,
             offsets: read_numbers(&mut input, nodes + 1, u32::from_le_bytes)?,
@@ -47,6 +49,9 @@ impl Dictionary {
             frequencies: read_numbers(&mut input, words, f64::from_le_bytes)?,
         };
         dictionary.validate(edges, words)?;
+        // Empty subtrees are legal in older files. Their lexicographic
+        // intervals can share a starting rank with the next sibling.
+        dictionary.unique_prefix_ranks = !dictionary.subtree_words.contains(&0);
         Ok(dictionary)
     }
 
@@ -77,6 +82,33 @@ impl Dictionary {
             node = self.targets[start + offset] as usize;
         }
         (self.terminals[node] != 0).then_some(rank)
+    }
+
+    /// Inverse of word_id. Skip whole subtrees using the ranks already held
+    /// by the beam. No second index or lookup of the surface string is needed.
+    #[cfg(feature = "android-jni")]
+    pub(crate) fn spelling(&self, id: u32, out: &mut [u8]) -> Option<usize> {
+        let mut rank = id;
+        let mut node = self.root;
+        for depth in 0..=out.len() {
+            if rank < self.terminals[node] {
+                return Some(depth);
+            }
+            rank -= self.terminals[node];
+            let start = self.offsets[node] as usize;
+            let end = self.offsets[node + 1] as usize;
+            let edge = (start..end).find(|&edge| {
+                let count = self.subtree_words[self.targets[edge] as usize];
+                if rank < count {
+                    return true;
+                }
+                rank -= count;
+                false
+            })?;
+            *out.get_mut(depth)? = self.labels[edge].try_into().ok()?;
+            node = self.targets[edge] as usize;
+        }
+        None
     }
 
     fn validate(&self, edges: u32, words: u32) -> io::Result<()> {

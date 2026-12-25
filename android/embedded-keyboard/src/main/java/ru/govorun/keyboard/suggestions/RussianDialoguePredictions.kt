@@ -41,8 +41,13 @@ internal class RussianDialoguePredictions(bytes: ByteArray, private val dictiona
         for (index in 0 until words) require(wordAt(index) < dictionary.size) { "Russian dialogue word ID" }
     }
 
-    fun after(history: List<String>, sentenceOpening: Boolean): List<String> {
-        if (history.isEmpty()) return emptyList()
+    data class Continuations(val words: List<String>, val contextWords: Int)
+
+    fun after(history: List<String>, sentenceOpening: Boolean, prefix: String = "") =
+        continuations(history, sentenceOpening, prefix)?.words.orEmpty()
+
+    fun continuations(history: List<String>, sentenceOpening: Boolean, prefix: String): Continuations? {
+        if (history.isEmpty()) return null
         var key = 0L
         val start = (history.size - 3).coerceAtLeast(0)
         if (sentenceOpening && history.size <= 2) key = startOfSentence.toLong()
@@ -52,16 +57,33 @@ internal class RussianDialoguePredictions(bytes: ByteArray, private val dictiona
         }
         while (key != 0L) {
             val row = find(key)
-            if (row >= 0) return List(offset(row + 1) - offset(row)) { dictionary.word(wordAt(offset(row) + it)) }
+            if (row >= 0) {
+                val startAt = offset(row)
+                val endAt = offset(row + 1)
+                val folded = TypedLexicon.key(prefix)
+                val candidates = buildList {
+                    for (index in startAt until endAt) {
+                        val word = dictionary.word(wordAt(index))
+                        if (word.length > prefix.length && TypedLexicon.key(word).startsWith(folded)) add(word)
+                    }
+                }
+                var contextWords = 0
+                var contextKey = key
+                while (contextKey != 0L && contextKey != startOfSentence.toLong()) {
+                    contextWords++
+                    contextKey = contextKey ushr ID_BITS
+                }
+                return Continuations(candidates, contextWords)
+            }
             // Remove the oldest word, or the sentence start marker.
             key = when {
                 key ushr (2 * ID_BITS) != 0L -> key and (KEY_MASK ushr ID_BITS)
                 key ushr ID_BITS != 0L -> key and (KEY_MASK ushr (2 * ID_BITS))
                 else -> 0L
             }
-            if (key == startOfSentence.toLong()) return emptyList()
+            if (key == startOfSentence.toLong()) return null
         }
-        return emptyList()
+        return null
     }
 
     /** Exact two-word public context. A general preposition alone cannot promote a completion. */

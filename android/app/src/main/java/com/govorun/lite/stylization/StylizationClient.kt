@@ -24,11 +24,20 @@ internal interface StylizationClient {
         preparationMillis: Long = 0,
     ): StylizationResponse
 
+    suspend fun checkpointUsage() = Unit
+
     suspend fun reportClientOutcome(
         outcomePass: String,
         outcome: StylizationClientOutcome,
         latencyBucket: String,
     ) = Unit
+}
+
+/** Local request origin. A style chosen explicitly during dictation still belongs to dictation. */
+internal enum class ImprovementSource(val code: String) : kotlin.coroutines.CoroutineContext.Element {
+    DICTATION("dictation"), TEXT("text");
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<ImprovementSource>
+    override val key get() = Key
 }
 
 /** Current Promo transport. The removed shared-token endpoint is not a
@@ -54,8 +63,11 @@ internal class ConfiguredStylizationClient(
             payload.put("textOperation", it.name).put("requestClass", it.requestClass)
         }
         val connectionId = kotlinx.coroutines.currentCoroutineContext()[PreparedStylesConnection]?.requestId()
+        // This is a local core command field. Never attach it to the provider payload.
+        val origin = kotlinx.coroutines.currentCoroutineContext()[ImprovementSource]
         val result = GovorunAccountRepository.sharedAccountCommand(org.json.JSONObject()
             .put("operation", "stylizationProcess")
+            .put("improvementSource", origin?.code)
             .put("sessionGeneration", GovorunAccountRepository.state.value.sessionGeneration)
             .put("preparationMillis", preparationMillis).put("payload", payload)
             .put("requestId", connectionId ?: org.json.JSONObject.NULL))
@@ -63,6 +75,13 @@ internal class ConfiguredStylizationClient(
             result.optString("outcomePass").takeUnless { result.isNull("outcomePass") },
             result.getString("latencyBucket"))
     }
+
+    override suspend fun checkpointUsage() {
+        GovorunAccountRepository.sharedAccountCommand(org.json.JSONObject()
+            .put("operation", "stylizationCheckpointUsage")
+            .put("sessionGeneration", GovorunAccountRepository.state.value.sessionGeneration))
+    }
+
     override suspend fun reportClientOutcome(outcomePass: String, outcome: StylizationClientOutcome, latencyBucket: String) {
         GovorunAccountRepository.sharedAccountCommand(org.json.JSONObject()
             .put("operation", "stylizationOutcome")

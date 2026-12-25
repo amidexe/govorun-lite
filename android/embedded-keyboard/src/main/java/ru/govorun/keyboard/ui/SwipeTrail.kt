@@ -8,13 +8,13 @@ import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.pow
 
-internal enum class TrailStyle(val label: String) {
-    CLASSIC("Классический"), SOFT("Мягкий"), OFF("Выключен");
-
-    companion object {
-        const val PREF = "swipe_trail"
-        fun from(value: String?) = entries.firstOrNull { it.name == value } ?: SOFT
-    }
+internal object SwipeTrailSetting {
+    const val PREF = "swipe_trail"
+    // Keep the published string format. Old installs and backups can still contain CLASSIC.
+    val acceptedValues = setOf("SOFT", "OFF", "CLASSIC")
+    fun enabled(value: String?) = value != "OFF"
+    fun stored(enabled: Boolean) = if (enabled) "SOFT" else "OFF"
+    fun canonical(value: String?) = value?.takeIf { it in acceptedValues }?.let { stored(enabled(it)) }
 }
 
 /** Visual feedback only. The recognizer receives the original touch samples. */
@@ -51,14 +51,12 @@ internal class SwipeTrail {
     fun clear() { dots.clear(); released = null }
     fun release(now: Long = SystemClock.uptimeMillis()) { released = now }
 
-    fun draw(canvas: Canvas, color: Int, unit: Float, style: TrailStyle, now: Long = SystemClock.uptimeMillis()): Boolean {
-        if (style == TrailStyle.OFF || dots.size < 2) return false
-        val soft = style == TrailStyle.SOFT
-        val duration = if (soft) MAX_FADE_MILLIS else 180L
-        val fade = released?.let { (1f - (now - it) / duration.toFloat()).coerceIn(0f, 1f) } ?: 1f
+    fun draw(canvas: Canvas, color: Int, unit: Float, now: Long = SystemClock.uptimeMillis()): Boolean {
+        if (dots.size < 2) return false
+        val fade = released?.let { (1f - (now - it) / MAX_FADE_MILLIS.toFloat()).coerceIn(0f, 1f) } ?: 1f
         if (fade == 0f) { clear(); return false }
         val end = dots.last()
-        val startIndex = dots.indexOfFirst { it.time >= end.time - (if (soft) 650 else 280) }
+        val startIndex = dots.indexOfFirst { it.time >= end.time - 650 }
         if (startIndex == -1 || startIndex == dots.lastIndex) return false
         val first = dots[startIndex]
         path.rewind()
@@ -73,20 +71,8 @@ internal class SwipeTrail {
         val length = measure.length
         // A pause can trim the moving part of the path, leaving only release jitter.
         if (length < 2 * TIP_RADIUS * unit) return false
-        if (soft) drawSoft(canvas, color, unit, fade * fade, length) else drawClassic(canvas, first, end, color, unit, fade)
+        drawSoft(canvas, color, unit, fade * fade, length)
         return released != null
-    }
-
-    private fun drawClassic(canvas: Canvas, first: Dot, end: Dot, color: Int, unit: Float, fade: Float) {
-        paint.style = Paint.Style.STROKE
-        paint.color = Color.WHITE
-        for (i in CLASSIC_WIDTHS.indices) {
-            paint.strokeWidth = CLASSIC_WIDTHS[i] * unit
-            paint.shader = LinearGradient(first.x, first.y, end.x + .01f, end.y + .01f,
-                color and 0x00ffffff, tint(color, CLASSIC_ALPHA[i] * fade), Shader.TileMode.CLAMP)
-            canvas.drawPath(path, paint)
-        }
-        paint.shader = null
     }
 
     private fun drawSoft(canvas: Canvas, color: Int, unit: Float, fade: Float, length: Float) {
@@ -139,7 +125,5 @@ internal class SwipeTrail {
         private const val TIP_RADIUS = 4.65f
         private const val TIP_ALPHA = 244f
         private const val FEATHER = 1.28f
-        private val CLASSIC_WIDTHS = floatArrayOf(16f, 8f, 2.6f)
-        private val CLASSIC_ALPHA = floatArrayOf(22f, 125f, 215f)
     }
 }

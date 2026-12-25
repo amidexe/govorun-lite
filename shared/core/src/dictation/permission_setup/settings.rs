@@ -6,9 +6,14 @@ use super::{
 };
 use serde_json::{json, Map, Value};
 pub const KEY: &str = "recording.document";
-pub const MAC_KEYS: [&str; 8] = [
+const MAC_PLAY_SOUNDS: &str = "playRecordingSounds";
+const MAC_PLAY_BLUETOOTH_SOUNDS: &str = "playBluetoothRecordingSounds";
+const MAC_LEGACY_DISABLE_BLUETOOTH_SOUNDS: &str = "disableBluetoothRecordingSounds";
+pub const MAC_KEYS: [&str; 10] = [
     "audioInputDeviceUID",
-    "playRecordingSounds",
+    MAC_PLAY_SOUNDS,
+    MAC_PLAY_BLUETOOTH_SOUNDS,
+    MAC_LEGACY_DISABLE_BLUETOOTH_SOUNDS,
     "muteAudioDuringRecording",
     "maxRecordingMinutes",
     "asrAccelerationMode",
@@ -73,14 +78,19 @@ pub fn assign(
             .ok_or("dictation_invalid_setting")
     };
     let (key, stored) = match field {
-        Field::PlaySounds => (
-            if mac {
-                "playRecordingSounds"
-            } else {
-                "playSounds"
-            },
-            Some(bool_value()?),
-        ),
+        Field::PlaySounds if mac => {
+            let play = bool_value()?;
+            // Capture the previous Bluetooth behavior before changing the old
+            // master setting, which now controls the other outputs only.
+            if !values.get(MAC_PLAY_BLUETOOTH_SOUNDS).is_some_and(Value::is_boolean) {
+                let before = values.get(MAC_PLAY_SOUNDS).and_then(Value::as_bool).unwrap_or(true)
+                    && !values.get(MAC_LEGACY_DISABLE_BLUETOOTH_SOUNDS).and_then(Value::as_bool).unwrap_or(false);
+                put(&mut values, MAC_PLAY_BLUETOOTH_SOUNDS, Some(json!(before)));
+            }
+            (MAC_PLAY_SOUNDS, Some(play))
+        }
+        Field::PlaySounds => ("playSounds", Some(bool_value()?)),
+        Field::PlayBluetoothSounds if mac => (MAC_PLAY_BLUETOOTH_SOUNDS, Some(bool_value()?)),
         Field::MuteAudio => ("muteAudioDuringRecording", Some(bool_value()?)),
         Field::PushToTalk | Field::AlwaysOnMicrophone
             if !mac
@@ -168,7 +178,7 @@ pub fn assign(
             let text = value.as_str().ok_or("dictation_invalid_setting")?;
             let stored = if mac {
                 match text {
-                    "automatic" | "cpu" => json!(text),
+                    "automatic" | "cpu" | "gpu" => json!(text),
                     _ => return invalid(),
                 }
             } else {
@@ -260,7 +270,12 @@ pub fn overlay_noted(document: &Value, mut facts: Snapshot) -> Result<(Snapshot,
             .filter(|value| usable(value) || { defaulted.set(true); false })
     };
     let flag = |key: &str, default| read(key, Value::is_boolean).and_then(Value::as_bool).unwrap_or(default);
-    facts.play_sounds = flag(if mac { "playRecordingSounds" } else { "playSounds" }, true);
+    facts.play_sounds = flag(if mac { MAC_PLAY_SOUNDS } else { "playSounds" }, true);
+    facts.play_bluetooth_sounds = mac.then(|| {
+        read(MAC_PLAY_BLUETOOTH_SOUNDS, Value::is_boolean)
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| facts.play_sounds && !flag(MAC_LEGACY_DISABLE_BLUETOOTH_SOUNDS, false))
+    });
     facts.mute_audio = flag("muteAudioDuringRecording", false);
     facts.max_minutes = read("maxRecordingMinutes", |v| v.as_u64().is_some_and(|minutes| minutes <= 180))
         .and_then(Value::as_u64)
@@ -271,8 +286,12 @@ pub fn overlay_noted(document: &Value, mut facts: Snapshot) -> Result<(Snapshot,
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
     facts.acceleration = if mac {
-        match read("asrAccelerationMode", |v| matches!(v.as_str(), Some("automatic" | "cpu"))).and_then(Value::as_str) {
+        let mode = read("asrAccelerationMode", |value| {
+            matches!(value.as_str(), Some("automatic" | "cpu" | "gpu"))
+        });
+        match mode.and_then(Value::as_str) {
             Some("cpu") => Acceleration::Cpu,
+            Some("gpu") => Acceleration::Gpu,
             _ => Acceleration::Automatic,
         }
     } else {

@@ -8,7 +8,7 @@ import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.FutureTask
 import ru.govorun.keyboard.KeyboardWorkers
 import ru.govorun.keyboard.PersonalDictionary
@@ -16,43 +16,91 @@ import ru.govorun.keyboard.PersonalDictionary
 internal data class CorrectionData(val lexicon: TypedLexicon?,
     val vocabulary: PersonalVocabulary, val ranker: RussianCorrectionRanker?,
     val hyphens: RussianHyphens?, val cases: RussianCaseCompletions?, val feedback: PersonalTypedWords,
-    val wordEnd: WordBoundaryLexicon?, val initial: InitialOmissions? = null)
+    val wordEnd: WordBoundaryLexicon?, val initial: InitialOmissions? = null, val yo: RussianYoSpellings? = null)
 
-/** Prepare the primary dictionary for a layout before it takes input. Only the worker builds contextual data. */
-internal class TypingDictionaries(private val context: Context, private val worker: Executor,
+internal data class SuggestionData(val dictionary: TypedDictionary, val correction: CorrectionData)
+
+/** Prepare suggestion data independently of the more expensive model for correcting committed words. */
+internal class TypingDictionaries(private val context: Context,
     private val prepareFilter: () -> Unit) : AutoCloseable {
     private val loader = KeyboardWorkers.single("KeyboardDictionary", Process.THREAD_PRIORITY_DEFAULT)
+    private val contextualLoader = KeyboardWorkers.single("KeyboardContextDictionary", Process.THREAD_PRIORITY_BACKGROUND)
     private val loads = ConcurrentHashMap<String, FutureTask<CorrectionData>>()
     private val primary = ConcurrentHashMap<String, CorrectionData>()
+    private val suggestions = ConcurrentHashMap<String, SuggestionData>()
     private val corrections = ConcurrentHashMap<String, CorrectionData>()
 
     fun ready(language: String) = corrections[language]
+    fun suggestWhenReady(language: String, ready: (SuggestionData) -> Unit, loaded: (SuggestionData) -> Unit) {
+        readyForSuggestions(language)?.let { ready(it); return }
+        prefetch(language)
+        readyForSuggestions(language)?.let { loaded(it); return }
+        enqueue(loader) { readyForSuggestions(language)?.let(loaded) }
+    }
+
+    fun readyForSuggestions(language: String) = suggestions[language]
     fun base(language: String) = primary[language]
 
-    fun prefetch(language: String) {
-        loads.computeIfAbsent(language) {
-            FutureTask { primaryData(language).also { data -> primary[language] = data } }.also { load ->
-                loader.execute(load)
-                worker.execute { contextual(language) }
+    // Serialize submission with close, never disk access or callbacks.
+    @Synchronized private fun enqueue(executor: ExecutorService, task: Runnable) {
+        if (!executor.isShutdown) executor.execute { if (!executor.isShutdown) task.run() }
+    }
+
+    @Synchronized fun prefetch(language: String) {
+        if (loader.isShutdown || loads.containsKey(language)) return
+        val load = FutureTask { primaryData(language).also { primary[language] = it } }
+        loads[language] = load
+        loader.execute(load)
+        val suggestionLoad = FutureTask<SuggestionData?> {
+            awaitLoad(language, load)?.takeUnless { loader.isShutdown }?.let { base ->
+                suggestionData(language, base).also { suggestions[language] = it }
             }
         }
+        loader.execute(suggestionLoad)
+        enqueue(contextualLoader) {
+            val data = awaitLoad(language, suggestionLoad)?.correction
+            if (data == null || contextualLoader.isShutdown) {
+                loads.remove(language, load)
+                return@enqueue
+            }
+            val lexicon = data.lexicon
+            val ranker = if (language == "ru" && lexicon != null) sharedRanker { loadRanker(lexicon) } else null
+            corrections[language] = data.copy(ranker = ranker, wordEnd = lexicon?.let(::WordBoundaryLexicon))
+            if (lexicon != null) {
+                enqueue(contextualLoader, lexicon::prepareSpellingPrefilter)
+                if (language == "ru") enqueue(contextualLoader) { TypingCompletionData.prepareContextRanker(context.assets, lexicon) }
+            }
+        }
+    }
+
+    fun afterPrefetch(language: String, onReady: (CorrectionData) -> Unit) {
+        ready(language)?.let { onReady(it); return }
+        enqueue(contextualLoader) { ready(language)?.let(onReady) }
     }
 
     fun activate(language: String): CorrectionData? {
         base(language)?.let { return it }
         prefetch(language)
         val load = loads[language] ?: return null
+        return awaitLoad(language, load)
+    }
+
+    private fun <T> awaitLoad(language: String, load: FutureTask<T>): T? {
         return try { load.get() }
         catch (_: CancellationException) { null }
         catch (_: InterruptedException) { Thread.currentThread().interrupt(); null }
         catch (error: ExecutionException) {
-            loads.remove(language, load)
-            Log.e("GovorunDictionary", "Cannot open the primary dictionary for $language", error.cause)
+            Log.e("GovorunDictionary", "Cannot open typing data for $language", error.cause)
             null
         }
     }
 
-    override fun close() { loader.shutdownNow(); loads.values.forEach { it.cancel(false) } }
+    @Synchronized override fun close() {
+        // Interrupting an active AssetFileDescriptor.getChannel() can crash the IME.
+        contextualLoader.shutdown()
+        loader.shutdown()
+        loads.values.forEach { it.cancel(false) }
+    }
 
     private fun primaryData(language: String): CorrectionData {
         val profile = PersonalDictionary.profile(context)
@@ -73,28 +121,40 @@ internal class TypingDictionaries(private val context: Context, private val work
                 null
             }
         } else null
-        return CorrectionData(TypingCompletionData.get(context.assets, language), vocabulary, null, null, null,
-            feedback, null, initial)
+        val lexicon = TypingCompletionData.get(context.assets, language)
+        val yo = if (language == "ru") TypingCompletionData.yoSpellings(context.assets) else null
+        return CorrectionData(lexicon, vocabulary, null, null, null, feedback, null, initial, yo)
     }
 
-    fun contextual(language: String): CorrectionData? {
-        corrections[language]?.let { return it }
-        val base = activate(language) ?: return null
-        val lexicon = base.lexicon
-        val ranker = if (language == "ru" && lexicon != null) sharedRanker { loadRanker(lexicon) } else null
-        lexicon?.prepareAutomaticCorrections()
-        val hyphens = if (language == "ru") TypingCompletionData.hyphens(context.assets) else null
-        val cases = if (language == "ru") TypingCompletionData.cases(context.assets) else null
-        val data = base.copy(ranker = ranker, hyphens = hyphens, cases = cases,
-            wordEnd = lexicon?.let(::WordBoundaryLexicon))
-        corrections[language] = data
-        return data
+    private fun suggestionData(language: String, base: CorrectionData): SuggestionData {
+        val assets = context.assets
+        val russian = language == "ru"
+        val hyphens = if (russian) TypingCompletionData.hyphens(assets).also { it.prepareTyping() } else null
+        val wordContext = if (russian) TypingCompletionData.context(assets) else null
+        val conversation = if (russian) TypingCompletionData.conversation(assets) else null
+        val cases = if (russian) TypingCompletionData.cases(assets) else null
+        val dictionary = TypedDictionary(context, language, base.lexicon, wordContext, conversation, hyphens, cases)
+        return SuggestionData(dictionary, base.copy(hyphens = hyphens, cases = cases))
+    }
+
+    // Access the sparse n-grams and priors directly in the APK. Older compressed
+    // asset packs and test fixtures use the same decoder with a stream fallback.
+    private fun mapStandalone(): java.nio.ByteBuffer? = try {
+        context.assets.openFd("keyboard/russian-standalone-correction.cws").use { asset ->
+            if (asset.length !in 56L..13_000_000L) null else asset.createInputStream().use {
+                it.channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, asset.startOffset, asset.length)
+            }
+        }
+    } catch (_: IOException) {
+        null
     }
 
     private fun loadRanker(lexicon: TypedLexicon): RussianCorrectionRanker? = try {
         TypingCompletionData.context(context.assets)?.let { wordContext ->
             loadRussianCorrectionModel(lexicon, wordContext, TypingCompletionData.conversation(context.assets),
-                TypingCompletionData.literalForms(context.assets)) { context.assets.open("keyboard/russian-$it") }
+                TypingCompletionData.literalForms(context.assets),
+                TypingCompletionData.prepositions(context.assets),
+                TypingCompletionData.boundaryGrammar(context.assets), mapStandalone()) { context.assets.open("keyboard/russian-$it") }
         }
     } catch (error: IOException) {
         Log.w("GovorunDictionary", "Russian correction model unavailable", error)

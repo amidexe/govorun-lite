@@ -343,7 +343,9 @@ impl<O: OsEffects> Ports for DictationAttempt<O> {
             biased;
             _ = self.cancellation.cancelled() => return Err(Failure::Cancelled),
             output = owner.process_with_timing(self.epoch, payload, random_id().map_err(failed)?, request_id,
-                preparation_millis, progress.as_ref(),timing) => output,
+                preparation_millis, progress.as_ref(),crate::features::stylization::ProcessingMetrics {
+                    timing, source: Some(crate::statistics_repository::ImprovementSource::Dictation),
+                }) => output,
         };
         let result = match output {
             Ok(output) => output,

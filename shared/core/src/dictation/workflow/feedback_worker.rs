@@ -52,13 +52,12 @@ pub struct Worker {
 impl Worker {
     pub fn new<O: Output>(
         delay: Duration,
-        admission: bool,
         factory: impl FnOnce() -> O + Send + 'static,
         error: Arc<dyn Fn(&'static str) + Send + Sync>,
     ) -> Self {
         let (send, receive) = mpsc::channel();
         let shared = Arc::new(Shared {
-            state: Mutex::new(State::new(delay, admission)),
+            state: Mutex::new(State::new(delay)),
             send,
         });
         let owned = shared.clone();
@@ -128,8 +127,8 @@ impl Worker {
             self.shared.dispatch(change(&mut state));
         }
     }
-    pub fn start(&self, id: u64, play: bool) {
-        self.change(|state| state.start(id, play));
+    pub fn start(&self, id: u64, mute_early: bool) {
+        self.change(|state| state.start(id, mute_early));
     }
     pub fn ready(&self, id: u64, play: bool, mute: bool) {
         self.change(|state| state.ready(id, play, mute, Instant::now()));

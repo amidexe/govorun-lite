@@ -20,7 +20,7 @@ internal fun KeyboardService.hardwareKeyboardMode(): HardwareKeyboardMode {
 }
 
 internal fun KeyboardService.landscapeOpensCompact(): Boolean? =
-    if (KeyboardGeometry.landscape(resources)) Appearance.prefs(this).getBoolean(COMPACT_IN_LANDSCAPE, true)
+    if (KeyboardGeometry.landscape(resources)) KeyboardPreferences.compactInLandscape(Appearance.prefs(this))
     else null
 
 internal fun KeyboardService.changeCompactDock(movable: Boolean) {
@@ -32,11 +32,18 @@ internal fun KeyboardService.changeCompactDock(movable: Boolean) {
     if (surface.compact) refreshBar()
 }
 
+internal fun SharedPreferences.landscapeDockMovable(): Boolean =
+    getBoolean(LANDSCAPE_DOCK_FLOATING, getBoolean(FLOATING_LANDSCAPE_DOCK, true))
+
+internal fun landscapePanelMode(compact: Boolean, movable: Boolean): KeyboardPanelMode = when {
+    !compact -> KeyboardPanelMode.FULL
+    movable -> KeyboardPanelMode.FLOATING
+    else -> KeyboardPanelMode.COMPACT
+}
+
 internal fun KeyboardService.compactDockIsMovable(landscape: Boolean): Boolean {
     if (landscape) portraitDockFloating = false
-    return surface.compact && if (landscape) Appearance.prefs(this).let { prefs ->
-        prefs.getBoolean(LANDSCAPE_DOCK_FLOATING, prefs.getBoolean(FLOATING_LANDSCAPE_DOCK, true))
-    } else portraitDockFloating
+    return surface.compact && if (landscape) Appearance.prefs(this).landscapeDockMovable() else portraitDockFloating
 }
 
 internal fun KeyboardService.onHardwareKeyboardModeChanged() {
@@ -56,17 +63,16 @@ internal fun KeyboardService.refreshKeyboardLayout(): Boolean {
 }
 
 internal fun KeyboardService.applyPanelSettings() {
+    waitingForInitialSettings = false
     if (!surfaceInitialized) return
-    if (refreshKeyboardLayout()) resize() else refreshBar()
+    if (headerInitialized) header.commandBar.settleOpening()
+    val layoutChanged = refreshKeyboardLayout()
+    // The host can deliver edit availability after the editor has already opened.
+    if (visible && !editing.hasManualInput) updateParagraphAction()
+    if (layoutChanged) resize() else refreshBar()
     scheduleTypedRefresh()
 }
 
 internal fun KeyboardService.clearInlineAutofill() {
-    inlineAutofillSuggestions = emptyList()
-    if (headerInitialized) header.inlineAutofill.show(inlineAutofillSuggestions)
-}
-
-internal fun KeyboardService.dismissInlineAutofill() {
-    inlineAutofillDismissed = true
-    clearInlineAutofill()
+    if (headerInitialized) header.inlineAutofill.show(emptyList())
 }

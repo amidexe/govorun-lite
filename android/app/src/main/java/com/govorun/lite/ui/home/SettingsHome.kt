@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.GearSix
+import com.adamglin.phosphoricons.regular.GameController
 import com.adamglin.phosphoricons.regular.BookOpenText
 import com.adamglin.phosphoricons.regular.ChatCircle
 import com.adamglin.phosphoricons.regular.Waveform
@@ -75,7 +76,7 @@ internal fun SettingsHome(
     LaunchedEffect(networkRequest) {
         if (networkRequest > handledNetworkRequest) {
             handledNetworkRequest = networkRequest
-            onEvent(HomeEvent.OpenNetwork)
+            onEvent(HomeEvent.OpenNetwork())
         }
     }
     if (statisticsOpen) {
@@ -190,6 +191,14 @@ internal fun SettingsHome(
                         value = dictionaryStatusLabel(state.dictionary), onClick = { onEvent(HomeEvent.OpenDictionary) })
                 }
             }
+            if (state.showTypingGame) {
+                item("typing-game") {
+                    com.product.ui.SettingsSection {
+                        SettingsLinkRow(PhosphorIcons.Regular.GameController, "Тренажёр печати",
+                            summary = "Башня слов", onClick = { onEvent(HomeEvent.OpenTypingGame) })
+                    }
+                }
+            }
             item("sections") {
                 Column(Modifier.padding(top = ProductTokens.Settings.GroupGap)) {
                     Text("Настройки", Modifier.padding(start = ProductTokens.Spacing.Lg, bottom = ProductTokens.Spacing.Lg)
@@ -226,7 +235,11 @@ private fun HomeSettingsSections(state: HomeUiState, onEvent: (HomeEvent) -> Uni
                 SettingsLinkRow(icon, SettingsPage.IMPROVEMENT.title, summary = summary, onClick = openImprovement)
             }
             1 -> SettingsLinkRow(PhosphorIcons.Regular.Microphone, "Диктовка",
-                summary = if (state.volumeKeyUnavailable) "Удержание кнопки громкости недоступно" else null,
+                summary = when {
+                    state.microphoneDeferred -> "Микрофон можно включить на клавиатуре"
+                    state.volumeKeyUnavailable -> "Удержание кнопки громкости недоступно"
+                    else -> null
+                },
                 onClick = { onEvent(HomeEvent.OpenSection(SettingsPage.DICTATION)) })
             2 -> if (state.dictationSurface == DictationSurface.KEYBOARD) {
                 SettingsLinkRow(PhosphorIcons.Regular.Keyboard, "Клавиатура", onClick = { onEvent(HomeEvent.OpenKeyboard) })

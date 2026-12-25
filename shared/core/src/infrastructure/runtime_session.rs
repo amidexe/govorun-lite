@@ -1,5 +1,4 @@
-//! Lifetime and facts of the in-process host. Private frozen pipe fixtures may
-//! substitute a worker; product owners use no second account cache.
+//! Lifetime and facts of the in-process host.
 use crate::agent::{AgentFuture, AgentTransport};
 use crate::features::ports::{NativeEvent, Reply};
 use serde_json::{json, Value};
@@ -13,20 +12,6 @@ enum Backend {
         closed: watch::Sender<bool>,
         exited: Arc<dyn Fn(NativeEvent) + Send + Sync>,
     },
-    #[cfg(feature = "private-fixtures")]
-    Pipe(Arc<dyn Lifecycle>),
-}
-/// Physical lifecycle effects supplied by the host or a private fixture.
-#[cfg(feature = "private-fixtures")]
-pub trait Lifecycle: AgentTransport {
-    fn is_closed(&self) -> bool;
-    fn wait_closed(&self) -> crate::Future<'_, ()>;
-    fn stop(&self) -> crate::Future<'_, ()>;
-    fn shutdown_when_idle(&self) -> crate::Future<'_, Result<(), &'static str>>;
-}
-#[cfg(feature = "private-fixtures")]
-impl From<Arc<dyn Lifecycle>> for Session {
-    fn from(port: Arc<dyn Lifecycle>) -> Self { Self(Arc::new(Backend::Pipe(port))) }
 }
 impl Session {
     pub fn local(facts: Value) -> Result<Self, &'static str> {
@@ -54,8 +39,6 @@ impl Session {
     pub fn is_closed(&self) -> bool {
         match self.0.as_ref() {
             Backend::Local { closed, .. } => *closed.borrow(),
-            #[cfg(feature = "private-fixtures")]
-            Backend::Pipe(service) => service.is_closed(),
         }
     }
     pub async fn wait_closed(&self) {
@@ -68,8 +51,6 @@ impl Session {
                     }
                 }
             }
-            #[cfg(feature = "private-fixtures")]
-            Backend::Pipe(service) => service.wait_closed().await,
         }
     }
     pub async fn stop(&self) {
@@ -82,8 +63,6 @@ impl Session {
                     });
                 }
             }
-            #[cfg(feature = "private-fixtures")]
-            Backend::Pipe(service) => service.stop().await,
         }
     }
     /// Call only after recording admission, account writes and OS leases drain.
@@ -93,42 +72,23 @@ impl Session {
                 self.stop().await;
                 Ok(())
             }
-            #[cfg(feature = "private-fixtures")]
-            Backend::Pipe(service) => service.shutdown_when_idle().await,
         }
     }
-    /// Only the private frozen pipe consumes the compatibility view.
     /// Local OS ports read Core's generation directly, without an ACK or cache.
     pub async fn publish_authority(&self, _value: Value) -> Result<(), &'static str> {
-        #[cfg(feature = "private-fixtures")]
-        if let Backend::Pipe(service) = self.0.as_ref() {
-            service
-                .invoke("account.project", json!({"schemaVersion":1,"value":_value}))
-                .await?;
-        }
         Ok(())
     }
     pub async fn flush(&self) {
-        #[cfg(feature = "private-fixtures")]
-        if let Backend::Pipe(service) = self.0.as_ref() {
-            let _ = service.invoke("account.flush", json!({})).await;
-        }
     }
     pub async fn snapshot(&self) -> Reply {
         self.invoke("runtime.snapshot", json!({})).await
     }
     pub async fn cancel_fixture(&self, params: Value) -> Reply {
-        #[cfg(feature = "private-fixtures")]
-        if let Backend::Pipe(service) = self.0.as_ref() {
-            return service.invoke("recording.cancel", params).await;
-        }
         let _ = params;
         Err("native_unavailable")
     }
     pub async fn invoke(&self, method: &str, params: Value) -> Reply {
         match self.0.as_ref() {
-            #[cfg(feature = "private-fixtures")]
-            Backend::Pipe(service) => service.invoke(method, params).await,
             Backend::Local { facts, .. } => {
                 if self.is_closed() {
                     return Err("native_closing");
@@ -146,8 +106,6 @@ impl Session {
     }
     pub async fn invoke_self_host_secret(&self, _method: &str, _params: Value) -> Reply {
         match self.0.as_ref() {
-            #[cfg(feature = "private-fixtures")]
-            Backend::Pipe(service) => service.self_host_secret(_method, _params).await,
             Backend::Local { .. } => Err("unsupported_command"),
         }
     }

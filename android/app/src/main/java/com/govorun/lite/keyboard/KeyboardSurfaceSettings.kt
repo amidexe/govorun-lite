@@ -5,9 +5,12 @@ import android.os.Bundle
 import com.govorun.lite.account.GovorunAccountRepository
 import com.govorun.lite.account.officialStylizationAccessState
 import com.govorun.lite.model.stylization.OfficialStylizationAccessState
+import com.govorun.lite.network.NetworkPolicy
+import com.govorun.lite.network.NetworkRefusal
 import com.govorun.lite.stylization.ManualTextStyle
 import com.govorun.lite.stylization.ManualTextStyles
 import com.govorun.lite.overlay.KeyboardBirdPreferences
+import com.govorun.lite.settings.ClipboardLinkCleaningPrefs
 import com.govorun.lite.util.KeyboardInputPrefs
 import com.govorun.lite.stylization.StylizationStylePreferences
 import com.govorun.lite.util.Prefs
@@ -51,8 +54,9 @@ internal data class KeyboardSurfaceSettings(
     val screenHoldDictationStyling: Boolean = false,
     val volumeHoldDictationStyling: Boolean = false,
     val dictationStyleBlock: String? = null,
-    val editNetworkBlock: String? = null,
+    val networkRefusal: NetworkRefusal? = null,
     val autoImprovementExclusions: Set<String> = emptySet(),
+    val cleanClipboardLinks: Boolean = false,
 ) {
     companion object {
         fun read(context: Context, includeEditStyles: Boolean = false): Bundle {
@@ -61,6 +65,7 @@ internal data class KeyboardSurfaceSettings(
                 putBoolean("fullInSearch", KeyboardInputPrefs.fullKeyboardInSearch(context))
                 putBoolean("compactOnVolumeHold", KeyboardInputPrefs.compactOnVolumeHold(context))
                 putBoolean("lastCompact", KeyboardInputPrefs.lastOrdinaryCompact(context))
+                putBoolean("cleanClipboardLinks", ClipboardLinkCleaningPrefs.read(context))
                 val own = ManualTextStyles.usesOwnServer(context)
                 if (includeEditStyles) {
                     putStyles(keyboardEditingStyles(context), own)
@@ -69,18 +74,11 @@ internal data class KeyboardSurfaceSettings(
                     putBoolean("editNeedsSubscription", editNeedsSubscription(context))
                     val enabled = if (own) StylizationServerPreferences.stylizationEnabled(context)
                         else Prefs.isStylizationEnabled(context)
-                    val networkBlock = when (com.govorun.lite.network.NetworkPolicy.activeRefusal(context)) {
-                        com.govorun.lite.network.NetworkRefusal.OFFLINE -> context.getString(KeyboardR.string.keyboard_style_offline)
-                        com.govorun.lite.network.NetworkRefusal.ROAMING -> com.govorun.lite.account.networkRefusalMessage(com.govorun.lite.network.NetworkRefusal.ROAMING)
-                        null -> null
+                    val refusal = NetworkPolicy.activeRefusal(context)
+                    putString("networkRefusal", refusal?.name)
+                    if (refusal != null || !available) {
+                        putString("dictationStyleBlock", context.getString(KeyboardR.string.keyboard_style_check_settings))
                     }
-                    putString("editNetworkBlock", networkBlock)
-                    val block = when {
-                        networkBlock != null -> networkBlock
-                        !available -> context.getString(KeyboardR.string.keyboard_style_check_settings)
-                        else -> null
-                    }
-                    putString("dictationStyleBlock", block)
                     val styling = enabled && (!own || available)
                     if (styling) putStringArray("autoImprovementExclusions",
                         StylizationStylePreferences.autoImprovementExclusions(context).toTypedArray())
@@ -120,8 +118,11 @@ internal data class KeyboardSurfaceSettings(
             data.getBoolean("screenHoldDictationStyling"),
             data.getBoolean("volumeHoldDictationStyling"),
             dictationStyleBlock = data.getString("dictationStyleBlock"),
-            editNetworkBlock = data.getString("editNetworkBlock"),
+            networkRefusal = data.getString("networkRefusal")?.let { name ->
+                NetworkRefusal.entries.firstOrNull { it.name == name }
+            },
             autoImprovementExclusions = data.getStringArray("autoImprovementExclusions")?.toSet().orEmpty(),
+            cleanClipboardLinks = data.getBoolean("cleanClipboardLinks"),
         )
 
     }

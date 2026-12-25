@@ -15,11 +15,16 @@ internal class BufferedPcmCapture(
     scope: CoroutineScope,
     windowBytes: Int,
     keepReading: () -> Boolean,
+    beforeRead: suspend () -> Unit,
     read: (ByteArray, Int, Int) -> Int,
 ) {
+    constructor(scope: CoroutineScope, windowBytes: Int, keepReading: () -> Boolean,
+        read: (ByteArray, Int, Int) -> Int) : this(scope, windowBytes, keepReading, {}, read)
+
     val frames = Channel<ByteArray>(Channel.BUFFERED)
     val job = scope.launch(Dispatchers.IO, start = CoroutineStart.ATOMIC) {
         try {
+            beforeRead()
             while (isActive && keepReading()) {
                 val frame = ByteArray(windowBytes)
                 var offset = 0

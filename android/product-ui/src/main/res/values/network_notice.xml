@@ -1,0 +1,4 @@
+<resources>
+    <string name="network_notice_offline">Offline · Turn it off in the menu</string>
+    <string name="network_notice_roaming">Offline while roaming · Turn it off in network settings</string>
+</resources>

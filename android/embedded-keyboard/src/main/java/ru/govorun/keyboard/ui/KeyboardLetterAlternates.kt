@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard.ui
 
+import ru.govorun.keyboard.KeyboardSymbolAlternates
 import ru.govorun.keyboard.SymbolVariants
 
 /** Alternatives on the primary Russian and English layouts, in visual row order. */
 internal object KeyboardLetterAlternates {
     private const val RUSSIAN_DIGIT_KEYS = "йцукенгшщз"
     private const val ENGLISH_DIGIT_KEYS = "qwertyuiop"
-    private val punctuation = SymbolVariants(
-        listOf(listOf("&", "%", "+", "\"", "-", ":", "'", "@"), listOf(";", "/", "(", ")", "#", "!", ",", "?")), ","
-    )
-
     private fun menu(default: String, vararg rows: String) =
         SymbolVariants(rows.map { it.split(' ') }, default)
 
@@ -60,15 +57,15 @@ internal object KeyboardLetterAlternates {
     private val englishLayouts = layout(false, true) to layout(false, false)
 
     fun find(key: String, russian: Boolean, digits: Boolean): SymbolVariants? {
-        if (key == ".") return punctuation
+        if (key == ".") return KeyboardSymbolAlternates.punctuation
         val layouts = if (russian) russianLayouts else englishLayouts
         return (if (digits) layouts.first else layouts.second)[key]
     }
 
-    fun hint(key: String, russian: Boolean, digits: Boolean, showDigits: Boolean, showSymbols: Boolean): String? {
+    fun hint(key: String, russian: Boolean, digits: Boolean, showSymbols: Boolean): String? {
         val letter = key.singleOrNull()?.takeIf(Char::isLetter) ?: return null
         val digitKeys = if (russian) RUSSIAN_DIGIT_KEYS else ENGLISH_DIGIT_KEYS
-        if (letter in digitKeys) return find(key, russian, digits)?.default?.takeIf { showDigits && digits }
+        if (letter in digitKeys) return if (digits) find(key, russian, true)?.default else null
         // Х keeps its brackets in the hold menu without printing a corner label.
         if (!showSymbols || russian && letter == 'х') return null
         return find(key, russian, digits)?.default

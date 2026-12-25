@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Dmitrii Kiselev (Говорун / Govorun)
 
-use crate::{decode, score, Dictionary, Scoring};
-use jni::objects::{JClass, JFloatArray, JIntArray, JString};
-use jni::sys::{jdouble, jdoubleArray, jintArray, jlong};
+use crate::{decode, indexes, score, Dictionary, Scoring};
+use jni::objects::{JByteBuffer, JClass, JFloatArray, JIntArray, JString};
+use jni::sys::{jboolean, jdouble, jdoubleArray, jint, jintArray, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::fs::File;
@@ -57,6 +57,62 @@ fn integers(env: &JNIEnv<'_>, array: &JIntArray<'_>, maximum: i32) -> NativeResu
     let mut values = vec![0; size as usize];
     env.get_int_array_region(array, 0, &mut values)?;
     Ok(values)
+}
+
+fn validate_mapped_index(
+    env: &JNIEnv<'_>,
+    buffer: &JByteBuffer<'_>,
+    validate: impl FnOnce(&[u8]) -> bool,
+) -> jboolean {
+    let (Ok(address), Ok(size)) = (
+        env.get_direct_buffer_address(buffer),
+        env.get_direct_buffer_capacity(buffer),
+    ) else {
+        return 0;
+    };
+    if !(1..=256 * 1024 * 1024).contains(&size) {
+        return 0;
+    }
+    // The JNI argument owns this read-only mapped slice for the duration of validation.
+    let bytes = unsafe { std::slice::from_raw_parts(address, size) };
+    jboolean::from(validate(bytes))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_SwipeIndexValidation_wordOffsets(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    buffer: JByteBuffer<'_>,
+    bytes: jint,
+) -> jboolean {
+    validate_mapped_index(&env, &buffer, |table| indexes::word_offsets(table, bytes))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_SwipeIndexValidation_spellings(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    buffer: JByteBuffer<'_>,
+    word_count: jint,
+    bytes: jint,
+) -> jboolean {
+    validate_mapped_index(&env, &buffer, |table| {
+        indexes::spellings(table, word_count, bytes)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_SwipeIndexValidation_contextRows(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    buffer: JByteBuffer<'_>,
+    rows: jint,
+    key_bytes: jint,
+    word_count: jint,
+) -> jboolean {
+    validate_mapped_index(&env, &buffer, |table| {
+        indexes::context_rows(table, rows, key_bytes, word_count)
+    })
 }
 
 #[no_mangle]
@@ -136,6 +192,119 @@ pub extern "system" fn Java_ru_govorun_swipecore_BeamDecoder_decode(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_BeamDecoder_findRoute(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    leader: jint,
+    labels: JIntArray<'_>,
+    unweighted: jdouble,
+    layout: JFloatArray<'_>,
+    points: JFloatArray<'_>,
+    other: JIntArray<'_>,
+    other_score: jdouble,
+) -> jint {
+    let result = (|| {
+        let dictionary = get_dictionary(handle)?;
+        let letters = integers(&env, &labels, 24)?;
+        let n = env.get_array_length(&points)? as usize;
+        if env.get_array_length(&layout)? != 62
+            || !(9..=crate::routes::MAX_INPUT * 3).contains(&n)
+            || !n.is_multiple_of(3)
+        {
+            return Err("Invalid route dimensions".into());
+        }
+        let mut keys = [0f32; 62];
+        let mut trace = vec![0f32; n];
+        env.get_float_array_region(&layout, 0, &mut keys)?;
+        env.get_float_array_region(&points, 0, &mut trace)?;
+        let proposed = integers(&env, &other, 24)?;
+        let retry = (!proposed.is_empty()).then_some((proposed.as_slice(), other_score));
+        Ok(
+            match crate::routes::alternative(
+                &dictionary,
+                leader,
+                &letters,
+                unweighted,
+                &keys,
+                &trace,
+                retry,
+            ) {
+                Some(crate::routes::Decision::Prefer(id)) => id as jint,
+                Some(crate::routes::Decision::Sharpen) => -2,
+                None => -1,
+            },
+        )
+    })();
+    handle_result(&mut env, result)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_BeamDecoder_reconsider(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    layout: JFloatArray<'_>,
+    points: JFloatArray<'_>,
+    emissions: JFloatArray<'_>,
+    ranked: jni::objects::JDoubleArray<'_>,
+    context: JIntArray<'_>,
+    options: jni::objects::JDoubleArray<'_>,
+) -> jint {
+    let result = (|| {
+        let dictionary = get_dictionary(handle)?;
+        let n = env.get_array_length(&points)? as usize;
+        let m = env.get_array_length(&ranked)? as usize;
+        if env.get_array_length(&layout)? != 62
+            || env.get_array_length(&emissions)? != 1024
+            || !(9..=crate::routes::MAX_INPUT * 3).contains(&n)
+            || !n.is_multiple_of(3)
+            || !(4..=200).contains(&m)
+            || !m.is_multiple_of(2)
+        {
+            return Err("Invalid alignment dimensions".into());
+        }
+        let mut keys = [0f32; 62];
+        let mut normal = [0f32; crate::routes::INLINE_POINTS * 3];
+        let mut dense;
+        let trace = if n <= normal.len() {
+            &mut normal[..n]
+        } else {
+            dense = vec![0f32; n];
+            &mut dense[..]
+        };
+        let mut frames = [0f32; 1024];
+        let mut beam = [0f64; 32];
+        let beam = &mut beam[..m.min(32)];
+        env.get_float_array_region(&layout, 0, &mut keys)?;
+        env.get_float_array_region(&points, 0, trace)?;
+        env.get_float_array_region(&emissions, 0, &mut frames)?;
+        env.get_double_array_region(&ranked, 0, beam)?;
+        let pairs = integers(&env, &context, 2048)?;
+        let mut review = crate::routes::Review::new(!options.is_null());
+        let choice = crate::routes::reconsider(
+            &dictionary,
+            &keys,
+            trace,
+            &frames,
+            beam,
+            &pairs,
+            &mut review,
+        );
+        if choice.is_none() {
+            if let Some(output) = review.output() {
+                if env.get_array_length(&options)? as usize != output.len() {
+                    return Err("Invalid review dimensions".into());
+                }
+                env.set_double_array_region(&options, 0, output)?;
+            }
+        }
+        Ok(choice.unwrap_or(-1))
+    })();
+    handle_result(&mut env, result)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_ru_govorun_swipecore_BeamDecoder_findWordIds(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -195,6 +364,94 @@ pub extern "system" fn Java_ru_govorun_swipecore_ExactCtc_score(
         let labels = integers(&env, &labels, 131072)?;
         let offsets = integers(&env, &offsets, 4097)?;
         let output = score(&values[..size], &labels, &offsets)?;
+        Ok(Some(doubles(&env, &output)?))
+    })();
+    handle_result(&mut env, result).unwrap_or(null_mut())
+}
+
+// Score alternative spellings against the same frames and the observed trajectory.
+#[no_mangle]
+pub extern "system" fn Java_ru_govorun_swipecore_BeamDecoder_rescue(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    first: jint,
+    layout: JFloatArray<'_>,
+    points: JFloatArray<'_>,
+    emissions: JFloatArray<'_>,
+    ranked: jni::objects::JDoubleArray<'_>,
+    query: JFloatArray<'_>,
+    buffer: JByteBuffer<'_>,
+) -> jdoubleArray {
+    let result = (|| {
+        let dictionary = get_dictionary(handle)?;
+        let n = env.get_array_length(&points)? as usize;
+        let m = env.get_array_length(&ranked)? as usize;
+        if dictionary.alphabet_size() != 31
+            || first < 0
+            || dictionary.frequency(first).is_none()
+            || env.get_array_length(&layout)? != 62
+            || env.get_array_length(&emissions)? != 1024
+            || !(9..=crate::routes::MAX_INPUT * 3).contains(&n)
+            || !n.is_multiple_of(3)
+            || !(4..=200).contains(&m)
+            || !m.is_multiple_of(2)
+        {
+            return Err("Invalid candidate input".into());
+        }
+        let mut keys = [0f32; 62];
+        let mut normal = [0f32; crate::routes::INLINE_POINTS * 3];
+        let mut dense;
+        let trace = if n <= normal.len() {
+            &mut normal[..n]
+        } else {
+            dense = vec![0f32; n];
+            &mut dense[..]
+        };
+        let mut frames = [0f32; 1024];
+        let mut beam = [0f64; 64];
+        let beam = &mut beam[..m.min(64)];
+        env.get_float_array_region(&layout, 0, &mut keys)?;
+        env.get_float_array_region(&points, 0, trace)?;
+        env.get_float_array_region(&emissions, 0, &mut frames)?;
+        env.get_double_array_region(&ranked, 0, beam)?;
+        if !frames.iter().all(|v| v.is_finite())
+            || !beam.iter().all(|v| v.is_finite())
+            || !beam.chunks_exact(2).all(|p| {
+                p[0] >= 0. && p[0].fract() == 0. && dictionary.frequency(p[0] as i32).is_some()
+            })
+        {
+            return Err("Invalid candidate scores".into());
+        }
+        let mut delta = [0f32; 64];
+        let history = match env.get_array_length(&query)? {
+            0 => None,
+            64 => {
+                env.get_float_array_region(&query, 0, &mut delta)?;
+                Some(&delta)
+            }
+            _ => return Err("Invalid history projection".into()),
+        };
+        let size = env.get_direct_buffer_capacity(&buffer)?;
+        if !(68 * 3..=68 * 32770).contains(&size)
+            || !size.is_multiple_of(68)
+            || !delta.iter().all(|v| v.is_finite())
+        {
+            return Err("Invalid context vectors".into());
+        }
+        let address = env.get_direct_buffer_address(&buffer)?;
+        // Kotlin retains an immutable direct buffer during this JNI call. Never cache its address.
+        let bank = unsafe { std::slice::from_raw_parts(address, size) };
+        let output = crate::routes::review_pool(
+            &dictionary,
+            first,
+            &keys,
+            trace,
+            &frames,
+            beam,
+            history,
+            bank,
+        )?;
         Ok(Some(doubles(&env, &output)?))
     })();
     handle_result(&mut env, result).unwrap_or(null_mut())

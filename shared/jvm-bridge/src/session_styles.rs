@@ -64,9 +64,6 @@ impl StylesBridge {
         Ok(bridge)
     }
     fn gateway(ports: Arc<StylePorts>) -> Result<Arc<dyn govorun_core::stylization::Gateway>> {
-        #[cfg(feature = "private-fixtures")]
-        { Ok(ports) }
-        #[cfg(not(feature = "private-fixtures"))]
         {
             let _ = ports;
             Ok(Arc::new(govorun_styles_http::Client::new(

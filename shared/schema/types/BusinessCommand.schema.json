@@ -3118,8 +3118,22 @@
     "DeviceDay": {
       "additionalProperties": false,
       "properties": {
+        "birdDictations": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
         "date": {
           "type": "string"
+        },
+        "dictationImprovements": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "keyboardDictations": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
         },
         "recognitionErrors": {
           "format": "int64",
@@ -3159,6 +3173,10 @@
           "format": "int64",
           "type": "integer"
         },
+        "textImprovements": {
+          "format": "int64",
+          "type": "integer"
+        },
         "words": {
           "format": "int64",
           "type": "integer"
@@ -3174,6 +3192,13 @@
         "words"
       ],
       "type": "object"
+    },
+    "DictationSurface": {
+      "enum": [
+        "keyboard",
+        "bird"
+      ],
+      "type": "string"
     },
     "Dictionary": {
       "additionalProperties": false,
@@ -4350,12 +4375,42 @@
             "slow": {
               "default": false,
               "type": "boolean"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ImprovementSource"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
             "account",
             "failed",
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "dictationCompleted"
+              ],
+              "type": "string"
+            },
+            "surface": {
+              "$ref": "#/definitions/DictationSurface"
+            }
+          },
+          "required": [
+            "kind",
+            "surface"
           ],
           "type": "object"
         },
@@ -5963,6 +6018,14 @@
         "sent"
       ],
       "type": "object"
+    },
+    "ImprovementSource": {
+      "description": "Local attribution for a completed official improvement. Only daily counts leave the client.",
+      "enum": [
+        "dictation",
+        "text"
+      ],
+      "type": "string"
     },
     "InputChanges": {
       "additionalProperties": false,

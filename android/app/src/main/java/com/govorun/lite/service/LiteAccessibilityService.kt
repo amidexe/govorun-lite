@@ -28,10 +28,12 @@ import com.govorun.lite.transcriber.PendingMicrophoneCapture
 import com.govorun.lite.transcriber.VadRecorder
 import com.govorun.lite.ui.MainActivity
 import com.govorun.lite.util.AccessibilityFrameworkCrashGuard
+import com.govorun.lite.util.DictationSurface
 import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.AppLog
 import com.govorun.lite.util.Haptics
 import com.govorun.lite.settings.BirdClipboardPreferences
+import com.govorun.lite.model.settings.BirdClipboardMode
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.util.RecordingModePrefs
 import kotlinx.coroutines.CoroutineScope
@@ -146,9 +148,12 @@ class LiteAccessibilityService : AccessibilityService() {
 
     private val cameraWindow by lazy { CameraVolumeWindow(this) }
     private val volumeKey by lazy {
-        volumeKeyForDictation(this, bubbleCallbacks, visibilityController::canUseVolumeKey) {
-            cameraWindow.isActive(visibilityController.currentForegroundPackage)
-        }
+        volumeKeyForDictation(
+            this, bubbleCallbacks, visibilityController::canUseVolumeKey,
+            startBirdHandsFree = ::startBirdHandsFree,
+            activeWindow = { rootInActiveWindow?.windowId },
+            cameraInForeground = { cameraWindow.isActive(visibilityController.currentForegroundPackage) },
+        )
     }
     override fun onKeyEvent(event: android.view.KeyEvent): Boolean = volumeKey.onKeyEvent(event)
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -164,13 +169,15 @@ class LiteAccessibilityService : AccessibilityService() {
     private val stylizationCoordinator by lazy { StylizationCoordinator(this) }
     internal fun beginBirdDelivery(mode: BubbleOverlayController.RecordingUiMode): BirdDictationDelivery {
         birdSession?.discard()
+        val clipboardMode = BirdClipboardPreferences.mode(this)
+        val clipboard = if (clipboardMode != BirdClipboardMode.INSERT || BirdClipboardPreferences.isEnabled(this))
+            BirdClipboardDelivery(this, inputMethodBridge::activeStatisticsEditor, clipboardMode) else null
         return BirdDictationDelivery(this, mode,
             { BirdInsertionTarget.current(this, inputMethodBridge.activeStatisticsEditor()) }, stylizationCoordinator, scope,
-            paste = { value, target -> attemptTextInsertion(insert = { textInserter.insert(value, target) },
+            paste = { value, target -> attemptTextInsertion(insert = { textInserter.insert(value, target, clipboard) },
                 reportFailure = { Log.w(TAG, "Paste: editor operation failed (${it.javaClass.simpleName})") }) },
             fallback = { bubbleOverlay?.showStylizationFallback() },
-            clipboard = if (BirdClipboardPreferences.isEnabled(this))
-                BirdClipboardDelivery(this, inputMethodBridge::activeStatisticsEditor) else null,
+            clipboard = clipboard,
         ).also { birdSession = it }
     }
     private fun currentEditorInfo() = resolveCurrentEditorInfo(this, inputMethodBridge)
@@ -180,7 +187,7 @@ class LiteAccessibilityService : AccessibilityService() {
         uiMode: BubbleOverlayController.RecordingUiMode = BubbleOverlayController.RecordingUiMode.LEGACY,
     ) {
         // Keep ownership until onDone while a stopped recorder flushes its tail.
-        if (isVadActive || vadRecorder != null) return
+        if (isVadActive || vadRecorder != null || !DictationSurfaceSettings.supportsFloatingBird(this)) return
         recordingUiMode = uiMode
         // A one-time mic permission may be revoked between service sessions.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -214,6 +221,7 @@ class LiteAccessibilityService : AccessibilityService() {
             minSilenceSeconds = Prefs.getPauseLengthSeconds(this, atEnd = true),
             onSegment = deliverySession::accept,
             onDone = { hadText ->
+                val countDictation = hadText && birdSession === deliverySession && vadRecorder === recorder
                 if (!hadText && birdSession === deliverySession && vadRecorder === recorder) {
                     val reason = when {
                         recognitionFailed.get() -> LifecycleDiagnosticReason.BIRD_RECOGNITION_FAILED
@@ -235,6 +243,10 @@ class LiteAccessibilityService : AccessibilityService() {
                         }
                     },
                 )
+                if (countDictation && deliverySession.canCountDictation) {
+                    AndroidStatsRecorder.create(this@LiteAccessibilityService)
+                        .recordDictation(DictationSurface.BIRD)
+                }
             },
             // Accumulate milliseconds so short phrases are not rounded away.
             onSpeechMillis = { millis ->
@@ -285,6 +297,17 @@ class LiteAccessibilityService : AccessibilityService() {
             Log.i(TAG, "VAD recording started")
         }
         scheduleAutoStop()
+    }
+
+    private fun startBirdHandsFree(): (() -> Boolean)? {
+        if (isVadActive || !visibilityController.canUseVolumeKey()) return null
+        startVadRecording(BubbleOverlayController.RecordingUiMode.CONFIRM)
+        val session = birdSession?.takeIf { isVadActive } ?: return null
+        return stop@{
+            if (!isVadActive || birdSession !== session) return@stop false
+            stopVadRecording()
+            true
+        }
     }
 
     private fun stopVadRecording(silent: Boolean = false) {
@@ -403,7 +426,14 @@ class LiteAccessibilityService : AccessibilityService() {
      */
     fun isBubbleVisible(): Boolean = bubbleOverlay?.isVisible() == true
 
-    fun refreshDictationSurface() = visibilityController.update()
+    fun refreshDictationSurface() {
+        if (!DictationSurfaceSettings.supportsFloatingBird(this)) {
+            birdSession?.discard()
+            cancelVadRecording()
+            pendingMicrophone.discard(scope)
+        }
+        visibilityController.update()
+    }
 
     fun isAlwaysShowEnabled(): Boolean = visibilityController.isAlwaysShowEnabled()
 

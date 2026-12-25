@@ -1,5 +1,5 @@
 //! Public library APIs only: TCP/TLS before HTTP, with ownership of one connection.
-use govorun_core::stylization::Failure;
+use govorun_core::stylization::{timing::ExchangeEvent, Failure};
 use http_body_util::Full;
 use hyper::{body::Bytes, client::conn::http1};
 use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioIo};
@@ -23,7 +23,11 @@ impl Drop for Connection {
         self.driver.abort();
     }
 }
-pub(super) async fn open(origin: &url::Url, tls: Arc<ClientConfig>) -> Result<Connection, Failure> {
+pub(super) async fn open(
+    origin: &url::Url,
+    tls: Arc<ClientConfig>,
+    observe: &(dyn Fn(ExchangeEvent) + Send + Sync),
+) -> Result<Connection, Failure> {
     let host = origin.host_str().ok_or(Failure::Other)?;
     let name = ServerName::try_from(host.to_owned()).map_err(|_| Failure::Security)?;
     // Use Hyper's standard DNS/IPv4/IPv6 connector (Happy Eyeballs), not a
@@ -34,11 +38,14 @@ pub(super) async fn open(origin: &url::Url, tls: Arc<ClientConfig>) -> Result<Co
     connector.set_keepalive(None);
     connector.set_connect_timeout(Some(Duration::from_secs(5)));
     let uri = origin.as_str().parse().map_err(|_| Failure::Other)?;
+    // The connector owns both DNS and TCP. It does not expose a DNS-only boundary.
+    observe(ExchangeEvent::Connecting);
     let tcp = connector
         .call(uri)
         .await
         .map_err(|_| Failure::Network)?
         .into_inner();
+    observe(ExchangeEvent::Tls);
     let stream = TlsConnector::from(tls)
         .connect(name, tcp)
         .await
@@ -52,6 +59,7 @@ pub(super) async fn open(origin: &url::Url, tls: Arc<ClientConfig>) -> Result<Co
                 Failure::Network
             }
         })?;
+    observe(ExchangeEvent::HttpSetup);
     let (sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|_| Failure::Network)?;

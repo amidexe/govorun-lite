@@ -1,8 +1,10 @@
 package com.govorun.lite.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
@@ -23,12 +25,15 @@ import com.adamglin.phosphoricons.regular.CreditCard
 import com.adamglin.phosphoricons.regular.Copy
 import com.adamglin.phosphoricons.regular.DeviceMobile
 import com.adamglin.phosphoricons.regular.FileText
+import com.adamglin.phosphoricons.regular.GearSix
 import com.adamglin.phosphoricons.regular.Globe
 import com.adamglin.phosphoricons.regular.HandTap
 import com.adamglin.phosphoricons.regular.Ghost
 import com.adamglin.phosphoricons.regular.Info
 import com.adamglin.phosphoricons.regular.Keyboard
 import com.adamglin.phosphoricons.regular.Microphone
+import com.adamglin.phosphoricons.regular.PauseCircle
+import com.govorun.lite.model.settings.MicrophoneMode
 import com.adamglin.phosphoricons.regular.Palette
 import com.adamglin.phosphoricons.regular.Question
 import com.adamglin.phosphoricons.regular.ShieldCheck
@@ -45,11 +50,13 @@ import com.govorun.lite.shared.SharedDictationRules
 import com.govorun.lite.model.settings.SettingsChange
 import com.govorun.lite.model.settings.UiThemeMode
 import com.govorun.lite.model.settings.VoiceMarkerMode
+import com.govorun.lite.model.settings.BirdClipboardMode
+import com.govorun.lite.network.NetworkRefusal
 import com.govorun.lite.util.DictationSurface
 import com.govorun.lite.util.ModelUnloadPrefs
 import com.govorun.lite.util.Prefs
 
-private data class SettingChoice<T>(
+internal data class SettingChoice<T>(
     val value: T,
     val label: String,
 )
@@ -79,16 +86,15 @@ internal fun DictationSettings(
         )
     }
     SettingsSection("Запись") {
-        if (state.dictationSurface == DictationSurface.KEYBOARD) {
-            SettingsLinkRow(
-                icon = PhosphorIcons.Regular.HandTap,
-                title = "Управление диктовкой",
-                summary = if (state.volumeKeyUnavailable) "Удержание кнопки громкости недоступно"
-                    else "Нажатие и удержание",
-                onClick = { onOpenBirdPage(BirdSettingsPage.CONTROLS) },
-            )
-            SettingsDivider()
-        } else if (state.dictationSurface == null) {
+        SettingsLinkRow(
+            icon = PhosphorIcons.Regular.HandTap,
+            title = "Управление диктовкой",
+            summary = if (state.volumeKeyUnavailable) "Кнопке громкости нужен доступ к спецвозможностям"
+                else "Кнопка громкости и завершение записи",
+            onClick = { onOpenBirdPage(BirdSettingsPage.CONTROLS) },
+        )
+        SettingsDivider()
+        if (state.dictationSurface == null) {
             SettingsLinkRow(
                 icon = ImageVector.vectorResource(R.drawable.ic_bird_24),
                 title = "Настройки птички",
@@ -100,10 +106,22 @@ internal fun DictationSettings(
         ChoiceValueRow(
             icon = PhosphorIcons.Regular.Microphone,
             title = "Микрофон",
-            summary = if (state.headsetMicrophone) "Если гарнитура недоступна, используется микрофон телефона" else null,
-            selected = state.headsetMicrophone,
-            choices = listOf(SettingChoice(false, "Телефон"), SettingChoice(true, "Гарнитура, если подключена")),
+            summary = if (state.microphoneMode == MicrophoneMode.HEADSET)
+                "Если музыка в Bluetooth-наушниках продолжит играть, запись пойдёт с телефона" else null,
+            selected = state.microphoneMode,
+            choices = listOf(
+                SettingChoice(MicrophoneMode.HEADSET, "Гарнитура, если подключена"),
+                SettingChoice(MicrophoneMode.PHONE, "Телефон"),
+            ),
             onSelected = { onEvent(SettingsEvent.Change(SettingsChange.SetHeadsetMicrophone(it))) },
+        )
+        SettingsDivider()
+        SettingsSwitchRow(
+            icon = PhosphorIcons.Regular.PauseCircle,
+            title = "Приостанавливать музыку при диктовке",
+            summary = "Пауза и продолжение после записи зависят от плеера",
+            checked = state.pauseMediaForDictation,
+            onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetPauseMediaForDictation(it))) },
         )
         SettingsDivider()
         ChoiceValueRow(
@@ -138,6 +156,8 @@ internal fun DictationSettings(
                 title = "Остановить запись через",
                 selected = state.autoStopMinutes,
                 choices = listOf(
+                    SettingChoice(Prefs.AUTO_STOP_5M, "5 минут"),
+                    SettingChoice(Prefs.AUTO_STOP_10M, "10 минут"),
                     SettingChoice(Prefs.AUTO_STOP_15M, "15 минут"),
                     SettingChoice(Prefs.AUTO_STOP_1H, "1 час"),
                     SettingChoice(Prefs.AUTO_STOP_3H, "3 часа"),
@@ -149,15 +169,17 @@ internal fun DictationSettings(
     }
     SettingsSection("После диктовки") {
         if (state.dictationSurface == DictationSurface.BIRD && !state.needsSurfaceChoice) {
-            SettingsSwitchRow(
-                icon = PhosphorIcons.Regular.Copy,
-                title = stringResource(R.string.settings_copy_bird_dictation),
-                summary = stringResource(R.string.settings_copy_bird_dictation_description),
-                checked = state.copyBirdDictationOnFailure,
-                enabled = !state.storageUnavailable,
-                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetCopyBirdDictationOnFailure(it))) },
-            )
-            SettingsDivider()
+            if (state.birdClipboardMode == BirdClipboardMode.INSERT) {
+                SettingsSwitchRow(
+                    icon = PhosphorIcons.Regular.Copy,
+                    title = stringResource(R.string.settings_copy_bird_dictation),
+                    summary = stringResource(R.string.settings_copy_bird_dictation_description),
+                    checked = state.copyBirdDictationOnFailure,
+                    enabled = !state.storageUnavailable,
+                    onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetCopyBirdDictationOnFailure(it))) },
+                )
+                SettingsDivider()
+            }
         }
         ChoiceValueRow(
             icon = PhosphorIcons.Regular.Timer,
@@ -205,7 +227,9 @@ internal fun DictationSettings(
 internal fun ApplicationSettings(
     state: SettingsUiState,
     openAbout: () -> Unit,
+    openAdditional: () -> Unit,
     openNetwork: Boolean,
+    networkRefusal: NetworkRefusal?,
     onEvent: (SettingsEvent) -> Unit,
 ) {
     SettingsSection("Оформление") {
@@ -240,6 +264,14 @@ internal fun ApplicationSettings(
             summary = "Локальное распознавание для диктофонов, заметок и других приложений",
             onClick = { onEvent(SettingsEvent.OpenAuthorizedApps) },
         )
+        if (state.additionalFeaturesEnabled) {
+            SettingsDivider()
+            SettingsLinkRow(
+                icon = PhosphorIcons.Regular.GearSix,
+                title = stringResource(R.string.additional_settings_title),
+                onClick = openAdditional,
+            )
+        }
     }
     val networkRow = remember { BringIntoViewRequester() }
     LaunchedEffect(openNetwork) {
@@ -248,24 +280,32 @@ internal fun ApplicationSettings(
             networkRow.bringIntoView()
         }
     }
-    Box(Modifier.bringIntoViewRequester(networkRow)) {
+    val highlight = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+    fun networkRowModifier(refusal: NetworkRefusal) =
+        if (networkRefusal == refusal) Modifier.bringIntoViewRequester(networkRow).background(highlight)
+        else Modifier
+    Box(if (networkRefusal == null) Modifier.bringIntoViewRequester(networkRow) else Modifier) {
         SettingsSection("Сеть") {
-            SettingsSwitchRow(
-                icon = PhosphorIcons.Regular.Globe,
-                title = "Офлайн",
-                summary = "Отключить сетевые функции. Диктовка продолжит работать.",
-                checked = state.offline,
-                enabled = !state.storageUnavailable,
-                onCheckedChange = { onEvent(SettingsEvent.SetOffline(it)) },
-            )
+            Box(networkRowModifier(NetworkRefusal.OFFLINE)) {
+                SettingsSwitchRow(
+                    icon = PhosphorIcons.Regular.Globe,
+                    title = "Офлайн",
+                    summary = "Отключить сетевые функции. Диктовка продолжит работать.",
+                    checked = state.offline,
+                    enabled = !state.storageUnavailable,
+                    onCheckedChange = { onEvent(SettingsEvent.SetOffline(it)) },
+                )
+            }
             SettingsDivider()
-            SettingsSwitchRow(
-                title = "Офлайн в роуминге",
-                summary = "Отключать сетевые функции в роуминге",
-                checked = state.noNetworkInRoaming,
-                enabled = !state.storageUnavailable,
-                onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetNoNetworkInRoaming(it))) },
-            )
+            Box(networkRowModifier(NetworkRefusal.ROAMING)) {
+                SettingsSwitchRow(
+                    title = "Офлайн в роуминге",
+                    summary = "Отключать сетевые функции в роуминге",
+                    checked = state.noNetworkInRoaming,
+                    enabled = !state.storageUnavailable,
+                    onCheckedChange = { onEvent(SettingsEvent.Change(SettingsChange.SetNoNetworkInRoaming(it))) },
+                )
+            }
         }
     }
     if (state.dictationSurface != DictationSurface.KEYBOARD || state.volumeKey || state.serviceEnabled) SettingsSection("Системный доступ") {
@@ -302,12 +342,13 @@ internal fun ApplicationSettings(
 }
 
 @Composable
-private fun <T> ChoiceValueRow(
+internal fun <T> ChoiceValueRow(
     title: String,
     summary: String? = null,
     selected: T,
     choices: List<SettingChoice<T>>,
     icon: ImageVector,
+    enabled: Boolean = true,
     onSelected: (T) -> Unit,
 ) {
     var sheetOpen by remember { mutableStateOf(false) }
@@ -318,9 +359,10 @@ private fun <T> ChoiceValueRow(
         title = title,
         summary = summary,
         value = current.label,
+        enabled = enabled,
         onClick = { sheetOpen = true },
     )
-    if (sheetOpen) {
+    if (sheetOpen && enabled) {
         SettingsChoiceSheet(
             title = title,
             selected = current,

@@ -10,7 +10,9 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.Process
 import com.govorun.lite.LiteApp
+import com.govorun.lite.transfer.AppSwitches
 import com.govorun.lite.overlay.KeyboardBirdPreferences
+import com.govorun.lite.settings.ClipboardLinkCleaningPrefs
 import com.govorun.lite.stylization.ManualTextStyles
 import com.govorun.lite.transcriber.DictionaryRuleEditor
 import com.govorun.lite.model.settings.UiThemeMode
@@ -32,6 +34,10 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
         return when (method) {
+            AppSwitches.METHOD -> {
+                if (Binder.getCallingUid() != Process.myUid()) return null
+                AppSwitches.handle(context, extras)
+            }
             READ_APPEARANCE -> UiAppearancePrefs.appearance.value.let { appearance ->
                 Bundle().apply {
                     putString("theme", appearance.themeMode.id)
@@ -47,6 +53,18 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
                 val saved = KeyboardBirdPreferences.setOnLeft(context, extras.getBoolean(BIRD_ON_LEFT))
                 val app = context.applicationContext as LiteApp
                 app.mainExecutor.execute(app::keyboardSettingsChanged)
+                Bundle().apply { putBoolean(SAVED, saved) }
+            }
+            READ_LINK_CLEANING -> Bundle().apply {
+                putBoolean(LINK_CLEANING, ClipboardLinkCleaningPrefs.read(context))
+            }
+            SET_LINK_CLEANING -> {
+                if (extras?.containsKey(LINK_CLEANING) != true) return null
+                val saved = ClipboardLinkCleaningPrefs.write(context, extras.getBoolean(LINK_CLEANING))
+                if (saved) {
+                    val app = context.applicationContext as LiteApp
+                    app.mainExecutor.execute(app::keyboardSettingsChanged)
+                }
                 Bundle().apply { putBoolean(SAVED, saved) }
             }
             ADD_DICTATION_TERM -> {
@@ -69,12 +87,18 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
         private const val READ = "read"
         private const val READ_APPEARANCE = "readAppearance"
         private const val SET_BIRD_SIDE = "setBirdSide"
+        private const val READ_LINK_CLEANING = "readLinkCleaning"
+        private const val SET_LINK_CLEANING = "setLinkCleaning"
+        private const val LINK_CLEANING = "linkCleaning"
         private const val ADD_DICTATION_TERM = "addDictationTerm"
         private const val TERM_RESULT = "termResult"
         private const val BIRD_ON_LEFT = "birdOnLeft"
         private const val SAVED = "saved"
 
         private fun uri(context: Context) = Uri.parse("content://${context.packageName}.keyboardStyles")
+
+        internal fun switches(context: Context, args: Bundle?) =
+            context.contentResolver.call(uri(context), AppSwitches.METHOD, null, args)
 
         internal fun observeAppearance(context: Context) = callbackFlow {
             val resolver = context.contentResolver
@@ -102,5 +126,12 @@ class KeyboardStyleCatalogProvider : ContentProvider() {
         internal fun setBirdOnLeft(context: Context, onLeft: Boolean): Boolean =
             context.contentResolver.call(uri(context), SET_BIRD_SIDE, null,
                 Bundle().apply { putBoolean(BIRD_ON_LEFT, onLeft) })?.getBoolean(SAVED) == true
+
+        internal fun readLinkCleaning(context: Context): Boolean? =
+            context.contentResolver.call(uri(context), READ_LINK_CLEANING, null, null)?.getBoolean(LINK_CLEANING)
+
+        internal fun setLinkCleaning(context: Context, enabled: Boolean): Boolean =
+            context.contentResolver.call(uri(context), SET_LINK_CLEANING, null,
+                Bundle().apply { putBoolean(LINK_CLEANING, enabled) })?.getBoolean(SAVED) == true
     }
 }

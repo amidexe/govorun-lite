@@ -34,6 +34,10 @@ class SwipeEncoder : AutoCloseable {
     internal fun emissions(gesture: GestureInput, letters: Int): FloatArray =
         checkNotNull(module) { "Swipe encoder is not open" }.swipeEmissions(gesture, letters)
 
+    /** A partial trace is not a finished word. Leave word ranking to the final pass. */
+    fun partialSpelling(gesture: GestureInput, alphabet: String, accepts: (String) -> Boolean): String? =
+        PartialSpelling.read(emissions(gesture, alphabet.length), alphabet, accepts)
+
     override fun close() {
         closed = true
         val loaded = module

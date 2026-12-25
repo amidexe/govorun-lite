@@ -18,6 +18,10 @@ object EditorCommands {
         val current = connection.getSurroundingText(before, after, flags)
         if (current != null && current.offset >= 0 && current.selectionStart in 0..current.text.length &&
             current.selectionEnd in 0..current.text.length) return current
+        return extractedSurrounding(connection, before, after, flags)
+    }
+
+    internal fun extractedSurrounding(connection: InputConnection, before: Int, after: Int, flags: Int = 0): SurroundingText? {
         val request = ExtractedTextRequest().apply {
             hintMaxChars = maxOf(before, after, 1)
             this.flags = flags

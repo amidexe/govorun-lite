@@ -38,6 +38,10 @@ impl Account {
                 day.style_attempts = add(day.style_attempts, value.style_attempts)?;
                 day.style_failures = add(day.style_failures, value.style_failures)?;
                 day.style_slow = add(day.style_slow, value.style_slow)?;
+                day.dictation_improvements = add(day.dictation_improvements, value.dictation_improvements)?;
+                day.text_improvements = add(day.text_improvements, value.text_improvements)?;
+                day.keyboard_dictations = add(day.keyboard_dictations, value.keyboard_dictations)?;
+                day.bird_dictations = add(day.bird_dictations, value.bird_dictations)?;
                 for (bucket, increment) in day
                     .recognition_rtf_buckets
                     .iter_mut()
@@ -154,6 +158,10 @@ impl DeviceDay {
             && self.style_attempts >= other.style_attempts
             && self.style_failures >= other.style_failures
             && self.style_slow >= other.style_slow
+            && self.dictation_improvements >= other.dictation_improvements
+            && self.text_improvements >= other.text_improvements
+            && self.keyboard_dictations >= other.keyboard_dictations
+            && self.bird_dictations >= other.bird_dictations
             && self
                 .recognition_rtf_buckets
                 .iter()
@@ -169,7 +177,10 @@ impl DeviceDay {
         counter(self.revision)?;
         counter(self.recognition_errors)?;
         counter(self.style_attempts)?; counter(self.style_failures)?; counter(self.style_slow)?;
-        if self.style_failures > self.style_attempts || self.style_slow > self.style_attempts - self.style_failures { return Err(Error::InvalidRequest); }
+        counter(self.dictation_improvements)?; counter(self.text_improvements)?;
+        counter(self.keyboard_dictations)?;
+        counter(self.bird_dictations)?;
+        if !self.valid_improvements() { return Err(Error::InvalidRequest); }
         for value in &self.recognition_rtf_buckets {
             counter(*value)?;
         }

@@ -36,6 +36,11 @@ class EnglishSwipeEngine @JvmOverloads @Throws(IOException::class) constructor(
 
     fun wordCount() = words.size()
 
+    fun exactSpelling(word: String): String? {
+        check(!closed) { "Swipe engine closed" }
+        return words.find(word).takeIf { it >= 0 }?.let(words::word)
+    }
+
     fun warmup() {
         val letters = GestureInput.ENGLISH_ALPHABET.length
         beam.run(encoder.emissions(GestureInput.warmup(letters), letters), SCORING, PRUNING)

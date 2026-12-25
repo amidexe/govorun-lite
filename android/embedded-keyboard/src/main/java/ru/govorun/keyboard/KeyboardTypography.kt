@@ -6,12 +6,13 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.Rect
 import kotlin.math.min
+import ru.govorun.keyboard.ui.digitLabel
 
-/** Shared bundled typeface and uniform sizing; never condense individual glyphs. */
+/** Uniform key label sizing; never condense individual glyphs. */
 object KeyboardTypography {
+    const val PANEL_LABEL_SP = 14f
     const val WEIGHT = "keyboard_font_weight"
     val weights = listOf(400, 500, 600)
-    private var family: Typeface? = null
     private val faces = mutableMapOf<Int, Typeface>()
     fun weight(context: Context) = Appearance.prefs(context).getInt(WEIGHT, 400).takeIf { it in weights } ?: 400
     fun weightLabel(weight: Int) = when (weight) { 500 -> "Среднее"; 600 -> "Полужирное"; else -> "Обычное" }
@@ -20,10 +21,8 @@ object KeyboardTypography {
         (context.applicationContext as? EmbeddedVoiceProvider)?.keyboardStatusTypeface(context) ?: Typeface.DEFAULT
 
     @Synchronized fun typeface(context: Context): Typeface {
-        val base = interfaceTypeface(context)
-        if (family != base) { family = base; faces.clear() }
         val selected = weight(context)
-        return faces.getOrPut(selected) { Typeface.create(base, selected, false) }
+        return faces.getOrPut(selected) { Typeface.create(Typeface.DEFAULT, selected, false) }
     }
 
     /** A shared baseline per letter case; accents and descenders retain their natural position. */
@@ -54,11 +53,16 @@ object KeyboardTypography {
 
     /** One lining/tabular size for the entire digit grid, including narrow keys and large text. */
     fun digits(paint: Paint, keys: List<KeyArea>, requested: Float, unit: Float): Float {
-        val digits = keys.filter { it.value.length == 1 && it.value[0] in '0'..'9' }
-        if (digits.isEmpty()) return requested
-        return fit(paint, digits.map { it.value }, requested,
-            digits.minOf { it.rect.width() } - 4f * unit,
-            digits.minOf { it.rect.height() } - 4f * unit)
+        val labels = ArrayList<String>(10)
+        var width = Float.MAX_VALUE
+        var height = Float.MAX_VALUE
+        for (key in keys) {
+            val label = key.value.digitLabel() ?: continue
+            labels.add(label)
+            width = minOf(width, key.rect.width())
+            height = minOf(height, key.rect.height())
+        }
+        return fit(paint, labels, requested, width - 4f * unit, height - 4f * unit)
     }
 
     fun letters(paint: Paint, keys: List<KeyArea>, upper: Boolean, requested: Float, unit: Float,

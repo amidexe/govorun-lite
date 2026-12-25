@@ -24,7 +24,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Prevent third-party overlays above the explicit API authorization UI. -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
-    <uses-feature android:name="android.hardware.microphone" android:required="true" />
+    <!-- Dictation needs audio input. Typing and keyboard setup work without it. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Needed to enumerate launcher apps for the app filter screen.
          More targeted than QUERY_ALL_PACKAGES — only grants visibility
@@ -44,7 +45,11 @@
 
     <application
         android:name="${govorunApplicationClass}"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:backupAgent=".transfer.SettingsBackupAgent"
+        android:fullBackupOnly="true"
+        android:fullBackupContent="@xml/settings_backup"
+        android:dataExtractionRules="@xml/settings_extraction"
         android:icon="@mipmap/ic_launcher"
         android:label="${govorunAppLabel}"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -75,6 +80,19 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/share_paths" />
         </provider>
+
+        <activity
+            android:name=".ui.TypingGameActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity" />
+
+        <activity
+            android:name=".ui.KeyboardMicrophoneActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
             android:name=".ui.OnboardingActivity"

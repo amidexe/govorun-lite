@@ -67,6 +67,10 @@ class VadRecorder(private val context: Context) {
 
         private fun buildVad(context: Context, minSilenceSeconds: Float,
             minSpeechSeconds: Float = 0.25f, threshold: Float = 0.5f): Vad {
+            // The native loader terminates the process when the bundled asset is missing.
+            context.assets.open(VAD_MODEL_ASSET).use { model ->
+                check(model.read() >= 0) { "Empty bundled voice activity model" }
+            }
             val sileroConfig = SileroVadModelConfig(
                 model = VAD_MODEL_ASSET,
                 threshold = threshold,
@@ -92,8 +96,11 @@ class VadRecorder(private val context: Context) {
     private var recognitionLease: RecognitionSessionArbiter.Lease? = null
     private var job: Job? = null
     @Volatile private var microphone: MicrophoneCapture? = null
+    internal val bluetoothInput get() = microphone?.bluetoothInput == true
     internal val firstAcceptedPcm get() = microphone?.firstAcceptedPcm
     @Volatile private var stopRequested = false
+    @Volatile internal var inputLevel = 0f
+        private set
     // Explicit cancel differs from stop: stop flushes and delivers the tail,
     // cancel releases the microphone but discards every queued or in-flight
     // result. This is required by the tap-to-confirm overlay's cross button.
@@ -119,6 +126,7 @@ class VadRecorder(private val context: Context) {
         minSilenceSeconds: Float = Prefs.getPauseLengthSeconds(context, atEnd = true),
         preparedCapture: MicrophoneCapture? = null,
         onSilentCapture: (() -> Unit)? = null,
+        measureInputLevel: Boolean = false,
     ) {
         if (isActive) { preparedCapture?.discard(scope); return }
         val lease = RecognitionSessionCoordinator.process.acquirePrimary() ?: run { preparedCapture?.discard(scope); return }
@@ -126,10 +134,13 @@ class VadRecorder(private val context: Context) {
         isActive = true
         stopRequested = false
         discardOutput = false
+        inputLevel = 0f
 
         val input = preparedCapture ?: MicrophoneCapture.open(context, scope)
         if (input == null) { isActive = false; releaseRecognitionLease(); return }
         microphone = input
+        // Pointer-down can prepare a microphone for a gesture that never becomes dictation.
+        input.confirm(context)
         val windowBytes = VAD_WINDOW_SIZE * 2
         Log.i(TAG, "VAD recording started (mic capturing)")
 
@@ -178,7 +189,7 @@ class VadRecorder(private val context: Context) {
 
                 try {
                     for (pcmWindow in capture.frames) {
-
+                        if (measureInputLevel) inputLevel = pcmRecordingLevel(pcmWindow)
                         capturedBytes += pcmWindow.size
                         if (!receivedSignal) receivedSignal = hasMicrophoneSignal(pcmWindow)
                         // The shared native VAD: accepting a window and reading its segments stay in one critical section.
@@ -191,6 +202,7 @@ class VadRecorder(private val context: Context) {
                         if (pcmWindow.size < windowBytes) break
                     }
                 } finally {
+                    inputLevel = 0f
                     // The microphone is done; riding streams hear it now, not after recognition.
                     RecognitionSessionCoordinator.process.endPrimaryCapture(lease)
                     onRecordingDuration(capturedBytes * 1000L / (SAMPLE_RATE * 2))

@@ -21,6 +21,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -28,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogWindowProvider
 import com.govorun.lite.R
+import com.govorun.lite.network.NetworkRefusal
+import com.govorun.lite.ui.noticeText
 import com.govorun.lite.ui.design.GovorunTheme
 import com.product.ui.ProductModalSheet
 import com.product.ui.ProductTextStyleItem
@@ -40,6 +43,7 @@ internal fun ManualTextEditPanel(
     session: ManualTextEditSession,
     shared: Boolean,
     close: () -> Unit,
+    openNetwork: (NetworkRefusal) -> Unit,
     openSettings: () -> Unit,
 ) = GovorunTheme {
     if (shared) {
@@ -48,14 +52,14 @@ internal fun ManualTextEditPanel(
             SideEffect { sheetWindow?.isNavigationBarContrastEnforced = false }
             if (session.available && session.eligibleLength && session.shareStyles.isNotEmpty()) {
                 SharedTextActions(session, close)
-            } else SelectionStyleMenu(session, true, close, openSettings)
+            } else SelectionStyleMenu(session, true, close, openNetwork, openSettings)
         }
     } else {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(ProductTokens.Radius.Lg),
         ) {
-            EditPanelContent(session, close, openSettings)
+            EditPanelContent(session, close, openNetwork, openSettings)
         }
     }
 }
@@ -64,11 +68,12 @@ internal fun ManualTextEditPanel(
 private fun EditPanelContent(
     session: ManualTextEditSession,
     close: () -> Unit,
+    openNetwork: (NetworkRefusal) -> Unit,
     openSettings: () -> Unit,
 ) {
     val preview = session.preview
     if (preview == null && !session.busy) {
-        SelectionStyleMenu(session, false, close, openSettings)
+        SelectionStyleMenu(session, false, close, openNetwork, openSettings)
         return
     }
     val scroll = rememberScrollState()
@@ -119,24 +124,32 @@ private fun EditPanelContent(
 }
 
 @Composable
-private fun SelectionStyleMenu(session: ManualTextEditSession, shared: Boolean, close: () -> Unit, openSettings: () -> Unit) {
+private fun SelectionStyleMenu(
+    session: ManualTextEditSession,
+    shared: Boolean,
+    close: () -> Unit,
+    openNetwork: (NetworkRefusal) -> Unit,
+    openSettings: () -> Unit,
+) {
     val title = if (shared || session.tooShort) null else stringResource(R.string.manual_edit_title)
+    val refusal = session.networkRefusal.takeIf { session.eligibleLength }
     val canChoose = session.eligibleLength && session.available
     val explanation = when {
         session.tooShort -> pluralStringResource(com.product.ui.R.plurals.text_edit_minimum, session.minimum, session.minimum)
         !session.eligibleLength -> stringResource(R.string.manual_edit_too_long, session.maximum)
+        refusal != null -> refusal.noticeText(LocalContext.current)
         !session.available -> stringResource(R.string.manual_edit_unavailable)
         shared -> null
         session.usesOwnServer -> stringResource(R.string.manual_edit_send_own)
         else -> stringResource(R.string.manual_edit_send_official)
     }
-    val notice = session.notice?.let { stringResource(it) }?.takeUnless { it == explanation }
+    val notice = session.notice.takeIf { refusal == null }?.let { stringResource(it) }?.takeUnless { it == explanation }
     val subtitle = listOfNotNull(notice, explanation).joinToString("\n")
     val spelling = stringResource(R.string.manual_edit_spelling)
     val settings = stringResource(R.string.manual_edit_settings)
     val closeLabel = stringResource(R.string.manual_edit_close)
     val colors = MaterialTheme.colorScheme
-    key(session, subtitle, canChoose, colors) {
+    key(session, subtitle, canChoose, refusal, colors) {
         AndroidView(modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp), factory = { context ->
             val styles = if (canChoose) session.styles.map { style ->
                 ProductTextStyleItem(style.name, { session.choose(style) }, detail = spelling.takeIf { !shared && style.fixesErrors })
@@ -146,6 +159,7 @@ private fun SelectionStyleMenu(session: ManualTextEditSession, shared: Boolean, 
             productTextStyleMenu(
                 context, title, subtitle, actions,
                 colors.onSurface.toArgb(), colors.onSurfaceVariant.toArgb(), colors.onSurface.copy(alpha = .12f).toArgb(),
+                onSubtitleClick = refusal?.let { { openNetwork(it) } },
             ).apply { layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT) }
         })
     }

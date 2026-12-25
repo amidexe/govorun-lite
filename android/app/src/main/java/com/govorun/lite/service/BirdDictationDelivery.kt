@@ -36,11 +36,14 @@ internal class BirdDictationDelivery(
     private var discarded = false
     private var releaseTime: Long? = null
     private var targetFailureReported = false
+    private val clipboardOnly = clipboard?.clipboardOnly == true
     private val marker = StreamingVoiceMarker(VoiceMarkerPrefs.deliveryMarker(service))
     private val transcript = TranscriptDeliverySession(
-        mode != BubbleOverlayController.RecordingUiMode.LEGACY || style?.enabled == true,
+        clipboardOnly || clipboard?.usesClipboardPaste == true ||
+            mode != BubbleOverlayController.RecordingUiMode.LEGACY || style?.enabled == true,
     )
     val deferred get() = transcript.deferred
+    val canCountDictation get() = !discarded && (sourceInfo != null || clipboardOnly && clipboard?.canCopy() == true)
     private val prefix = StringBuilder()
     private var finalCaret: Pair<Int, Int>? = null
     private var textAtRelease: String? = null
@@ -109,7 +112,7 @@ internal class BirdDictationDelivery(
         val current = currentTarget()
         // Once a fragment is missing, keep the rest together so later pauses
         // cannot insert text ahead of the part waiting in the clipboard.
-        val recovering = clipboard?.hasPending == true
+        val recovering = clipboard?.hasUninsertedTail == true
         val inserted = !recovering && current != null && !current.password && !invalid &&
             (releaseTime == null || destination?.matches(current) == true) && paste(chunk, current)
         if (canRemember() && current?.allowsProcessing != false) {
@@ -117,21 +120,20 @@ internal class BirdDictationDelivery(
             prefix.append(chunk)
             LastDictation.remember(service, prefix.toString())
         }
-        if (!inserted) {
-            failedTarget()
-            if (recoverOnFailure || recovering) clipboard?.enqueue(chunk)
-        }
+        if (!inserted) failedTarget()
+        clipboard?.record(chunk, inserted, recoverOnFailure || recovering)
     }
 
     private fun insertFinal(value: String): Boolean {
         if (discarded) return false
+        if (clipboardOnly) return clipboard?.copyResult(value) == true
         val current = currentTarget()
         val target = destination
         val inserted = !invalid && current != null && !current.password && target != null &&
             target.matches(current) && (!target.allowsProcessing || current.allowsProcessing) &&
             (target.node == null || current.node?.text?.toString() == textAtRelease) &&
             (finalCaret == null || finalCaret == caret(current.node)) && paste(value, current)
-        if (!inserted) clipboard?.enqueue(value)
+        clipboard?.record(value, inserted)
         return inserted
     }
 
@@ -144,7 +146,8 @@ internal class BirdDictationDelivery(
                 val current = currentTarget()
                 val targetUnavailable = invalid || current == null || current.password ||
                     destination?.matches(current) != true
-                if (targetUnavailable) {
+                if (clipboardOnly && clipboard?.canCopy() != true) return
+                if (targetUnavailable && !clipboardOnly) {
                     failedTarget()
                     if (clipboard?.canCopy() != true) {
                         if (canRemember()) {
@@ -154,7 +157,7 @@ internal class BirdDictationDelivery(
                         return
                     }
                 }
-                val improve = !targetUnavailable && current != null && current.allowsProcessing &&
+                val improve = !targetUnavailable && current.allowsProcessing &&
                     destinationStyle?.takeIf { it.enabled }
                         ?.let { it == BirdRecordingStyle.start(service, current.info, held) } == true
                 transcript.deliver {

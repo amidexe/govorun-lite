@@ -17,10 +17,11 @@ internal fun TypedLexicon.uniqueAdjacentWord(raw: String, taps: List<List<TypedL
     if (!search.complete || search.hits.size >= 24) return null
     var winner: Int? = null
     for (hit in search.hits) {
-        val word = word(hit.id)
-        if (hit.distance != 1 || word.length != raw.length) continue
-        val index = raw.indices.singleOrNull { raw[it] != word[it].lowercaseChar() } ?: continue
-        if (adjacentKeys(raw[index], word[index].lowercaseChar()) != true) continue
+        if (hit.distance != 1 || characterCount(hit.id) != raw.length) continue
+        // Both spellings of the dotted vowel use the same physical key.
+        val key = TypedLexicon.key(word(hit.id))
+        val index = raw.indices.singleOrNull { raw[it] != key[it] } ?: continue
+        if (adjacentKeys(raw[index], key[index]) != true) continue
         if (taps[index].none { it.letter.lowercaseChar() == raw[index] }) return null
         if (winner != null) return null
         winner = hit.id
@@ -45,6 +46,28 @@ internal fun TypedLexicon.singleNeighborEnding(raw: String, taps: List<TypedLexi
         winner = id
     }
     return winner?.takeIf { frequency(it) >= MIN_ATTESTED_EDGE_COUNT && word(it).all(Char::isLowerCase) }
+}
+
+/** Avoid dropping a deliberate initial from a name. Keep the usual typo paths
+ * for a duplicated key, a swap, an omitted key and an adjacent extra tap. */
+internal fun TypedLexicon.allowsEnglishInitialEdit(
+    typed: String, proposed: String, firstNeighbor: Char?,
+): Boolean {
+    if (typed.length < 4 || proposed.isEmpty()) return true
+    val from = typed.first().lowercaseChar()
+    val to = proposed.first().lowercaseChar()
+    if (from == to || firstNeighbor?.lowercaseChar() == to) return true
+    if (typed.length < proposed.length) return proposed.endsWith(typed, ignoreCase = true)
+    if (typed.length > proposed.length) {
+        return typed.length == proposed.length + 1 && typed.first().isLowerCase() &&
+            horizontalNeighborDirection(from, to) != null && typed.endsWith(proposed, ignoreCase = true)
+    }
+    if (typed[1].lowercaseChar() == to && proposed[1].lowercaseChar() == from &&
+        typed.regionMatches(2, proposed, 2, typed.length - 2, ignoreCase = true)) return true
+    if (adjacentKeys(from, to) == true) return true
+    // A distant first-key substitution is weak evidence when the letters already
+    // formed a dictionary prefix right up to the final tap.
+    return typed.first().isLowerCase() && prefixIds(typed.dropLast(1)).isEmpty()
 }
 
 private data class NearbyKey(val position: Int, val letter: Char, val cost: Double)

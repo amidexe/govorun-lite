@@ -7,8 +7,7 @@ const NEGATIVE: f64 = f64::NEG_INFINITY;
 const MAX_WORD_LENGTH: usize = 32;
 const SHARED_PREFIX_MIN_WORDS: usize = 1024;
 
-/// Sum the probabilities of all CTC alignments for each supplied word.
-pub fn score(emissions: &[f32], labels: &[i32], offsets: &[i32]) -> Result<Vec<f64>, &'static str> {
+fn validate(emissions: &[f32], labels: &[i32], offsets: &[i32]) -> Result<usize, &'static str> {
     let classes = match emissions.len() {
         864 => 27,
         1024 => 32,
@@ -33,6 +32,12 @@ pub fn score(emissions: &[f32], labels: &[i32], offsets: &[i32]) -> Result<Vec<f
         return Err("Invalid CTC targets or emissions");
     }
 
+    Ok(classes)
+}
+
+/// Sum the probabilities of all CTC alignments for each supplied word.
+pub fn score(emissions: &[f32], labels: &[i32], offsets: &[i32]) -> Result<Vec<f64>, &'static str> {
+    let classes = validate(emissions, labels, offsets)?;
     let targets: Vec<_> = offsets
         .windows(2)
         .map(|pair| &labels[pair[0] as usize..pair[1] as usize])
@@ -47,7 +52,82 @@ pub fn score(emissions: &[f32], labels: &[i32], offsets: &[i32]) -> Result<Vec<f
     }
 }
 
-fn score_word(emissions: &[f32], classes: usize, word: &[i32]) -> f64 {
+/// Score a small set of possible routes. Each frame has at most unit
+/// probability per symbol and there are only 32 frames. Even summing three
+/// transitions at every step cannot overflow an f64. Convert the matrix
+/// once, instead of evaluating log-add in every state of every word.
+#[cfg(feature = "android-jni")]
+pub(crate) fn score_routes(
+    emissions: &[f32],
+    labels: &[i32],
+    offsets: &[i32],
+) -> Result<Vec<f64>, &'static str> {
+    if !(4..=86).contains(&offsets.len()) || emissions.iter().any(|&v| v > 0.) {
+        return score(emissions, labels, offsets);
+    }
+    let classes = validate(emissions, labels, offsets)?;
+    let probabilities: Vec<_> = emissions.iter().map(|&v| f64::from(v).exp()).collect();
+    Ok(offsets
+        .windows(2)
+        .map(|pair| {
+            let word = &labels[pair[0] as usize..pair[1] as usize];
+            let p = route_probability(&probabilities, classes, word);
+            // Keep the log-space reference for very small probabilities,
+            // underflow, and alignments that cannot fit in 32 frames.
+            if p >= 1e-200 {
+                p.ln()
+            } else {
+                score_word(emissions, classes, word)
+            }
+        })
+        .collect())
+}
+
+#[cfg(feature = "android-jni")]
+fn route_probability(emissions: &[f64], classes: usize, word: &[i32]) -> f64 {
+    let mut states = [State {
+        emit: 0.,
+        blank: 0.,
+    }; MAX_WORD_LENGTH];
+    let mut empty = 1.;
+    for (t, row) in emissions.chunks_exact(classes).enumerate() {
+        let space = row[classes - 1];
+        let mut previous = State {
+            emit: 0.,
+            blank: empty,
+        };
+        empty *= space;
+        let mut prev_letter = -1;
+        for (state, &letter) in states.iter_mut().zip(word).take(t + 1) {
+            let old = *state;
+            // Equal consecutive letters require a blank between them.
+            let enter = previous.blank
+                + if letter == prev_letter {
+                    0.
+                } else {
+                    previous.emit
+                };
+            state.emit = (old.emit + enter) * row[letter as usize];
+            state.blank = (old.emit + old.blank) * space;
+            previous = old;
+            prev_letter = letter;
+        }
+    }
+    if word.is_empty() {
+        empty
+    } else {
+        let last = states[word.len() - 1];
+        last.blank + last.emit
+    }
+}
+
+/// Inputs have already been checked by the batch or route decoder. A single
+/// alignment does not need the batch's offsets or heap allocations.
+pub(crate) fn score_word(emissions: &[f32], classes: usize, word: &[i32]) -> f64 {
+    debug_assert!((classes == 27 || classes == 32) && emissions.len() == 32 * classes);
+    debug_assert!(
+        word.len() <= MAX_WORD_LENGTH && word.iter().all(|l| (*l as usize) < classes - 1)
+    );
     let frames = emissions.len() / classes;
     let minimum = word.len() + word.windows(2).filter(|pair| pair[0] == pair[1]).count();
     if minimum > frames {

@@ -23,7 +23,12 @@ internal class MissingSpaceLexicon(lexicon: String) {
         }
     }
 
+    private val oneLetterWords = rows.values.mapNotNull { candidate ->
+        candidate.text.first().takeIf { candidate.text[1] == ' ' }
+    }.toSet()
+
     fun candidate(raw: String): Candidate? = rows[raw]
+    fun supportsInitial(letter: Char): Boolean = letter in oneLetterWords
 
     companion object {
         private const val MAX_BYTES = 512 * 1024

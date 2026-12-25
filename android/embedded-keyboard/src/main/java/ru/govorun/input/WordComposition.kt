@@ -9,11 +9,16 @@ import android.view.inputmethod.SurroundingText
 
 /** Tracks ordinary taps and the last suggestion verified at the same editor caret. */
 class WordComposition {
-    internal data class WordHistory(val words: List<String> = emptyList(), val adjacent: Boolean = false)
+    internal data class WordHistory(val words: List<String> = emptyList(), val adjacent: Boolean = false,
+        val afterComma: Boolean = false)
     private data class Owner(val connection: InputConnection, val end: Int, val fresh: Boolean = false,
         val history: WordHistory = WordHistory(), val afterBackspace: Boolean = false,
-        val clearRight: Boolean = false, val rapidFrom: Int? = null, val followsCommittedSpace: Boolean = false)
-    private data class Cursor(val before: String, val position: Int, val selected: Boolean, val clearRight: Boolean)
+        val clearLeft: Boolean = false, val clearRight: Boolean = false, val rapidFrom: Int? = null, val followsCommittedSpace: Boolean = false)
+    private data class Cursor(val before: String, val position: Int, val right: Int, val clearRight: Boolean) {
+        val selected get() = position != right
+    }
+    private data class Collapse(val left: Int, val right: Int, val to: Int)
+    private var pendingCollapse: Collapse? = null
     private val word = StringBuilder()
     private val expected = AospCursorState()
     private var owner: Owner? = null
@@ -59,17 +64,43 @@ class WordComposition {
         if (end != before.selectionStart || end != before.text.length || before.text.lastOrNull()?.isLetter() != true) return
         val caret = before.offset + end + 1
         val next = Owner(connection, caret, fresh = true, history = previousWords(before.text, before.offset > 0),
-            clearRight = true, followsCommittedSpace = true)
+            clearLeft = true, clearRight = true, followsCommittedSpace = true)
         afterSpace = SpaceBoundary(next, tapTime)
         expected.expect(caret, caret)
     }
 
     internal fun spaceTapTime(connection: InputConnection) =
         afterSpace?.takeIf { it.owner.connection === connection }?.tapTime
+
+    /** A single Backspace may undo our own separator. Never adopt text supplied by an editor. */
+    internal fun deleteCommittedSpace(connection: InputConnection, typed: String, history: WordHistory): Boolean? {
+        val space = afterSpace?.owner ?: return null
+        afterSpace = null
+        if (space.connection !== connection || owner != null || typed.isEmpty()) return null
+        val cursor = cursor(connection) ?: return null
+        if (cursor.selected || !cursor.clearRight || cursor.position != space.end ||
+            !cursor.before.endsWith("$typed ")) return null
+        val prefix = cursor.before.dropLast(typed.length + 1)
+        if (cursor.position != typed.length + 1 && prefix.lastOrNull()?.isWhitespace() != true ||
+            previousWords(prefix, cursor.position > cursor.before.length) != history) return null
+        if (!connection.deleteSurroundingText(1, 0)) return false
+        word.append(typed)
+        owner = Owner(connection, space.end - 1, fresh = true, history = history, afterBackspace = true,
+            clearLeft = true, clearRight = true)
+        pendingCollapse = Collapse(space.end, space.end, space.end - 1)
+        expected.expect(space.end - 1, space.end - 1)
+        return true
+    }
+
     private var confirmedCaret = false
     internal val ownsWord get() = owner != null
     internal fun ownsWord(connection: InputConnection) = owner?.connection === connection
     internal fun ownedCaret(connection: InputConnection): Int? = owner?.takeIf { it.connection === connection }?.end
+
+    /** Reuse the known word boundaries without a synchronous editor read on DOWN. */
+    internal fun ownsIsolatedPrefix(connection: InputConnection, typed: CharSequence): Boolean =
+        owner?.let { it.connection === connection && it.fresh && it.clearLeft && it.clearRight &&
+            !it.afterBackspace && word.contentEquals(typed) } == true
 
     internal fun confirmedFreshPrefix(connection: InputConnection): String? =
         if (confirmedCaret && owner?.let { it.fresh && it.connection === connection } == true) word.toString() else null
@@ -133,6 +164,7 @@ class WordComposition {
         comma = null
         confirmedCaret = false
         expected.reset()
+        pendingCollapse = null
         expected.expect(cursor.position, cursor.position)
         return true
     }
@@ -147,7 +179,7 @@ class WordComposition {
     }
 
     internal fun typeInBatch(connection: InputConnection, text: String, enabled: Boolean,
-        beforeEdit: SurroundingText? = null): Boolean {
+        beforeEdit: SurroundingText? = null, spaceBefore: Boolean = false): Boolean {
         offered = null
         val letters = text.isNotEmpty() && text.codePoints().allMatch(Character::isLetter)
         val current = owner
@@ -155,10 +187,13 @@ class WordComposition {
         val cursor = when {
             !enabled -> null
             beforeEdit != null -> cursor(connection, beforeEdit)
-            letters && confirmedCaret && current?.connection === connection -> Cursor(word.toString(), current.end, false, current.clearRight)
+            letters && confirmedCaret && current?.connection === connection -> Cursor(word.toString(), current.end, current.end, current.clearRight)
             else -> cursor(connection)
         }
-        if (cursor == null || cursor.selected || !letters) {
+        // Replacing a whole selection starts a new word. A partial selection still edits existing text.
+        val replacing = cursor?.selected == true && cursor.clearRight && text.length == 1 &&
+            (cursor.position == 0 || cursor.before.lastOrNull()?.isWhitespace() == true)
+        if (cursor == null || cursor.selected && !replacing || !letters) {
             if (!finish(connection)) return false
             val accepted = connection.commitText(text, 1)
             if (accepted && enabled && cursor != null && !cursor.selected) {
@@ -171,14 +206,15 @@ class WordComposition {
         }
         val spacing = comma
         comma = null
-        if (spacing?.connection === connection && spacing.end == cursor.position && cursor.before.endsWith(',')) {
+        if (!cursor.selected && (spaceBefore || spacing?.connection === connection &&
+                spacing.end == cursor.position && cursor.before.endsWith(','))) {
             if (!finish(connection)) return false
             val accepted = connection.commitText(" $text", 1)
             if (accepted) reopenInBatch(connection, fresh = true)
             return accepted
         }
         val previous = word.toString()
-        val continuing = current?.connection === connection && current.end == cursor.position &&
+        val continuing = !cursor.selected && current?.connection === connection && current.end == cursor.position &&
             cursor.before.endsWith(previous)
         var fresh = current?.fresh == true && continuing
         if (!continuing) {
@@ -194,7 +230,11 @@ class WordComposition {
             word.append(text)
             val history = if (continuing) current?.history ?: WordHistory()
                 else if (fresh) previousWords(cursor.before, cursor.position > cursor.before.length) else WordHistory()
-            owner = Owner(connection, cursor.position + text.length, fresh, history, clearRight = cursor.clearRight)
+            val clearLeft = if (continuing) current?.clearLeft == true else
+                cursor.position == 0 || cursor.before.lastOrNull()?.isWhitespace() == true
+            owner = Owner(connection, cursor.position + text.length, fresh, history,
+                clearLeft = clearLeft, clearRight = cursor.clearRight)
+            if (replacing) pendingCollapse = Collapse(cursor.position, cursor.right, cursor.position + text.length)
             expected.expect(cursor.position + text.length, cursor.position + text.length)
         }
         else {
@@ -219,7 +259,9 @@ class WordComposition {
             if (accepted) {
                 word.setLength(nextLength)
                 val end = cursor.position - removed
-                owner = current.copy(end = end, afterBackspace = true, rapidFrom = null); expected.expect(end, end)
+                owner = current.copy(end = end, afterBackspace = true, rapidFrom = null)
+                pendingCollapse = Collapse(cursor.position, cursor.position, end)
+                expected.expect(end, end)
             }
             if (!accepted || word.isEmpty()) finish(connection)
             accepted
@@ -271,7 +313,7 @@ class WordComposition {
 
     internal fun correct(connection: InputConnection, delimiter: String, lengths: IntRange,
         beforeEdit: SurroundingText? = null, rangeAllowed: (CharSequence, Int, Int) -> Boolean = { _, _, _ -> true }, replacement: (String, WordHistory) -> String?): Correction? {
-        val current = owner?.takeIf { it.connection === connection && it.fresh } ?: return null
+        val current = owner?.takeIf { it.connection === connection && it.fresh && !it.afterBackspace } ?: return null
         if (word.length !in lengths) return null
         val original = word.toString()
         val live = beforeEdit ?: EditorCommands.surrounding(connection, LOOKBACK, 1)
@@ -314,6 +356,7 @@ class WordComposition {
         confirmedCaret = false
         comma = null
         word.setLength(0)
+        pendingCollapse = null
         expected.reset()
         return previous?.connection !== connection || connection == null || connection.finishComposingText()
     }
@@ -325,11 +368,27 @@ class WordComposition {
         afterSpace?.let { if (it.owner.connection !== connection || !delayed) afterSpace = null }
         val previous = owner ?: return false
         val acknowledged = previous.connection === connection && delayed && start == previous.end && end == previous.end
+        // A deletion or selection replacement can be reported after a subsequent letter.
+        // That reversal is outside the normal monotone cursor range. Verify the actual field
+        // before consuming one stale callback, even when its coordinates match our edit.
+        val collapse = pendingCollapse
+        if (collapse != null && previous.connection === connection && start == end &&
+            composingStart == -1 && composingEnd == -1 &&
+            minOf(oldStart, oldEnd) == collapse.left && maxOf(oldStart, oldEnd) == collapse.right &&
+            end in collapse.to until previous.end) {
+            pendingCollapse = null
+            val live = cursor(previous.connection)
+            if (live != null && !live.selected && live.position == previous.end && live.clearRight &&
+                live.before.endsWith(word)) return true
+            finish(connection)
+            return false
+        }
         if (previous.connection !== connection || !delayed || offered != null && !acknowledged) {
             finish(connection)
             return false
         }
         if (acknowledged) {
+            pendingCollapse = null
             confirmedCaret = previous.rapidFrom == null && composingStart == -1 && composingEnd == -1
             if (composingStart >= 0 || composingEnd >= 0) offered = null
         }
@@ -350,9 +409,10 @@ class WordComposition {
 
     private fun cursor(connection: InputConnection, beforeEdit: SurroundingText? = null): Cursor? {
         val snapshot = beforeEdit ?: EditorCommands.surrounding(connection, LOOKBACK, 1) ?: return null
-        return Cursor(snapshot.text.take(snapshot.selectionStart).takeLast(LOOKBACK).toString(),
-            snapshot.offset + snapshot.selectionStart, snapshot.selectionStart != snapshot.selectionEnd,
-            snapshot.text.getOrNull(snapshot.selectionEnd)?.isWhitespace() != false)
+        val left = minOf(snapshot.selectionStart, snapshot.selectionEnd)
+        val right = maxOf(snapshot.selectionStart, snapshot.selectionEnd)
+        return Cursor(snapshot.text.subSequence((left - LOOKBACK).coerceAtLeast(0), left).toString(),
+            snapshot.offset + left, snapshot.offset + right, snapshot.text.getOrNull(right)?.isWhitespace() != false)
     }
 
     companion object {
@@ -364,7 +424,8 @@ class WordComposition {
             val words = historyWords.findAll(before, boundary + 1)
                 .filterNot { clipped && boundary < 0 && it.range.first == 0 }
                 .map { it.value }.toList().takeLast(2)
-            return WordHistory(words, before.lastOrNull { !it.isWhitespace() }?.isLetter() == true)
+            val previous = before.lastOrNull { !it.isWhitespace() }
+            return WordHistory(words, previous?.isLetter() == true, previous == ',')
         }
 
         /** Use Android's composing replacement atomically, never delete the original first. */

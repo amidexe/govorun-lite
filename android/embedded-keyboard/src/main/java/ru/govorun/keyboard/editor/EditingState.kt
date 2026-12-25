@@ -17,15 +17,19 @@ internal class EditingState {
         clearTypingOffer()
     }
 
+    fun forgetInput() {
+        typedCaret = null
+        typedCharacters = 0
+    }
+
     fun clearTypingOffer(): Boolean {
         val wasShown = paragraphCaret != null
         paragraphCaret = null
-        typedCaret = null
-        typedCharacters = 0
+        forgetInput()
         return wasShown
     }
 
-    fun observeSelection(start: Int, end: Int, liveRange: () -> Pair<Int, Int>?): Boolean {
+    fun observeSelection(start: Int, end: Int, deferCaretChange: Boolean = false, liveRange: () -> Pair<Int, Int>?): Boolean {
         val next = if (start >= 0 && end >= 0 && start != end) start to end else null
         if (next != null && typedCaret != null) {
             val live = liveRange()
@@ -34,6 +38,7 @@ internal class EditingState {
         val changed = selection != next
         selection = next
         if (next != null) clearTypingOffer()
+        else if (!deferCaretChange && paragraphCaret != null && start != paragraphCaret) return showParagraph(null)
         return changed
     }
 
@@ -49,15 +54,16 @@ internal class EditingState {
     }
 
     fun recordTypedEdit(delta: Int, caret: Int?): Boolean {
-        if (caret == null) return clearTypingOffer()
         typedCharacters = (typedCharacters + delta).coerceAtLeast(0)
         typedCaret = caret.takeIf { hasManualInput }
-        return false
+        // Keep the offer anchored through our own edits. The idle snapshot rechecks the
+        // trimmed paragraph length, including after corrections, completions and deletes.
+        return paragraphCaret != null && showParagraph(caret?.takeIf { it > 0 })
     }
 
     fun showParagraph(caret: Int?): Boolean {
-        if (paragraphCaret == caret) return false
+        val visibilityChanged = (paragraphCaret == null) != (caret == null)
         paragraphCaret = caret
-        return true
+        return visibilityChanged
     }
 }

@@ -1,4 +1,5 @@
 [package]
+build = "src/build.rs"
 name = "govorun-swipe-decoder"
 version = "0.1.0"
 edition = "2021"

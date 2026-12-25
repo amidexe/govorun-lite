@@ -58,6 +58,7 @@ import com.govorun.lite.overlay.BUBBLE_ICON_DP
 import com.govorun.lite.stylization.ManualTextStyles
 import com.govorun.lite.util.Prefs
 import com.govorun.lite.ui.StylizationActivity
+import com.govorun.lite.ui.SettingsActivity
 import com.govorun.lite.ui.textedit.ManualTextEditPanel
 import com.govorun.lite.ui.textedit.ManualTextEditSession
 import com.product.ui.ProductTokens
@@ -213,7 +214,10 @@ internal class SelectionEditOverlay(
         session = active
         sheet = create(menu.window, service.getString(R.string.manual_edit_title)) {
             Box(Modifier.heightIn(max = (menu.height / service.resources.displayMetrics.density).dp)) {
-                ManualTextEditPanel(active, shared = false, close = { closeSheet() }) {
+                ManualTextEditPanel(
+                    active, shared = false, close = { closeSheet() },
+                    openNetwork = { refusal -> closeSheet(); SettingsActivity.openNetwork(service, refusal) },
+                ) {
                     closeSheet()
                     service.startActivity(Intent(service, StylizationActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }

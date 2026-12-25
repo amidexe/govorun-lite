@@ -100,7 +100,9 @@ internal fun HomeScreen(
     homeState.SaveableStateProvider("home") {
         val consentVisible = hasInlineStylizationConsent()
         val productsNotice = if (state.newProducts) "Есть новый продукт" else null
-        HomeDrawerLayout(state.account, network, onEvent, openNetworkRequest, productsNotice) { openDrawer ->
+        HomeDrawerLayout(state.account, network, onEvent, openNetworkRequest, productsNotice,
+            showTypingGame = state.showTypingGame,
+        ) { openDrawer ->
             ProductScaffold(
                 title = "Говорун",
                 navigationBadge = productsNotice,

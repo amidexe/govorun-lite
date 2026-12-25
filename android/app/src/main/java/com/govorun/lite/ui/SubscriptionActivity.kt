@@ -117,6 +117,7 @@ class SubscriptionActivity : ComponentActivity() {
                         onRestartCheckout = checkoutRecovery::restartBinding,
                         onResumeCheckout = checkoutRecovery::resumeCheckout,
                         onRetryBilling = { checkoutRecovery.refresh(full = true) },
+                        onOpenNetwork = { SettingsActivity.openNetwork(this, it) },
                         onDemoPurchase = BillingRepository::simulatePurchase,
                         onDismissCheckoutForm = { launchSubscription { BillingRepository.dismissCheckoutForm() } },
                         onCancelRenewal = { cancelSubscriptionRenewal(demoMode, lifecycleScope) },

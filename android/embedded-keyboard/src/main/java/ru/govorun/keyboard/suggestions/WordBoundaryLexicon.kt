@@ -26,6 +26,46 @@ internal class WordBoundaryLexicon(private val lexicon: TypedLexicon) {
         return weight(ids.first until end)
     }
 
+    /** Compare only the two branches sharing a physical edge. A rare or ambiguous
+     * prefix must not move a key. The farther inside it, the stronger the evidence required. */
+    fun prefersAdjacent(prefix: String, hit: Char, adjacent: Char, inset: Float): Boolean {
+        if (prefix.length !in 1..32 || inset !in 0f..MAX_INSET || hit == adjacent) return false
+        val letters = if (hit in 'a'..'z') 'a'..'z' else 'а'..'я'
+        val stem = TypedLexicon.key(prefix)
+        if (hit !in letters || adjacent !in letters || stem.any { it !in letters } ||
+            (1 until prefix.length).any { prefix[it].isUpperCase() }) return false
+        val alternateIds = lexicon.prefixIds(stem + adjacent)
+        val alternate = weight(alternateIds)
+        if (alternate < MIN_SUPPORT) return false
+        val hitIds = lexicon.prefixIds(stem + hit)
+        val nominal = weight(hitIds)
+        // With only one letter of context, frequent beginnings otherwise absorb
+        // too many less common words. Demand a much clearer lead on that tap.
+        val margin = if (inset <= MAX_INSET / 2) 32 else 96
+        val requiredLead = if (stem.length == 1) margin * 32 else margin
+        if (alternate <= nominal * requiredLead) return false
+
+        // A well-supported branch may move only if the neighbour accounts
+        // for at least seven eighths of all continuations of this prefix.
+        val total = weight(lexicon.prefixIds(stem))
+        if (alternate * 32 < total) return false
+        if (nominal >= MIN_SUPPORT && nominal * RARE_RATIO >= total && alternate * 8 < total * 7) return false
+
+        // A whole word competes with another whole word. The frequency of longer
+        // descendants alone must never displace a valid ending.
+        val length = stem.length + 1
+        val ending = endingWeight(hitIds, length)
+        return ending == 0L || endingWeight(alternateIds, length) > ending * RARE_RATIO
+    }
+
+    companion object {
+        private const val MIN_SUPPORT = 80
+        private const val RARE_RATIO = 512
+
+        // Less than the 14% inset where the reference always followed the finger.
+        const val MAX_INSET = .10f
+    }
+
     /** Signed displacement of the English letter/Space seam in units of its touch band. */
     fun englishSpaceBias(prefix: String, letter: Char): Float {
         if (prefix.length !in 2..32) return 0f
@@ -64,8 +104,13 @@ internal class WordBoundaryLexicon(private val lexicon: TypedLexicon) {
         if (total == 0L) return null
         val ending = endingWeight(ids, prefix.length)
         if (ending * 2 > total) return ' '
-        val continuation = weight(lexicon.prefixIds(prefix + letter))
+        val next = lexicon.prefixIds(prefix + letter)
+        val continuation = weight(next)
         if (continuation > ending && continuation * 2 > total) return letter
+        // At a shared stem, several different letters can be plausible. Compare the
+        // two complete spellings on this boundary, ignoring low-support branches.
+        if (letter in 'а'..'я' && continuation * 20 > total &&
+            endingWeight(next, prefix.length + 1) > ending * 20) return letter
         // A known English prefix whose usual continuations are elsewhere supports Space in the seam.
         if (letter in 'a'..'z' && prefix.length >= 3 && continuation * 100 < total) return ' '
         // A unique, one-letter completion can also explain an early tap on Space.

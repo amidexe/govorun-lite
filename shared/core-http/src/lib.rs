@@ -25,18 +25,6 @@ impl HttpTransport {
             .connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(10))
     }
 
-    /// Private source-inclusion tests share the production builder. No alternate
-    /// endpoint or trust root is compiled into the shipped account transport.
-    #[cfg(test)]
-    pub(crate) fn synthetic_peer(origin: &str, root_der: &[u8]) -> Result<Self> {
-        let parsed = url::Url::parse(origin).map_err(|_| Error::InvalidRequest)?;
-        let port = parsed.port().filter(|port| *port > 0).ok_or(Error::InvalidRequest)?;
-        if origin != format!("https://127.0.0.1:{port}/") { return Err(Error::InvalidRequest); }
-        let root = reqwest::Certificate::from_der(root_der).map_err(|_| Error::InvalidRequest)?;
-        let client = Self::builder().no_proxy().add_root_certificate(root)
-            .build().map_err(|_| Error::NetworkUnavailable)?;
-        Ok(Self { client, origin: parsed, app_version: "2.1.62".into() })
-    }
 
     async fn perform(&self, request: AccountRequest, bearer: Option<String>) -> Result<HttpResponse> {
         let method = match request.method() {

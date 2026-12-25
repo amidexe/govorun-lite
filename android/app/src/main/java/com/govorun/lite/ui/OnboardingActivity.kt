@@ -7,7 +7,6 @@ import android.content.Intent
 import android.database.ContentObserver
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -36,6 +35,7 @@ import com.govorun.lite.ui.design.GovorunTheme
 import com.govorun.lite.ui.onboarding.readInputSetup
 import com.govorun.lite.ui.onboarding.OnboardingScreen
 import com.govorun.lite.ui.onboarding.OnboardingState
+import com.govorun.lite.ui.onboarding.OnboardingSavedState as Saved
 import com.govorun.lite.ui.onboarding.parseOnboardingStep
 import com.govorun.lite.ui.onboarding.OnboardingStep
 import com.govorun.lite.ui.onboarding.SurfaceSetup
@@ -74,7 +74,8 @@ class OnboardingActivity : AppCompatActivity() {
     ) { granted ->
         val needsSettings = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
         HomePreferences.setMicrophoneSettingsRequired(this, needsSettings)
-        update { copy(micGranted = granted, micDenied = needsSettings) }
+        if (granted) HomePreferences.deferMicrophone(this, false)
+        update { copy(micGranted = granted, micDenied = needsSettings, micDeclined = !granted) }
         if (granted && !state.value.permissionOnly) startRecording()
     }
     private val surfaceSettingsLauncher = registerForActivityResult(
@@ -95,7 +96,7 @@ class OnboardingActivity : AppCompatActivity() {
             finish()
             return
         }
-        val includeMic = savedInstanceState?.getBoolean(STATE_MIC) ?: (!hasMicPermission() || replay)
+        val includeMic = savedInstanceState?.getBoolean(Saved.MIC) ?: (!hasMicPermission() || replay)
         val step = when {
             keyboardInvitation -> OnboardingStep.DICTATION_SURFACE
             switchSurface -> if (includeMic) OnboardingStep.TRY_IT else OnboardingStep.DICTATION_SURFACE
@@ -114,34 +115,39 @@ class OnboardingActivity : AppCompatActivity() {
             switchSurface || recovery || replay || birdServiceEnabled -> currentSurface
             else -> DictationSurface.KEYBOARD
         }
-        if (replay) replayInitialSurface = savedInstanceState?.getString(STATE_REPLAY_INITIAL_SURFACE)
+        if (replay) replayInitialSurface = savedInstanceState?.getString(Saved.REPLAY_INITIAL_SURFACE)
             ?.let(DictationSurface::valueOf) ?: initialSurface
-        val draft = savedInstanceState?.getString(STATE_SURFACE)
+        val draft = savedInstanceState?.getString(Saved.SURFACE)
             ?: preferences.getString(KEY_SURFACE_DRAFT, null).takeUnless { switchSurface || recovery || replay }
-        val keyboardOnlySetup = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-            !switchSurface && !recovery && !replay && draft != DictationSurface.BIRD.name
-        val surface = DictationSurface.entries.firstOrNull { it.name == draft } ?: initialSurface
+        val deferred = !hasMicPermission() && !recovery && !switchSurface && !replay &&
+            HomePreferences.microphoneDeferred(this)
+        val keyboardOnlySetup = deferred || !DictationSurfaceSettings.supportsFloatingBird(this)
+        val surface = if (keyboardOnlySetup) DictationSurface.KEYBOARD
+            else DictationSurface.entries.firstOrNull { it.name == draft } ?: initialSurface
         val needsTrial = !switchSurface && !recovery && !replay &&
             step == OnboardingStep.DICTATION_SURFACE && includeMic && !preferences.getBoolean(KEY_TRIAL_CONTINUED, false)
         val initialStep = if (needsTrial) OnboardingStep.TRY_IT else step
         val initial = readState(initialStep).copy(
             switchSurface = switchSurface,
             keyboardInvitation = keyboardInvitation,
-            includeMicrophone = includeMic, repairing = recovery,
+            includeMicrophone = includeMic, repairing = recovery, replay = replay,
+            micDeclined = savedInstanceState?.getBoolean(Saved.MIC_DECLINED) == true ||
+                shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
+            microphoneDeferred = deferred,
             keyboardOnlySetup = keyboardOnlySetup,
             surface = surface,
-            recordingMode = savedInstanceState?.getString(STATE_RECORDING_MODE)
+            recordingMode = savedInstanceState?.getString(Saved.RECORDING_MODE)
                 ?: RecordingModePrefs.onboardingChoice(this),
         )
-        val route = initial.copy(repairInput = savedInstanceState?.getBoolean(STATE_REPAIR_INPUT) ?: (initial.nextSurfaceSetup != null))
+        val route = initial.copy(repairInput = savedInstanceState?.getBoolean(Saved.REPAIR_INPUT) ?: (initial.nextSurfaceSetup != null))
         val restored = savedInstanceState?.getString(KEY_STEP)?.let { runCatching { OnboardingStep.valueOf(it) }.getOrNull() }
         val entry = (restored ?: initialStep).takeIf { it in route.steps } ?: route.steps.firstOrNull()
         if (entry == null) { finish(); return }
         state.value = route.copy(step = entry)
-        pendingSurfaceSetup = SurfaceSetup.entries.firstOrNull { it.name == savedInstanceState?.getString(STATE_PENDING_SETUP) }
-        returnedSurfaceSetup = SurfaceSetup.entries.firstOrNull { it.name == savedInstanceState?.getString(STATE_RETURNED_SETUP) }
-        waitingForKeyboardPicker = savedInstanceState?.getBoolean(STATE_WAITING_FOR_PICKER) == true
-        surfaceSetupLostFocus = savedInstanceState?.getBoolean(STATE_SETUP_LOST_FOCUS) == true
+        pendingSurfaceSetup = SurfaceSetup.entries.firstOrNull { it.name == savedInstanceState?.getString(Saved.PENDING_SETUP) }
+        returnedSurfaceSetup = SurfaceSetup.entries.firstOrNull { it.name == savedInstanceState?.getString(Saved.RETURNED_SETUP) }
+        waitingForKeyboardPicker = savedInstanceState?.getBoolean(Saved.WAITING_FOR_PICKER) == true
+        surfaceSetupLostFocus = savedInstanceState?.getBoolean(Saved.SETUP_LOST_FOCUS) == true
         val improvementPending = HomePreferences.improvementIntroductionPending(this)
         setContent {
             GovorunTheme {
@@ -266,6 +272,7 @@ class OnboardingActivity : AppCompatActivity() {
     }
 
     private fun chooseSurface(surface: DictationSurface) {
+        if (surface == DictationSurface.BIRD && !DictationSurfaceSettings.supportsFloatingBird(this)) return
         returnedSurfaceSetup = null
         if (!state.value.switchSurface && !state.value.repairing && !replay) preferences.edit().putString(KEY_SURFACE_DRAFT, surface.name).apply()
         update { copy(surface = surface) }
@@ -284,13 +291,24 @@ class OnboardingActivity : AppCompatActivity() {
         ).readInputSetup(this@OnboardingActivity)
     }
 
+    private fun deferMicrophone() {
+        HomePreferences.deferMicrophone(this, true)
+        update {
+            copy(microphoneDeferred = true, surface = DictationSurface.KEYBOARD, keyboardOnlySetup = true)
+        }
+        // Never skip enabling and selecting the IME, including an interrupted invitation.
+        if (state.value.keyboardInvitation && state.value.nextSurfaceSetup == null) finishOnboarding(false)
+        else showStep(OnboardingStep.DICTATION_SURFACE)
+    }
+
     private fun nextStep(tryImprovement: Boolean = false) {
         if (isFinishing) return
         val step = state.value.step
         if (step == OnboardingStep.DICTATION_SURFACE || step == OnboardingStep.TRY_IT) refreshSetup()
         if (!state.value.canContinue) return
+        if (state.value.canDeferMicrophone) return deferMicrophone()
         if (step == OnboardingStep.DICTATION_SURFACE) {
-            if (!state.value.micGranted) {
+            if (!state.value.micGranted && !state.value.deferredKeyboard) {
                 update { copy(includeMicrophone = true) }
                 showStep(OnboardingStep.TRY_IT)
                 return
@@ -336,6 +354,8 @@ class OnboardingActivity : AppCompatActivity() {
     }
 
     private fun finishOnboarding(tryImprovement: Boolean) {
+        if (!replay && (state.value.micGranted || state.value.surface == DictationSurface.BIRD))
+            HomePreferences.deferMicrophone(this, false)
         state.value.surface?.takeUnless { state.value.repairing && !state.value.repairInput || replay && it == replayInitialSurface }?.let {
             DictationSurfaceSettings.select(this, it)
             LiteAccessibilityService.instance?.refreshDictationSurface()
@@ -446,16 +466,17 @@ class OnboardingActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(EXTRA_CONTINUE_IMPROVEMENT, upgradeImprovement.resumeAfterLogin)
-        outState.putBoolean(STATE_MIC, state.value.includeMicrophone)
-        outState.putBoolean(STATE_REPAIR_INPUT, state.value.repairInput)
+        outState.putBoolean(Saved.MIC, state.value.includeMicrophone)
+        outState.putBoolean(Saved.MIC_DECLINED, state.value.micDeclined)
+        outState.putBoolean(Saved.REPAIR_INPUT, state.value.repairInput)
         outState.putString(KEY_STEP, state.value.step.name)
-        outState.putString(STATE_REPLAY_INITIAL_SURFACE, replayInitialSurface?.name)
-        outState.putString(STATE_RECORDING_MODE, state.value.recordingMode)
-        outState.putString(STATE_SURFACE, state.value.surface?.name)
-        outState.putString(STATE_PENDING_SETUP, pendingSurfaceSetup?.name)
-        outState.putString(STATE_RETURNED_SETUP, returnedSurfaceSetup?.name)
-        outState.putBoolean(STATE_WAITING_FOR_PICKER, waitingForKeyboardPicker)
-        outState.putBoolean(STATE_SETUP_LOST_FOCUS, surfaceSetupLostFocus)
+        outState.putString(Saved.REPLAY_INITIAL_SURFACE, replayInitialSurface?.name)
+        outState.putString(Saved.RECORDING_MODE, state.value.recordingMode)
+        outState.putString(Saved.SURFACE, state.value.surface?.name)
+        outState.putString(Saved.PENDING_SETUP, pendingSurfaceSetup?.name)
+        outState.putString(Saved.RETURNED_SETUP, returnedSurfaceSetup?.name)
+        outState.putBoolean(Saved.WAITING_FOR_PICKER, waitingForKeyboardPicker)
+        outState.putBoolean(Saved.SETUP_LOST_FOCUS, surfaceSetupLostFocus)
         super.onSaveInstanceState(outState)
     }
 
@@ -471,17 +492,8 @@ class OnboardingActivity : AppCompatActivity() {
 
         internal fun replayIntent(context: android.content.Context) =
             Intent(context, OnboardingActivity::class.java).putExtra(EXTRA_REPLAY, true)
-        private const val STATE_MIC = "setup_microphone_step"
-        private const val STATE_REPAIR_INPUT = "repair_input_step"
-        private const val STATE_SURFACE = "dictation_surface"
-        private const val STATE_PENDING_SETUP = "surface_pending_setup"
-        private const val STATE_RETURNED_SETUP = "surface_returned_setup"
-        private const val STATE_WAITING_FOR_PICKER = "surface_waiting_for_picker"
-        private const val STATE_SETUP_LOST_FOCUS = "surface_setup_lost_focus"
-        private const val STATE_REPLAY_INITIAL_SURFACE = "replay_initial_surface"
         private const val KEY_TRIAL_CONTINUED = "onboarding_trial_continued"
         private const val KEY_SURFACE_DRAFT = "onboarding_surface_draft"
-        private const val STATE_RECORDING_MODE = "onboarding_recording_mode"
         private const val KEY_STEP = StorageKeys.Key.ONBOARDING_STEP
         private const val KEY_ONBOARDING_DONE = StorageKeys.Key.ONBOARDING_DONE
     }

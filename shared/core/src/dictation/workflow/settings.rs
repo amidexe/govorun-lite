@@ -18,6 +18,7 @@ pub struct Settings {
     /// Silence that ends a piece; the computer inserts the text at the end.
     pub pause_seconds: f32,
     pub play_sounds: bool,
+    pub play_bluetooth_sounds: bool,
     pub mute_audio: bool,
 }
 impl Settings {
@@ -57,6 +58,7 @@ impl Settings {
             model_unload_minutes: snapshot.model_unload_minutes,
             pause_seconds: snapshot.pause.seconds(true),
             play_sounds: snapshot.play_sounds,
+            play_bluetooth_sounds: snapshot.play_bluetooth_sounds.unwrap_or(snapshot.play_sounds),
             mute_audio: snapshot.mute_audio,
         })
     }

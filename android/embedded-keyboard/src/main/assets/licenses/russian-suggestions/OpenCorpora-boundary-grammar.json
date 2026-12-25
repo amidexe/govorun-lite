@@ -1,0 +1,18 @@
+{
+  "source": "OpenCorpora contributors, morphological dictionary (based on AOT)",
+  "sourceUrl": "https://opencorpora.org/dict.php",
+  "revision": 417150,
+  "dictionaryPackage": "pymorphy3-dicts-ru==2.4.417150.4580142",
+  "sourceLicense": "CC-BY-SA-3.0",
+  "adaptedDataLicense": "CC-BY-SA-4.0",
+  "modifications": [
+    "Select nominative subjects and indicative past or third-person verb readings",
+    "Encode gender and number compatibility and record adverb and interjection readings per vocabulary ID",
+    "Record nominative name and patronymic gender masks and imperative verb readings",
+    "Record first- and second-person pronoun and verb agreement"
+  ],
+  "words": 344335,
+  "bytes": 1119129,
+  "vocabularySha256": "aa49d3d5079d8541b76e9e1995e8c799c57b8a512d11a38bd1f1f79e93452e80",
+  "sha256": "df32be72132328116764cba996d405015eb6e44c16f454213aa082d145332cf1"
+}

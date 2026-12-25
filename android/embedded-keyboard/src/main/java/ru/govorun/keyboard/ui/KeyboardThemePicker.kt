@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -52,10 +54,19 @@ import ru.govorun.keyboard.R
 
 private const val SYSTEM_COLOR = "dynamic"
 private val themeModes = listOf("system" to "Как в системе", "light" to "Светлая", "dark" to "Тёмная")
-private val solidThemes = listOf(KeyboardStarterTheme.GRAPHITE, KeyboardStarterTheme.MINT, KeyboardStarterTheme.AZURE,
-    KeyboardStarterTheme.PEONY, KeyboardStarterTheme.CASHMERE).map { it.id }
-private val gradientThemes = listOf(KeyboardStarterTheme.IRIS.id, KeyboardStarterTheme.LAGOON.id)
-private val otherThemes = mapOf("porcelain" to "Фарфор", "rose" to "Розовый", "green" to "Зелёный",
+private val solidThemes = listOf(
+    KeyboardStarterTheme.GRAPHITE, KeyboardStarterTheme.MINT, KeyboardStarterTheme.AZURE,
+    KeyboardStarterTheme.PEONY, KeyboardStarterTheme.CASHMERE,
+).map { it.id }
+private val gradientThemes = listOf(
+    KeyboardStarterTheme.IRIS, KeyboardStarterTheme.LAGOON, KeyboardStarterTheme.OPAL,
+    KeyboardStarterTheme.MALACHITE, KeyboardStarterTheme.GARNET,
+).map { it.id }
+private val contrastThemes = listOf(
+    KeyboardStarterTheme.CONTRAST, KeyboardStarterTheme.CONTRAST_BLUE, KeyboardStarterTheme.CONTRAST_BURGUNDY,
+).map { it.id }
+private val starterThemes = solidThemes + gradientThemes + contrastThemes
+internal val otherThemes = mapOf("porcelain" to "Фарфор", "rose" to "Розовый", "green" to "Зелёный",
     "blue" to "Синий", "plum" to "Сливовый")
 
 internal fun keyboardThemeName(id: String): String =
@@ -67,17 +78,21 @@ internal fun KeyboardThemePicker(
     mode: String,
     currentTheme: String,
     contours: Boolean,
+    keyDepth: Boolean,
     haze: RecordingHaze,
     birdOnLeft: Boolean,
     save: (SharedPreferences.Editor.() -> Unit) -> Unit,
 ) {
     var previewTheme by rememberSaveable { mutableStateOf<String?>(null) }
     var previewContours by rememberSaveable { mutableStateOf(contours) }
+    var previewKeyDepth by rememberSaveable { mutableStateOf(keyDepth) }
     var previewHaze by rememberSaveable { mutableStateOf(haze) }
     var showOtherColors by rememberSaveable { mutableStateOf(false) }
-    val selectedTheme = currentTheme.ifEmpty { SYSTEM_COLOR }
+    val selectedTheme = currentTheme.takeIf { it in starterThemes || it in otherThemes }
+        ?: SYSTEM_COLOR
     val open: (String) -> Unit = {
         previewContours = contours
+        previewKeyDepth = keyDepth
         previewHaze = haze
         previewTheme = it
     }
@@ -108,6 +123,10 @@ internal fun KeyboardThemePicker(
         ThemeHeading("Градиенты")
         ThemeTiles(gradientThemes, mode, selectedTheme, open)
     }
+    Column(verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg)) {
+        ThemeHeading("Контрастные")
+        ThemeTiles(contrastThemes, mode, selectedTheme, open)
+    }
     previewTheme?.let { theme ->
         ProductModalSheet(onDismissRequest = { previewTheme = null }) {
             Column(
@@ -116,19 +135,27 @@ internal fun KeyboardThemePicker(
                         bottom = ProductTokens.Spacing.Screen),
                 verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Lg),
             ) {
-                Text(keyboardThemeName(theme), style = MaterialTheme.typography.titleLarge)
-                KeyboardThemePreview(theme, mode, previewContours, birdOnLeft, previewHaze)
-                SettingsCells(2) { row ->
-                    if (row == 0) SettingsSwitchRow("Контуры клавиш", checked = previewContours,
-                        onCheckedChange = { previewContours = it })
-                    else SettingsSliderRow(
-                        title = "Дымка при записи",
-                        valueText = previewHaze.label,
-                        value = previewHaze.ordinal.toFloat(),
-                        range = 0f..RecordingHaze.entries.lastIndex.toFloat(),
-                        steps = RecordingHaze.entries.size - 2,
-                        onValueChange = { previewHaze = RecordingHaze.entries[it.roundToInt()] },
-                    )
+                KeyboardThemePreview(theme, mode, previewContours, previewKeyDepth, birdOnLeft, previewHaze)
+                SettingsCells(3) { row ->
+                    when (row) {
+                        0 -> SettingsSwitchRow("Контуры клавиш", checked = previewContours,
+                            onCheckedChange = { previewContours = it })
+                        1 -> SettingsSwitchRow(
+                            title = "Объёмные клавиши",
+                            summary = if (previewContours) "Лёгкая тень под клавишами." else "Доступно с контурами клавиш.",
+                            checked = previewContours && previewKeyDepth,
+                            enabled = previewContours,
+                            onCheckedChange = { previewKeyDepth = it },
+                        )
+                        else -> SettingsSliderRow(
+                            title = "Дымка при записи",
+                            valueText = previewHaze.label,
+                            value = previewHaze.ordinal.toFloat(),
+                            range = 0f..RecordingHaze.entries.lastIndex.toFloat(),
+                            steps = RecordingHaze.entries.size - 2,
+                            onValueChange = { previewHaze = RecordingHaze.entries[it.roundToInt()] },
+                        )
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     OutlinedButton(onClick = { previewTheme = null },
@@ -138,6 +165,7 @@ internal fun KeyboardThemePicker(
                             save {
                                 putString("color", theme)
                                 putBoolean("borders", previewContours)
+                                putBoolean(KeyboardPreferences.KEY_DEPTH, previewKeyDepth)
                                 setRecordingHaze(previewHaze)
                             }
                             previewTheme = null
@@ -202,7 +230,8 @@ private fun ThemeSwatch(id: String, palette: Palette, active: Boolean, modifier:
             }
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Box(Modifier.weight(3f).height(6.dp).background(Color(palette.special), CircleShape))
-                Box(Modifier.weight(1f).height(6.dp).background(Color(palette.accent), CircleShape))
+                val enter = if (palette.accentEnter) palette.accent else palette.special
+                Box(Modifier.weight(1f).height(6.dp).background(Color(enter), CircleShape))
             }
         }
         if (active) {
@@ -222,13 +251,32 @@ internal fun themeBrush(id: String, palette: Palette): Brush {
 }
 
 @Composable
-private fun KeyboardThemePreview(id: String, mode: String, contours: Boolean, birdOnLeft: Boolean, haze: RecordingHaze) {
+private fun KeyboardThemePreview(
+    id: String, mode: String, contours: Boolean, keyDepth: Boolean, birdOnLeft: Boolean, haze: RecordingHaze,
+) {
     val context = LocalContext.current
-    val palette = Appearance.palette(context, mode, id)
-    val russian = Appearance.prefs(context).getString("language", "ru") != "en"
-    val description = if (russian) "Предпросмотр русской раскладки" else "Предпросмотр английской раскладки"
+    val systemDark = isSystemInDarkTheme()
+    val dark = mode == "dark" || mode != "light" && systemDark
+    val alternateMode = if (dark) "light" else "dark"
+    var comparing by remember(id, mode, dark) { mutableStateOf(false) }
+    val shownDark = dark != comparing
+    val palette = Appearance.palette(context, if (comparing) alternateMode else mode, id)
+    val previewLayout = Appearance.prefs(context).savedKeyboardLayout()
+    val description = if (previewLayout.russian) "Предпросмотр русской раскладки" else "Предпросмотр английской раскладки"
     val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(themeBrush(id, palette))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Sm),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(keyboardThemeName(id), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        TextButton(
+            onClick = { comparing = !comparing },
+            modifier = Modifier.semantics {
+                stateDescription = if (shownDark) "Ночной предпросмотр" else "Дневной предпросмотр"
+            },
+        ) {
+            Text(if (shownDark) "Показать день" else "Показать ночь")
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(shape).background(themeBrush(id, palette), shape)
         .semantics { contentDescription = description }) {
         ThemeRecordingPreview(id, palette, contours, birdOnLeft, haze)
         AndroidView(
@@ -236,11 +284,11 @@ private fun KeyboardThemePreview(id: String, mode: String, contours: Boolean, bi
                 KeyboardSurface(it, action = {}, swipe = {}, cursor = {}, startDeleteRepeat = { null }).apply {
                     isFocusable = false
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                    this.russian = russian
+                    keyboardLayout = previewLayout
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            update = { it.setThemePreview(palette, contours) },
+            update = { it.setThemePreview(palette, contours, keyDepth) },
         )
     }
 }
@@ -249,7 +297,6 @@ private fun KeyboardThemePreview(id: String, mode: String, contours: Boolean, bi
 private fun ThemeRecordingPreview(id: String, palette: Palette, contours: Boolean, birdOnLeft: Boolean, haze: RecordingHaze) {
     val context = LocalContext.current
     val bird = remember(context) { (context.applicationContext as EmbeddedVoiceProvider).createBird(context) }
-    val accent = palette.accent
     val tint = keyboardToolbarTint(palette, contours)
     val surface = keyboardRecordingSurface(palette.background,
         KeyboardStarterTheme.find(id)?.gradientEnd(palette.background), palette.text, tint)
@@ -286,14 +333,17 @@ private fun ThemeRecordingPreview(id: String, palette: Palette, contours: Boolea
                 place(bar)
                 val visible = lightAlpha.value > 0f
                 val phase = if (visible) VoicePhase.LISTENING else VoicePhase.READY
-                val backdrop = bar.setLight(visible && haze != RecordingHaze.OFF,
-                    KeyboardRecordingLight.Style(accent, surface, palette.text, palette.muted, haze))
+                bar.setLight(visible && haze != RecordingHaze.OFF,
+                    KeyboardRecordingLight.Style(palette, surface, palette.text, palette.muted, haze))
                 bar.setSpeechActive(sampleSpeech)
+                bar.setIndicator(phase.takeIf { visible })
+                bar.setIndicatorInk(palette.muted)
+                bar.setSpeechLevel(if (sampleSpeech) .65f else 0f)
                 bar.render(phase)
-                bird.render(phase, palette.muted, backdrop, accent.takeIf { haze != RecordingHaze.OFF })
+                bird.render(phase, palette.muted)
             },
         )
-        Icon(painterResource(R.drawable.ic_keyboard_tools), null,
+        Icon(painterResource(if (lightAlpha.value > 0f) R.drawable.ic_dictation_cancel else R.drawable.ic_keyboard_commands), null,
             Modifier.align(if (birdOnLeft) Alignment.CenterEnd else Alignment.CenterStart)
                 .padding(horizontal = 16.dp).size(20.dp),
             tint = Color(palette.muted))

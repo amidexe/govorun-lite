@@ -4,6 +4,7 @@ import android.icu.text.BreakIterator
 import android.os.Handler
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
+import ru.govorun.keyboard.ui.LITERAL_KEY
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.hypot
@@ -45,8 +46,9 @@ internal class KeyboardInputMeter(private val host: KeyboardStatisticsHost?) {
             "Пробел" -> { boundary(); chars++ }
             "↵" -> { boundary(); if (!enterIsAction) chars++ }
             else -> {
-                chars += graphemes(value)
-                value.codePoints().forEach { ch ->
+                val text = value.removePrefix(LITERAL_KEY)
+                chars += graphemes(text)
+                text.codePoints().forEach { ch ->
                     if (Character.isLetterOrDigit(ch)) {
                         if (pendingLetters == 0) wordStarted = android.os.SystemClock.elapsedRealtime()
                         pendingLetters++

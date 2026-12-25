@@ -1,6 +1,7 @@
 package com.govorun.lite.stats
 
 import android.content.Context
+import com.govorun.lite.util.DictationSurface
 import java.time.LocalDate
 import org.json.JSONObject
 
@@ -11,6 +12,12 @@ object StatsStore {
 
     internal fun addSeconds(context: Context, seconds: Long): String = record(context,
         JSONObject().put("kind", "seconds").put("seconds", seconds))
+
+    internal fun recordDictation(context: Context, surface: DictationSurface): String = record(context,
+        JSONObject().put("kind", "dictationCompleted").put("surface", when (surface) {
+            DictationSurface.KEYBOARD -> "keyboard"
+            DictationSurface.BIRD -> "bird"
+        }))
 
     internal fun recordRecognitionPerformance(context: Context, speechMillis: Long,
         processingMillis: Long, success: Boolean): String = record(context,

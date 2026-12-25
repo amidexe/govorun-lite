@@ -48,16 +48,18 @@ internal class StylizationCoordinator(
     ): StylizationResult = process(recognizedText, inputMode, packageName, styleValue, product, keyboardEdit = false)
 
     suspend fun processAutomaticDictation(text: String, mode: StylizationInputMode, app: String) =
-        process(text, mode, app, null, null, keyboardEdit = false, appRule = app)
+        process(text, mode, app, null, null, keyboardEdit = false, appRule = app, source = ImprovementSource.DICTATION)
 
     suspend fun processManualEdit(text: String, styleId: String, packageName: String? = null): StylizationResult =
-        process(text, StylizationInputMode.CONFIRM, packageName, styleId, null, keyboardEdit = true, manualEdit = true)
+        process(text, StylizationInputMode.CONFIRM, packageName, styleId, null, keyboardEdit = true, manualEdit = true,
+            source = ImprovementSource.TEXT)
 
     suspend fun processDictationOverride(text: String, styleId: String, appRule: String? = null): StylizationResult =
         if (styleId == ManualTextStyles.DICTATION) process(text, StylizationInputMode.CONFIRM, appRule,
-            styleValue = null, product = null, keyboardEdit = false, manualEdit = true, showDictationFeedback = true, appRule = appRule)
+            styleValue = null, product = null, keyboardEdit = false, manualEdit = true, showDictationFeedback = true,
+            appRule = appRule, source = ImprovementSource.DICTATION)
         else process(text, StylizationInputMode.CONFIRM, null, styleId, null, keyboardEdit = true,
-            manualEdit = true, showDictationFeedback = true)
+            manualEdit = true, showDictationFeedback = true, source = ImprovementSource.DICTATION)
 
     private suspend fun process(
         recognizedText: String,
@@ -69,8 +71,9 @@ internal class StylizationCoordinator(
         manualEdit: Boolean = false,
         showDictationFeedback: Boolean = !manualEdit && product == null,
         appRule: String? = null,
+        source: ImprovementSource? = null,
     ): StylizationResult = DiagnosticAttempt.collect(appContext) {
-        val ports = AndroidPorts(styleValue, product, keyboardEdit, manualEdit, appRule)
+        val ports = AndroidPorts(styleValue, product, keyboardEdit, manualEdit, appRule, source)
         if (keyboardEdit && styleValue != null && styleValue != ManualTextStyles.DICTATION &&
             styleValue.startsWith(KEYBOARD_STYLE_PREFIX) != ports.selfHostedSelected()) {
             return@collect StylizationResult(recognizedText, skipReason = StylizationSkipReason.STYLIZATION_DISABLED)
@@ -87,11 +90,13 @@ internal class StylizationCoordinator(
     }
 
     suspend fun reportClientOutcome(
-        outcomePass: String?, outcome: StylizationClientOutcome, latencyBucket: String,
+        outcomePass: String?, outcome: StylizationClientOutcome?, latencyBucket: String,
     ) {
         if (outcomePass == null) return
         try {
-            client.reportClientOutcome(outcomePass, outcome, latencyBucket)
+            // No delivery attempt: settle usage without sending an outcome to Styles.
+            if (outcome == null) client.checkpointUsage()
+            else client.reportClientOutcome(outcomePass, outcome, latencyBucket)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -100,7 +105,8 @@ internal class StylizationCoordinator(
     }
 
     private inner class AndroidPorts(private val styleValue: String?, private val product: String?,
-                                     private val keyboardEdit: Boolean, private val manualEdit: Boolean, private val appRule: String?) : SharedStylizationPorts {
+                                     private val keyboardEdit: Boolean, private val manualEdit: Boolean, private val appRule: String?,
+                                     private val source: ImprovementSource?) : SharedStylizationPorts {
         private var preparationMilliseconds = 0L
         private val typedTextServer = if (keyboardEdit) StylizationServerPreferences.mode(appContext) else null
         private val ownRoute = StylizationServerPreferences.selfHostedRoute(appContext, manualEdit)
@@ -150,7 +156,7 @@ internal class StylizationCoordinator(
             if (typedTextServer != null) check(typedTextServer == StylizationServerPreferences.mode(appContext))
             DiagnosticAttempt.current?.recordRequestCharacters(text.length)
             // A product label selects the existing product allowance; the operation context is forwarded unchanged.
-            kotlinx.coroutines.withContext(product?.let(::ProductLabel) ?: kotlin.coroutines.EmptyCoroutineContext) {
+            kotlinx.coroutines.withContext(product?.let(::ProductLabel) ?: source ?: kotlin.coroutines.EmptyCoroutineContext) {
                 (if (manualEdit) explicitClient else client).stylize(text, selection.style, mode, selection.instruction,
                     selection.options.punctuation, selection.options.emojiEnabled,
                     selection.options.profanityFilterEnabled, selection.options.resolvedEmojiMode,

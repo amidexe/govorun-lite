@@ -95,10 +95,11 @@ internal class PersonalContinuations(
 
     fun suggestions(history: List<String>, prefix: String = "", privateWords: Set<String> = emptySet(),
         limit: Int = 3, allowed: (String) -> Boolean = { true }): List<String> =
-        predictions(history, prefix, privateWords, limit, allowed).map(Prediction::word)
+        predictions(history, prefix, privateWords, limit, allowed = allowed).map(Prediction::word)
 
     @Synchronized fun predictions(history: List<String>, prefix: String = "", privateWords: Set<String> = emptySet(),
-        limit: Int = 3, allowed: (String) -> Boolean = { true }): List<Prediction> {
+        limit: Int = 3, minimumContextWords: Int = 1, minimumStrength: Double = 0.0,
+        allowed: (String) -> Boolean = { true }): List<Prediction> {
         if (history.isEmpty() || limit <= 0) return emptyList()
         val time = now()
         val current = generation()
@@ -111,6 +112,7 @@ internal class PersonalContinuations(
         val hidden = if (prefix.isEmpty()) runCatching { hiddenWords(exact) }.getOrDefault(emptySet()) else emptySet()
         val namedContext = KeyboardTextContext.nameContextLength(history) != null
         for (context in contexts.asReversed()) {
+            if (context.size < minimumContextWords) break
             if (namedContext && context.size < exact.size && context.size == 1) break
             val primaryContext = selected.isEmpty()
             val words = stored[context].orEmpty().toMutableMap()
@@ -119,7 +121,7 @@ internal class PersonalContinuations(
             val candidates = words.entries.asSequence()
                 .filter { (key, value) -> key.startsWith(prefixKey) && key !in hidden && allowed(value.spelling) }
                 .map { (_, value) -> Prediction(value.spelling, unitsAt(value, time).toDouble() / UNIT, value.time) }
-                .filter { it.strength > 0 }.toList()
+                .filter { it.strength > 0 && it.strength >= minimumStrength }.toList()
             val strongest = candidates.maxOfOrNull(Prediction::strength) ?: continue
             val total = candidates.sumOf(Prediction::strength)
             val ranked = candidates.mapNotNull { candidate ->
@@ -380,10 +382,11 @@ internal class PersonalContinuations(
         private const val MIN_SHARE = 0.25
         private const val OLDER_PRIORITY = 0.5
         private const val MIN_PRIORITY = 0.75
+
         private const val PUBLIC_MASS = 16.0
 
         /** Merge the personal observations with a reciprocal-rank distribution over the bundled candidates. */
-        fun withPublicWords(general: List<String>, personal: List<Prediction>): List<String> {
+        fun withPublicWords(general: List<String>, personal: List<Prediction>, minimumPublicLead: Int = 0): List<String> {
             if (personal.isEmpty()) return general
             if (general.isEmpty()) return personal.map(Prediction::word)
             val scale = PUBLIC_MASS / general.indices.sumOf { 1.0 / (it + 1) }
@@ -395,8 +398,8 @@ internal class PersonalContinuations(
                 words.add(spellings[TypedLexicon.key(word)] ?: word)
             }
             for (choice in personal) {
-                while (!choice.leadStrip && i < general.size && (!choice.freshRepeat || i < 2) &&
-                    scale / (i + 1) >= choice.strength) addGeneral()
+                while (i < general.size && (i < minimumPublicLead || !choice.leadStrip &&
+                    (!choice.freshRepeat || i < 2) && scale / (i + 1) >= choice.strength)) addGeneral()
                 words.add(choice.word)
             }
             while (i < general.size) addGeneral()

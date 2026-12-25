@@ -50,6 +50,14 @@
       "sha256": "952ddd5626ad28bd8b296b24f89da28387e950b643ecaab400617b7190af00a1"
     }
   ],
+  "typedAospCompounds": {
+    "file": "russian-aosp-compounds.tsv",
+    "spellings": 2412,
+    "sha256": "e7bef9bfa782e6939f76087d0cda7b85a25b97e731a23d8b0582122beb64d686",
+    "source": "AOSP LatinIME and FrequencyWords inputs listed above, with OpenCorpora revision 417150 verification",
+    "generator": "tools/build_aosp_russian_compounds.py",
+    "typingOnlySpellings": 1208
+  },
   "properNamesSha256": "bf63221175b02b6dfe9c02a9948784d02e00968a2ec3503a56966428cd096e45",
   "canonicalCaseEntries": 44656,
   "buildTool": "@(#) International Ispell Version 3.2.06 (but really Hunspell 1.7.6)\n\n\nCopyright (C) 2002-2022 László Németh. License: MPL/GPL/LGPL.\n\nBased on OpenOffice.org's Myspell library.\nMyspell's copyright (C) Kevin Hendricks, 2001-2002, License: BSD.\n\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE,\nto the extent permitted by law.",

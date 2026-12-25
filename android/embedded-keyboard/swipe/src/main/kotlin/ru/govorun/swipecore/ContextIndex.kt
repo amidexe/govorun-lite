@@ -46,21 +46,9 @@ internal class ContextIndex(path: File, words: File, wordCount: Int) {
         if (keyOffset(0) != 0 || pairOffset(0) != 0 || keyOffset(rows) != keyBytes || pairOffset(rows) != pairCount) {
             throw IOException("Context index endpoints")
         }
-        for (row in 0 until rows) {
-            val start = keyOffset(row)
-            val end = keyOffset(row + 1)
-            val first = pairOffset(row)
-            val last = pairOffset(row + 1)
-            if (start < 0 || end <= start || end > keyBytes || first < 0 || last <= first || last > pairCount) {
-                throw IOException("Context index row")
-            }
-            if (row > 0 && compareKeys(keyOffset(row - 1), start, start, end) >= 0) throw IOException("Context key order")
-            var previousId = -1
-            for (pair in first until last) {
-                val id = wordId(pair)
-                if (id <= previousId || id >= wordCount || boostByte(pair) !in 1..254) throw IOException("Context pair order or value")
-                previousId = id
-            }
+        val entries = data.duplicate().apply { position(HEADER_BYTES) }.slice()
+        if (!SwipeIndexValidation.contextRows(entries, rows, keyBytes, wordCount)) {
+            throw IOException("Invalid context index rows")
         }
     }
 
@@ -69,14 +57,6 @@ internal class ContextIndex(path: File, words: File, wordCount: Int) {
     private fun wordId(pair: Int) = data.getInt(pairs + RECORD_BYTES * pair)
     private fun boostByte(pair: Int) = data.get(pairs + RECORD_BYTES * pair + 4).toInt() and 255
     private fun keyByte(offset: Int) = data.get(keys + offset).toInt() and 255
-
-    private fun compareKeys(first: Int, firstEnd: Int, second: Int, secondEnd: Int): Int {
-        for (i in 0 until minOf(firstEnd - first, secondEnd - second)) {
-            val diff = keyByte(first + i) - keyByte(second + i)
-            if (diff != 0) return diff
-        }
-        return (firstEnd - first) - (secondEnd - second)
-    }
 
     private fun compareKey(row: Int, key: ByteArray): Int {
         val start = keyOffset(row)
@@ -100,15 +80,50 @@ internal class ContextIndex(path: File, words: File, wordCount: Int) {
         return if (low < rows && compareKey(low, key) == 0) low else -1
     }
 
-    fun boost(row: Int, id: Int): Double {
-        if (row < 0) return 0.0
+    private fun lowerBound(row: Int, id: Int): Int {
         var low = pairOffset(row)
-        val end = pairOffset(row + 1)
-        var high = end
+        var high = pairOffset(row + 1)
         while (low < high) {
             val mid = (low + high) ushr 1
             if (wordId(mid) < id) low = mid + 1 else high = mid
         }
+        return low
+    }
+
+    fun boost(row: Int, id: Int): Double {
+        if (row < 0) return 0.0
+        val low = lowerBound(row, id)
+        val end = pairOffset(row + 1)
         return if (low == end || wordId(low) != id) 0.0 else boostByte(low) / 127.0
+    }
+
+    /** Restrict even very broad rows to an initial-letter interval. No full-row copy. */
+    fun visit(row: Int, first: Int, end: Int, budget: Int, offer: (Int) -> Unit): Int {
+        if (row < 0 || first >= end || budget <= 0) return 0
+        val start = lowerBound(row, first)
+        val limit = minOf(lowerBound(row, end), start + budget)
+        for (i in start until limit) if (boostByte(i) >= 127) offer(wordId(i))
+        return limit - start
+    }
+
+    /** A broad row is weak evidence. Return dictionary IDs and weights only
+     * for specific follow-ups, independent of the current swipe. */
+    fun continuations(row: Int): IntArray? {
+        if (row < 0) return null
+        val start = pairOffset(row)
+        val end = pairOffset(row + 1)
+        if (end - start !in 1..1024) return null
+        var count = 0
+        for (p in start until end) if (boostByte(p) >= 127) count++
+        if (count == 0) return null
+        val pairs = IntArray(2 * count)
+        var i = 0
+        for (p in start until end) {
+            val strength = boostByte(p)
+            if (strength < 127) continue
+            pairs[i++] = wordId(p)
+            pairs[i++] = strength
+        }
+        return pairs
     }
 }

@@ -21,6 +21,8 @@ pub struct AccountRequest {
 impl AccountRequest {
     pub fn new(method: Method, path: &str, body: Option<Value>) -> Result<Self> {
         let allowed = match (method, path) {
+            (Method::Post, "/v1/typing-training/start" | "/v1/typing-training/erase") =>
+                body.as_ref().is_some_and(|value| training_admission(value, path.ends_with("/start"))),
             (Method::Get, "/v1/account" | "/v1/devices" | "/v1/billing/catalog" |
                 "/v1/billing/status" | "/v1/style-passes/key" | "/v1/sync-document" |
                 "/v1/preferences" | "/v1/stats") => true,
@@ -81,4 +83,15 @@ impl AccountRequest {
 pub(crate) fn uuid(value: &str) -> bool {
     value.len() == 36 && value.bytes().enumerate().all(|(index, c)|
         if [8, 13, 18, 23].contains(&index) { c == b'-' } else { c.is_ascii_hexdigit() })
+}
+
+/// The Android pilot can request a ticket or withdraw only. In particular
+/// coordinates, client-provided headers and arbitrary text are not account data.
+fn training_admission(value: &Value, start: bool) -> bool {
+    value.as_object().is_some_and(|fields| fields.len() == 3)
+        && (value["mode"] == "tower" || start && (value["mode"] == "tower-resume" || value["mode"] == "tower-page"))
+        && value["consent"] == "ru-tower-20261222-v3"
+        && value["session"].as_str().is_some_and(|key| {
+            key.len() == 64 && key.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+        })
 }

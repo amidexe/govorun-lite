@@ -63,10 +63,11 @@ class HomeSnapshotReader(context: Context) {
         val keyboardReady = keyboard == KeyboardSelection.GOVORUN
         val birdKeyboardReady = keyboard == KeyboardSelection.OTHER
         val birdReady = !keyboardMode && !needsChoice && birdKeyboardReady && accessibilityReady && !shortcutEnabled
-        val ready = microphoneReady && (keyboardReady || birdReady)
+        val typingOnly = keyboardMode && !microphoneReady && HomePreferences.microphoneDeferred(appContext)
+        val ready = microphoneReady && (keyboardReady || birdReady) || typingOnly && keyboardReady
 
         val issues = buildList {
-            if (!microphoneReady) add(SetupIssue.MICROPHONE)
+            if (!microphoneReady && !typingOnly) add(SetupIssue.MICROPHONE)
             if (needsChoice) add(SetupIssue.CHOOSE_SURFACE)
             if (keyboardMode && !keyboardReady) {
                 add(if (DictationSurfaceSettings.keyboardEnabled(appContext)) SetupIssue.KEYBOARD else SetupIssue.ENABLE_KEYBOARD)
@@ -83,11 +84,13 @@ class HomeSnapshotReader(context: Context) {
             }
         }
         val headline = when {
+            typingOnly && keyboardReady -> "Клавиатура готова"
             justFinished && ready -> "Всё готово"
             ready -> "Говорите свободно"
             else -> "Завершите настройку"
         }
         val supporting = when {
+            typingOnly && keyboardReady -> "Для диктовки нажмите на птичку и разрешите микрофон"
             justFinished && keyboardReady && ready -> "Птичка уже на клавиатуре"
             justFinished && ready -> "Говорун уже ждёт рядом с клавиатурой"
             ready -> "Текст появляется там, где стоит курсор"
@@ -143,6 +146,7 @@ class HomeSnapshotReader(context: Context) {
         return HomeUiState(
             newProducts = ProductNotice.unseen(appContext),
             ready = ready,
+            microphoneDeferred = typingOnly,
             keyboardReady = keyboardReady,
             volumeKeyUnavailable = keyboardMode && VolumeKeyPrefs.isEnabled(appContext) &&
                 !(accessibilityEnabled && AppLifecycleDiagnostics.serviceConnected.value),

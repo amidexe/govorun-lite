@@ -12,6 +12,13 @@ CC BY-SA 3.0 Unported. See licenses/russian-suggestions for the upstream
 FrequencyWords README and licence. We keep single Latin-letter words from
 the vocabulary and use conversational counts when available.
 
+English swipe loops use english-swipe-repeat-words.txt, adapted from the
+English OpenSubtitles2018 en_full list at the same FrequencyWords revision.
+Source SHA-256: 7fea67ab954e2c01df6c608c9826e594cf36f8823b3243554f88245fb75dc506.
+We keep lowercase Latin words of 4–24 letters with a doubled letter and at
+least 100 corpus occurrences, and remove counts. The adapted list is
+distributed under CC BY-SA 3.0 Unported.
+
 Legacy English suggestion exclusions: Shutterstock and LDNOOBW contributors,
 CC BY 4.0 International. See licenses/russian-suggestions/NOTICE.txt for the
 pinned revision, license and bundled file paths.

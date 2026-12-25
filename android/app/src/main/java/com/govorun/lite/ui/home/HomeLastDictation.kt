@@ -1,9 +1,7 @@
 package com.govorun.lite.ui.home
 
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.os.PersistableBundle
 import android.icu.text.BreakIterator
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -136,7 +134,6 @@ private fun CopyButton(text: String, description: String) {
     }
     IconButton(onClick = {
         val clip = ClipData.newPlainText("Недавняя запись", text)
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         copied = true
     }) {

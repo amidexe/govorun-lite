@@ -188,7 +188,8 @@ internal fun DataSyncDecision(
         style = MaterialTheme.typography.titleSmall,
     )
     Text(
-        "На ваших устройствах будут доступны статистика, свои стили и словарь для диктовки, который вы заполняете сами. " +
+        "На ваших устройствах будут доступны свои стили, словарь для диктовки и статистика. " +
+            "В статистике отдельно считаются улучшения диктовки и готового текста. Самих текстов в ней нет. " +
             "Личные подсказки клавиатуры остаются только на телефоне.",
         modifier = Modifier.padding(top = ProductTokens.Spacing.Sm),
         style = MaterialTheme.typography.bodyMedium,

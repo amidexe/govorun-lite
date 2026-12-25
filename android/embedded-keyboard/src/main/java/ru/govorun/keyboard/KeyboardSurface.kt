@@ -1,49 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ru.govorun.keyboard
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.view.animation.DecelerateInterpolator
+import androidx.core.animation.doOnEnd
 import android.graphics.*
 import android.os.*
 import android.view.*
 import android.view.accessibility.*
-import com.product.ui.ProductTokens
 import kotlin.math.*
 import ru.govorun.keyboard.editor.SpaceCursorGesture
+import ru.govorun.keyboard.editor.WordDeleteDrag
 import ru.govorun.keyboard.editor.compactEditorAction
-import ru.govorun.keyboard.editor.hitKey
-import ru.govorun.keyboard.editor.holdSpaceLanguage
 import ru.govorun.keyboard.suggestions.TypedLexicon
 import ru.govorun.keyboard.ui.*
 import ru.govorun.swipecore.GestureInput
 
-data class KeyArea(val value: String, val rect: RectF, val operator: Boolean = false, val labelY: Float = rect.centerY())
-
 enum class KeyboardPage { LETTERS, SYMBOLS, MORE_SYMBOLS, NUMBER_PAD }
 
 internal enum class NumericKeyboard { NUMBER, PHONE_OR_DATETIME }
+
+internal data class KeyboardThemePreviewStyle(val palette: Palette, val contours: Boolean, val keyDepth: Boolean)
 
 /** The very same key rectangles drive drawing, hit testing and model coordinates. */
 class KeyboardSurface(context: Context, val action: (String) -> Unit,
     val swipe: (List<TracePoint>) -> Unit,
     val cursor: (Int) -> Unit, val previewDelete: (Int) -> Unit = {},
     val finishDelete: (Boolean) -> Unit = {},
-    val finishCursor: (Boolean) -> Boolean = { true },
+    val finishCursor: (Boolean) -> Unit = {},
     startDeleteRepeat: () -> HeldDeleteAction?,
     private val onShiftHold: () -> Boolean = { false },
     private val canClearAll: () -> Boolean = { true },
     internal val preferredBoundaryKey: (Char) -> Char? = { null },
     internal val englishSpaceBias: (Char) -> Float = { 0f },
     internal val suppressGlobe: (Long) -> Boolean = { false },
-    internal val lastLetterTapTime: () -> Long? = { null }) : View(context) {
-    internal var themePreview: Pair<Palette, Boolean>? = null
+    internal val typedLetterCount: () -> Int = { 0 },
+    internal val lastLetterTapTime: () -> Long? = { null },
+    internal val startCursor: () -> Boolean = { true },
+    private val selectByCursor: (Int) -> Unit = cursor,
+    internal val onSpaceDown: () -> Unit = {},
+    internal val preferAdjacent: (Char, Char, Float) -> Boolean = { _, _, _ -> false },
+) : View(context) {
+    internal var themePreview: KeyboardThemePreviewStyle? = null
+        private set
 
-    internal fun setThemePreview(palette: Palette, contours: Boolean) {
-        if (themePreview?.first == palette && themePreview?.second == contours) return
-        themePreview = palette to contours
+    internal fun setThemePreview(palette: Palette, contours: Boolean, keyDepth: Boolean) {
+        val style = KeyboardThemePreviewStyle(palette, contours, keyDepth)
+        if (themePreview == style) return
+        themePreview = style
         invalidate()
     }
 
-    var russian = true
+    internal var keyboardLayout = KeyboardLayout.RUSSIAN
+    val russian get() = keyboardLayout.russian
     internal val swipeAlphabet get() = if (russian) GestureInput.ALPHABET else GestureInput.ENGLISH_ALPHABET
     var upper = false
     internal var capsLocked = false
@@ -55,11 +65,14 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
         keyAccessibility.invalidateRoot()
         invalidate()
     }
+    internal var symbolRow: SymbolRow? = null
+    internal val visibleSymbolRow get() = symbolRow?.takeIf {
+        !numeric && !compact && !privateField && it.visibleIn(KeyboardGeometry.landscape(resources))
+    }
     internal var hasTypedSymbol = false
     internal val isSymbolPage get() = page == KeyboardPage.SYMBOLS || page == KeyboardPage.MORE_SYMBOLS
     var page = KeyboardPage.LETTERS
         set(value) {
-            if (field != value) operatorScroll = 0f
             field = value
             if (!isSymbolPage) hasTypedSymbol = false
         }
@@ -67,65 +80,120 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     internal val numeric get() = numericKeyboard != null
     var compact = false
     var privateField = false
+    internal var rawKeyEditor = false
     var emoji = false
-        set(value) { if (value && !field) emojiPanel.open(); field = value }
+        set(value) {
+            if (value && !field) emojiPanel.open()
+            if (!value && field) {
+                dismissKeyMenu()
+                cancelEmojiSearchMotion()
+                emojiScroll.cancel()
+            }
+            field = value
+        }
     var punctuation = ","
     internal var enterAction = compactEditorAction(null)
     val enterIcon get() = enterAction.icon
-    internal val emojiPanel by lazy { KeyboardEmojiPanel(context) }
+    internal val emojiPanel by lazy { KeyboardEmojiPanel(context, ::postInvalidateOnAnimation) }
+    internal val emojiScroll by lazy { EmojiGridScroll(this) }
     var emojiHistoryAllowed = true
+    internal var emojiToolbarHeight = 0
+    internal val emojiSearching get() = emoji && emojiPanel.searching
+    internal var emojiSearchOffset = 0f
+        private set
+    private var searchMotion: ValueAnimator? = null
+    private var previousSurfaceHeight = 0
+    private var previousSearchLayout = false
+    private var emojiSearchTravel = 0f
+    internal val searchResultsHeight get() = if (emojiSearching) (emojiPanel.searchRowHeight * d).roundToInt() else 0
+    internal val visiblePage get() = if (emojiSearching) emojiPanel.searchPage else page
+    internal val visibleRussian get() = if (emojiSearching) emojiPanel.searchRussian else russian
+    internal val visibleUpper get() = if (emojiSearching) emojiPanel.searchUpper else upper
     val keys = ArrayList<KeyArea>()
     internal val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     internal var keyTypeface = KeyboardTypography.typeface(context)
     internal val fontSize = KeyboardFontSize(context)
     internal val icons = KeyboardIcons(context)
     internal val handler = Handler(Looper.getMainLooper())
-    internal val symbolPopup = KeyboardSymbolPopup(this) { value -> try { activate(value) } finally { cancelTouch() } }
+    internal val symbolPopup = KeyboardSymbolPopup(this) { value ->
+        val literal = down?.value?.startsWith(LITERAL_KEY) == true
+        try { activate(if (literal) LITERAL_KEY + value else value) } finally { cancelTouch() }
+    }
+    internal var swipePreview: ru.govorun.keyboard.editor.SwipePreview? = null
     internal val trace = ArrayList<TracePoint>()
+    internal var traceOverflow = false
+    internal var onSwipeOverflow: ((Int, Long, Int) -> Unit)? = null
+    // A letter tap may resolve to a neighbour. Movement, holds and swipes keep the physical origin.
+    internal var literalDrag = false
+    internal var adjacentTap: KeyArea? = null
     internal var down: KeyArea? = null
     internal var releasedPreview: ReleasedLetterPreview? = null
     internal var downX = 0f; internal var downY = 0f
     internal var swiping = false; internal var movedSpace = false; internal var held = false
     internal var letterTop = 0f; internal var letterBottom = 0f
+    internal var centeredBottomGap = 0
     internal var d = resources.displayMetrics.density
-    internal var operatorRail: RectF? = null
-    internal val operators = listOf("+", "-", "*", "/", "(", ")")
-    internal var operatorScroll = 0f
-    internal var operatorDownScroll = 0f
     internal val visualTrail=SwipeTrail()
+    internal val previewBackground = ru.govorun.keyboard.ui.KeyboardOverlayBackground()
     internal var overlayHost: View? = null
     internal val expireTrail = Runnable {
         visualTrail.clear()
         (overlayHost ?: this).invalidate()
     }
     internal var spaceAbandoned=false
-    internal var spaceCursorBlocked = false
-    internal val cursorFeedback get() = movedSpace && !spaceCursorBlocked
+    internal var spaceSwipeAction: String? = null
+    internal var spaceCursorStarted = false
+    internal val cursorFeedback get() = cursorEnabledForTouch && spaceCursor.holding
+    internal val spaceCursorHold = Runnable {
+        if (!swiping && down?.value == "Пробел" && activateSpaceCursor()) invalidate()
+    }
+    internal fun activateSpaceCursor(): Boolean {
+        if (!spaceCursor.hold()) return false
+        if (!spaceCursorStarted) {
+            if (!startCursor()) return false
+            spaceCursorStarted = true
+            spaceCursor.markReady(SystemClock.uptimeMillis())
+            performKeyboardHaptic(HapticFeedbackConstants.KEYBOARD_RELEASE)
+        }
+        return true
+    }
     internal var pendingDelete = false
-    internal var draggingDelete = false
-    internal var wordsToDelete = 0
+    internal val deleteDrag = WordDeleteDrag()
     internal var edgeStart = false
     internal val wordSwipeLayout: Boolean
         get() = page == KeyboardPage.LETTERS && !emoji && !numeric && !compact
+    internal var supportsSplit = false
+    internal var floatingKeys = false
+    internal var splitWing = 0f
     internal var practiceWordSwipes = false
     internal val acceptsWordSwipes: Boolean
-        get() = wordSwipeLayout && !privateField && (practiceWordSwipes || Appearance.prefs(context).getBoolean(KeyboardPreferences.WORD_SWIPE, true))
+        get() = wordSwipeLayout && !privateField && !rawKeyEditor && (practiceWordSwipes || Appearance.prefs(context).getBoolean(KeyboardPreferences.WORD_SWIPE, true))
     private var rowScale = 1f
     private var rowGeometryChanged = false
-    private var measuredLetterRows: KeyboardHeight.Rows? = null
     internal var keyLabelScale = 1f
         private set
-    internal val rowHeight get() = KeyboardGeometry.rowHeight(d, resources) * rowScale
-    internal val numberRow get() = Appearance.prefs(context).getBoolean("numbers", false)
-    internal val typingRows: KeyboardHeight.Rows
-        get() {
-            measuredLetterRows?.let { return it }
-            val pitch = KeyboardGeometry.typingRowHeight(rowHeight, numberRow, resources)
-            return KeyboardHeight.Rows(pitch, pitch, pitch, KeyboardGeometry.bottomHeight(rowHeight, resources))
-        }
+    private var windowHeightPx = 0
+    internal var windowContentTop = 0
+        private set
+    internal var baseGrid = KeyboardGeometry.grid(resources, false, width, windowHeightPx)
+        private set
+    internal val firstRowInset get() = baseGrid.firstFace - baseGrid.faceInset * rowScale
+    private fun faceInset(height: Float) = minOf(baseGrid.faceInset * rowScale, height / 4f)
+    internal fun keyFaceInset(key: KeyArea) = faceInset(key.rect.height())
+    internal val bottomFaceHeight get() = (bottomRowHeight - 2 * faceInset(bottomRowHeight)).roundToInt()
+    internal val rowHeight get() = baseGrid.letterPitch * rowScale
+    internal val extraHeight get() = baseGrid.extraPitch * rowScale
+    internal val bottomRowHeight get() = baseGrid.bottomPitch * rowScale
+    internal val numberRow get() = with(Appearance.prefs(context)) {
+        extraRow() == ExtraRow.DIGITS && (!KeyboardGeometry.landscape(resources) ||
+            getBoolean(KeyboardPreferences.LANDSCAPE_DIGITS, true))
+    }
     internal val repeatDelete = BackspaceRepeat(handler, startDeleteRepeat, canClearAll) { held = true }
-    internal val emojiKey get() = Appearance.prefs(context).getBoolean(EMOJI_KEY_IN_LETTERS, false)
+    internal var utilityKey = KeyboardUtilityKey.LANGUAGE
+        private set
+    internal val emojiKey get() = utilityKey == KeyboardUtilityKey.EMOJI
     internal val alternate = Runnable {
+        if (emojiSearching && down?.let { !emojiPanel.canPin(it.value) } == true) return@Runnable
         if (down?.value == "⇧") {
             held = onShiftHold()
             return@Runnable
@@ -137,14 +205,29 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
             return@Runnable
         }
         if (!swiping && !movedSpace && down?.let(::showSymbolAlternates) == true) return@Runnable
-        if (!swiping && !movedSpace && !spaceAbandoned && holdsLanguage(down?.value)) {
-            held = true
-            invalidate()
-            overlayHost?.invalidate()
-            holdSpaceLanguage()
-        }
     }
     init { isFocusable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateWindowHeight()
+    }
+    override fun onConfigurationChanged(config: android.content.res.Configuration) {
+        super.onConfigurationChanged(config)
+        updateWindowHeight()
+    }
+
+    private fun updateWindowHeight() {
+        val metrics = context.getSystemService(WindowManager::class.java).currentWindowMetrics
+        val height = metrics.bounds.height()
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+        )
+        windowContentTop = metrics.bounds.top + bars.top
+        windowHeightPx = if (KeyboardGeometry.landscape(resources)) height
+            else (height - bars.top - bars.bottom).coerceAtLeast(1)
+        requestLayout()
+    }
+
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
         d = KeyboardGeometry.unit(width, resources)
@@ -152,40 +235,22 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
             setMeasuredDimension(width, 0)
             return
         }
-        val hasNumbers = numberRow
-        val baseRow = KeyboardGeometry.rowHeight(d, resources)
-        val baseTypingRow = KeyboardGeometry.typingRowHeight(baseRow, hasNumbers, resources)
-        val baseRows = baseTypingRow * 3f + baseRow +
-            (if (hasNumbers) KeyboardGeometry.numberHeight(baseRow, resources) else 0f)
-        val fixedInside = KeyboardGeometry.extraHeight(d, resources) +
-            (KeyboardGeometry.firstRowInset(d, resources) - KeyboardGeometry.startY(d, resources))
-        val density = resources.displayMetrics.density
-        val footer = (48f * density).roundToInt()
-        val bottomReserve = KeyboardGeometry.dockedBottomReserve(d, resources)
-        val toolbar = (ProductTokens.Size.Row.value * density).roundToInt()
-        val measuredPortrait = !hasNumbers && !KeyboardGeometry.landscape(resources) &&
-            resources.configuration.smallestScreenWidthDp < 600
-        // The difference between the two 100% layouts defines the common
-        // resizing reference. It is not applied as an offset to Govorun.
-        val adjustment = if (measuredPortrait) (d * 3.275f).roundToInt() else 0
-        val percent = KeyboardPreferences.height(Appearance.prefs(context))
-        val baseSurface = (baseRows + fixedInside).toInt()
-        val target = KeyboardHeight.surfacePixels(
-            baseSurface, toolbar, bottomReserve, footer, adjustment, percent,
-        )
-        val atDefault = percent == KeyboardHeight.DEFAULT
-        val height = if (atDefault) target else resolveSize(target, h)
-        val availableRows = (height - fixedInside).coerceAtLeast(0f)
-        val letterRows = if (measuredPortrait && !atDefault && height == target) {
-            val bottom = KeyboardGeometry.bottomHeight(baseRow, resources)
-            KeyboardHeight.portraitLetterRows(baseTypingRow, bottom, height - baseSurface, percent)
-        } else null
-        val scale = if (atDefault) 1f else availableRows / baseRows
-        val labelScale = KeyboardHeight.keyLabelScale(percent)
-        if (scale != rowScale || letterRows != measuredLetterRows || labelScale != keyLabelScale) rowGeometryChanged = true
+        val prefs = Appearance.prefs(context)
+        // One optional row on every text page, regardless of its contents.
+        val extra = numberRow || visibleSymbolRow != null
+        val grid = if (floatingKeys) KeyboardGeometry.floatingGrid(resources.displayMetrics.density, extra)
+            else KeyboardGeometry.grid(resources, extra, width, windowHeightPx)
+        val percent = KeyboardPreferences.height(prefs, KeyboardGeometry.landscape(resources))
+        val requestedScale = KeyboardHeight.scale(percent)
+        val toolbar = if (emoji) emojiToolbarHeight + searchResultsHeight else 0
+        val target = (grid.exteriorHeight + grid.resizableHeight * requestedScale).roundToInt() + toolbar
+        val height = resolveSize(target, h)
+        val scale = if (height == target || grid.resizableHeight == 0f) requestedScale
+            else (height - toolbar - grid.exteriorHeight).coerceAtLeast(0f) / grid.resizableHeight
+        if (grid != baseGrid || scale != rowScale) rowGeometryChanged = true
+        baseGrid = grid
         rowScale = scale
-        measuredLetterRows = letterRows
-        keyLabelScale = labelScale
+        keyLabelScale = scale.coerceAtMost(1f)
         setMeasuredDimension(width, height)
     }
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -193,30 +258,106 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
             rowGeometryChanged = false
             rebuild()
         }
+        if (emojiSearching && !previousSearchLayout) {
+            emojiSearchTravel = (height - previousSurfaceHeight).coerceIn(0, searchResultsHeight).toFloat()
+            animateEmojiSearch(emojiSearchTravel, 0f)
+        }
+        previousSearchLayout = emojiSearching
+        previousSurfaceHeight = height
     }
+
+    internal fun closeEmojiSearch() {
+        animateEmojiSearch(emojiSearchOffset, emojiSearchTravel) {
+            if (!emojiSearching) return@animateEmojiSearch
+            emojiPanel.select(KeyboardEmojiPanel.CLOSE, russian)
+            emojiSearchOffset = 0f
+            requestLayout()
+            rebuild()
+        }
+    }
+
+    private fun animateEmojiSearch(from: Float, to: Float, finished: () -> Unit = {}) {
+        cancelEmojiSearchMotion()
+        if (from == to) { finished(); return }
+        emojiSearchOffset = from
+        val motion = ValueAnimator.ofFloat(from, to)
+        searchMotion = motion
+        motion.duration = 145L
+        motion.interpolator = DecelerateInterpolator()
+        motion.addUpdateListener { emojiSearchOffset = it.animatedValue as Float; postInvalidateOnAnimation() }
+        motion.doOnEnd {
+            if (searchMotion === motion) {
+                searchMotion = null
+                finished()
+            }
+        }
+        motion.start()
+    }
+
+    private fun cancelEmojiSearchMotion() {
+        val motion = searchMotion
+        searchMotion = null
+        motion?.cancel()
+        emojiSearchOffset = 0f
+    }
+
     fun rebuild() {
         cancelTouch()
-        if (emoji) emojiPanel.refresh()
+        if (emoji) emojiPanel.refresh(emojiHistoryAllowed)
         rebuildKeys()
     }
 
     fun centers(): Map<Char, Pair<Float, Float>> = letterCenters()
-    fun letterBounds(): Map<Char,FloatArray> = normalizedLetterBounds()
+    fun letterBounds(): Map<Char,FloatArray> = normalizedLetterBounds(trace)
+    internal val letterLayer = LetterKeyLayer()
     override fun onDraw(canvas: Canvas) = drawKeyboardKeys(canvas)
 
-    internal data class EmojiDrag(val key: KeyArea, var x: Float, var y: Float, var moved: Boolean = false, var edge: Int = 0)
+    internal class EmojiDrag(val key: KeyArea, val section: String?, face: RectF, startX: Float, startY: Float) {
+        // The clipped hit rectangle can be shorter than the painted cell at a scroll edge.
+        private val offsetX = face.centerX() - startX
+        private val offsetY = face.centerY() - startY
+        var x = startX
+        var y = startY
+        val centerX get() = x + offsetX
+        val centerY get() = y + offsetY
+        var moved = false
+        var edge = 0
+        var lastFrame = 0L
+        var target: String? = null
+        private var minScroll = 0f
+        private var maxScroll = 0f
+
+        fun limitScroll(items: List<String>, columns: Int, row: Float, grid: RectF, offset: Float) {
+            val first = offset + centerY - grid.top - (items.indexOf(key.value) / columns + .5f) * row
+            val last = first + ((items.size + columns - 1) / columns) * row
+            minScroll = minOf(first, offset)
+            maxScroll = maxOf(last - grid.height(), offset)
+        }
+
+        fun edgeAt(grid: RectF, edgeSize: Float) = when {
+            y <= grid.top + edgeSize -> -1
+            y >= grid.bottom - edgeSize -> 1
+            else -> 0
+        }
+
+        fun scrollStep(offset: Float, density: Float, now: Long): Float {
+            val elapsed = if (lastFrame == 0L) 16L else (now - lastFrame).coerceIn(1L, 32L)
+            lastFrame = now
+            // Preserve the old speed of 200 dp/s, without 32 dp jumps into the next category.
+            return (offset + edge * density * .2f * elapsed).coerceIn(minScroll, maxScroll) - offset
+        }
+    }
+    internal var keyMenu: View? = null
     internal var emojiDrag: EmojiDrag? = null
     internal var emojiScrollDistance = 0f
     internal var emojiScrolling = false
-    internal val emojiPinPopup = KeyboardEmojiPinPopup(this) { value ->
-        if (emoji && emojiHistoryAllowed) { emojiPanel.togglePin(value); rebuild() }
-    }
     internal val scrollDuringEmojiDrag = object : Runnable {
         override fun run() {
             val drag = emojiDrag ?: return
-            if (drag.edge == 0 || !emojiPanel.scrollGrid(drag.edge * 32 * d)) return
+            if (drag.edge == 0 || !emojiPanel.scrollGrid(drag.scrollStep(emojiPanel.gridOffset, d, SystemClock.uptimeMillis()))) return
             rebuildKeys()
-            handler.postDelayed(this, 160)
+            trackEmojiTouch(drag.x, drag.y)
+            postOnAnimation(this)
         }
     }
 
@@ -227,13 +368,16 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     internal var typingDownTime = 0L
     internal val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     internal var recentLetterAtDown = false
+    internal var deferredLetterSwipe = false
     internal var lastLetterReleaseTime: Long? = null
-    internal val spaceFollowsLetter get() = lastLetterReleaseTime?.let {
-        typingDownTime - it in 0L until SpaceCursorGesture.TYPING_GUARD_MS
-    } == true
     internal var cursorEnabledForTouch = false
-    internal val spaceCursor = SpaceCursorGesture(android.util.DisplayMetrics.DENSITY_DEVICE_STABLE)
-    internal var spaceTraceCeiling = Float.POSITIVE_INFINITY
+    internal var cursorSelecting = false
+    internal var trackpadSelectionStarted = false
+    internal val spaceCursor = SpaceCursorGesture(resources.displayMetrics.densityDpi)
+    internal fun stepCursor(steps: Int) {
+        trackpadSelectionStarted = cursorSelecting
+        if (cursorSelecting) selectByCursor(steps) else cursor(steps)
+    }
     internal var seamLetter: KeyArea? = null
     internal var seamSpace: KeyArea? = null
 
@@ -250,7 +394,7 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
         super.onWindowVisibilityChanged(visibility)
         if (visibility != VISIBLE) cancelTouch()
     }
-    override fun onDetachedFromWindow() { cancelTouch(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { dismissKeyMenu(); letterLayer.reset(); cancelTouch(); cancelEmojiSearchMotion(); super.onDetachedFromWindow() }
     override fun performClick(): Boolean { super.performClick(); return true }
     private val keyAccessibility = object : androidx.customview.widget.ExploreByTouchHelper(this) {
         override fun getVirtualViewAt(x: Float, y: Float): Int {
@@ -274,6 +418,7 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
             node.contentDescription = keyAccessibilityLabel(key.value)
             node.isClickable = true
             node.addAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (!emoji && key.value == TABLET_CAPS_LOCK) node.isSelected = capsLocked
             val holdLabel = when {
                 emoji -> {
                     if (emojiPanel.isTab(key.value)) node.isSelected = emojiPanel.isSelected(key.value)
@@ -284,7 +429,7 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
                         emojiHistoryAllowed && emojiPanel.canPin(key.value) -> {
                             val pinned = emojiPanel.isPinned(key.value)
                             if (pinned) node.stateDescription = "Закреплено"
-                            if (pinned) "Открепить" else "Закрепить"
+                            context.getString(R.string.keyboard_emoji_actions)
                         }
                         else -> null
                     }
@@ -299,7 +444,6 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
                     "Caps Lock"
                 }
                 holdsEmoji(key.value) -> "Открыть эмодзи"
-                holdsLanguage(key.value) -> if (emojiKey) "Сменить язык" else "Выбор раскладки"
                 symbolVariants(key) != null -> "Дополнительные символы"
                 else -> null
             }
@@ -308,7 +452,7 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
                 node.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
                     AccessibilityNodeInfo.ACTION_LONG_CLICK, holdLabel))
             }
-            if (key.value == "⌫" && canClearAll()) node.addAction(
+            if (key.value == "⌫" && !emojiSearching && canClearAll()) node.addAction(
                 androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
                     R.id.keyboard_clear_all, "Очистить всё"))
         }
@@ -319,10 +463,9 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
                 AccessibilityNodeInfo.ACTION_CLICK -> { activate(key.value); true }
                 AccessibilityNodeInfo.ACTION_LONG_CLICK -> when {
                     emoji && key.value == KeyboardEmojiPanel.FAVORITES_TAB -> { openEmojiSettings(); true }
-                    emoji -> showEmojiPinAction(key)
+                    emoji -> showEmojiActions(key)
                     key.value == "⇧" -> onShiftHold()
                     holdsEmoji(key.value) -> { activate("Эмодзи"); true }
-                    holdsLanguage(key.value) -> { holdSpaceLanguage(); true }
                     else -> showSymbolAlternates(key)
                 }
                 AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> {
@@ -331,7 +474,7 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
                     rebuild()
                     true
                 }
-                R.id.keyboard_clear_all -> key.value == "⌫" && repeatDelete.clearFromAccessibility()
+                R.id.keyboard_clear_all -> key.value == "⌫" && !emojiSearching && repeatDelete.clearFromAccessibility()
                 else -> false
             }
         }
@@ -342,18 +485,11 @@ class KeyboardSurface(context: Context, val action: (String) -> Unit,
     override fun dispatchHoverEvent(event: MotionEvent): Boolean =
         keyAccessibility.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 
-    private fun keyAccessibilityLabel(value: String): CharSequence = if (emoji) emojiPanel.description(value) else when (value) {
-        "⇧" -> "Регистр"
-        "⌫" -> "Удалить"
-        "↵" -> enterAction.label
-        "?123" -> "Цифры и символы"
-        "АБВ", "ABC" -> "Буквы"
-        else -> if (upper && value.singleOrNull()?.isLetter() == true) value.uppercase() else value
-    }
-
     internal fun rebuildKeys() {
         val focused = keyAccessibility.accessibilityFocusedVirtualViewId
         val focusedKey = keys.getOrNull(focused)?.value
+        letterLayer.reset()
+        utilityKey = KeyboardUtilityKey.read(Appearance.prefs(context))
         layoutKeys()
         if (focusedKey != null && focusedKey != keys.getOrNull(focused)?.value) {
             accessibilityNodeProvider?.performAction(focused, AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS, null)

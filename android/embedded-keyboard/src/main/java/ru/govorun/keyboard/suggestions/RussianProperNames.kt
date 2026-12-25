@@ -27,7 +27,7 @@ internal class RussianProperNames(private val assets: AssetManager) {
 
     fun formatter(language: String, inputType: Int): (String) -> String {
         if (language != "ru" || !supportsNames(inputType)) return { it }
-        val known = prepare()
+        val known by lazy(LazyThreadSafetyMode.NONE) { prepare() }
         val dictionary = TypingCompletionData.get(assets)
         return { word ->
             if (word != word.lowercase(Locale.ROOT)) word

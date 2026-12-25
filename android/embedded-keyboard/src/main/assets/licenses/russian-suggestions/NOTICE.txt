@@ -24,6 +24,18 @@ Changes: retain Cyrillic entries and canonical case in the completion vocabulary
 prefer the common lowercase spelling for ambiguous names, and preserve conversational
 counts where available. Missing corpus frequencies use a ranking floor of 1.
 
+Compound suggestions (russian-aosp-compounds.tsv): the same AOSP wordlist
+supplies Cyrillic hyphenated spellings, original case, and AOSP weights. The
+table retains ordinary and hand-added entries and adds the observed counts
+from the pinned FrequencyWords data. A count of zero means unobserved.
+Swipe scoring uses the observed counts.
+Also includes attested ordinal adverbs and common Cyrillic compounds verified
+with OpenCorpora revision 417150 (CC BY-SA 3.0). Rows marked typed supply
+completion candidates during typing. Generation uses pymorphy3 and its pinned
+Russian dictionary.
+The combined table is distributed under CC BY-SA 4.0 with the retained AOSP
+and FrequencyWords notices. Reproduce it with tools/build_aosp_russian_compounds.py.
+
 Context counts: WM Keyboard data, copyright 2026 Wasi Master and contributors,
 revision 2c05d4a419a983724ca2479c87f04e712bc5559d.
 https://github.com/wasi-master/wmkeyboard-data/tree/2c05d4a419a983724ca2479c87f04e712bc5559d
@@ -51,6 +63,20 @@ independent evaluation partition, estimate a four-gram language model with
 KenLM, and retain supported ranked word IDs. The app includes the prediction
 table and attribution. KenLM is used at generation time.
 https://kheafield.com/code/kenlm/
+
+Prefix ranking statistics and decision trees: Govorun, 2026. Derived from the
+Tatoeba Russian data above, the Tatoeba CC0 export, and the Russian training
+split of MASSIVE 1.1 by Jack FitzGerald et al., copyright Amazon.com, Inc. or
+its affiliates. MASSIVE is distributed under CC BY 4.0 International.
+https://huggingface.co/datasets/AmazonScience/massive
+https://creativecommons.org/licenses/by/4.0/
+Changes: tokenize and deduplicate, aggregate counts by continuation context,
+then fit ranking weights and trees over the derived features.
+
+Short preposition boundaries (russian-preposition-pairs.tsv): aggregate counts
+of short preposition pairs from the same public Tatoeba training split, with
+rare pairs removed. Reproduce with tools/build_russian_preposition_pairs.py.
+The original Tatoeba attribution and CC BY 2.0 France terms apply.
 
 Verb forms for the negative particle boundary rule: OpenCorpora morphological
 dictionary (based on AOT), revision 417150, from pymorphy3-dicts-ru
@@ -168,6 +194,17 @@ the existing Russian typing vocabulary by numeric ID. Aggregate case preferences
 use the WM Keyboard and Tatoeba context counts credited above. The input and
 output digests are in OpenCorpora-case-forms.json.
 
+The missing-space grammar index (russian-boundary-grammar.bin) also uses that
+OpenCorpora revision. It records agreement of nominative subjects and indicative
+verbs plus adverb and interjection readings. The derived index is licensed under CC BY-SA 4.0.
+See OpenCorpora-boundary-grammar.json for the vocabulary and output digests.
+
+The russian-patronymics.tsv and russian-surnames.tsv tables use the same
+OpenCorpora revision for singular case forms linked to the packaged name tags.
+The derived table is licensed under CC BY-SA 4.0. See
+OpenCorpora-patronymics.json and OpenCorpora-surnames.json for the source
+and build digests. Rebuild with tools/build_russian_name_forms.py.
+
 Public keyboard suggestions exclude abbreviations using the same OpenCorpora
 revision (417150) and canonical catalogue spellings. For colliding entries
 the prediction index retains the separately attested ordinary spelling.
@@ -178,3 +215,37 @@ The russian-initial-omissions.bin index uses canonical spellings from the
 packaged Russian vocabulary. Its sorted index records interior letter omissions
 accepted by the Russian correction model. The index is licensed under
 CC BY-SA 4.0 with the same source credits as the vocabulary above.
+
+Optional ё restoration index (russian-yo-spellings.bin): the same OpenCorpora
+revision 417150 supplies exact inflected forms. The bitmap marks a single
+attested ё variant where the spelling with е has no independent exact analysis.
+It is bound to the existing vocabulary and distributed under CC BY-SA 4.0 with
+the OpenCorpora attribution above. Build with tools/build_russian_yo_spellings.py.
+
+Russian first names for salutation completion (russian-salutation-names.tsv)
+are derived from datacoon/russiannames, copyright 2018 Ivan Begtin.
+Source: https://github.com/datacoon/russiannames/blob/ac26a24a9bf0ac05e3330668c5103400a1cbf4ea/data/parquet/names.parquet
+Source SHA-256: f5406cf3049175e0e6fcca2355d11796e0dd5e26ef2ac433d239438ac4b407f4
+Only Cyrillic names of at least two letters are retained. Case variants are
+merged, names with fewer than 1000 observations are omitted, and the remaining
+names are ordered by count. See russiannames-BSD-3-Clause.txt.
+
+The public name suggestions use the 100 highest-frequency given names in the
+salutation list. The popular surname and patronymic tables join the OpenCorpora
+paradigms above to aggregate counts from the same datacoon/russiannames revision.
+Only Cyrillic forms are included. Each gender has up to 250 surnames, and each
+patronymic has at least 1,000 observations in the registry sample. Those counts
+are sample frequencies, not population estimates. See Popular-RussianNames.json
+for the inputs and digests. Rebuild with tools/build_popular_russian_name_forms.py.
+
+The contextual typing model is derived from deepvk/RuModernBERT-small,
+revision 06d09cc59b2c4f61cb84e398e96e17aeead5b8b8, under Apache-2.0.
+https://huggingface.co/deepvk/RuModernBERT-small/tree/06d09cc59b2c4f61cb84e398e96e17aeead5b8b8
+Govorun fine-tuned the checkpoint for word ranking, exported it to ONNX,
+and quantized its weights to 8 bits. The bundled compact tokenizer data
+is derived from the same upstream tokenizer. See included Apache-2.0.txt.
+
+russian-short-usage.bin records frequent short forms and counts after a comma
+from a training split of Russian Tatoeba sentences. The source, contributors
+and CC BY 2.0 France attribution are in Tatoeba-short-usage.json. The file
+contains aggregated statistics only. See tools/build_russian_short_usage.py.

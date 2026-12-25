@@ -1,0 +1,33 @@
+{
+  "russiannames_revision": "ac26a24a9bf0ac05e3330668c5103400a1cbf4ea",
+  "surname_limit_per_gender": 250,
+  "minimum_patronymic_count": 1000,
+  "surnames": {
+    "aggregate_source": "surnames.parquet",
+    "declension_source": "russian-surnames.tsv",
+    "output": "russian-popular-surnames.tsv",
+    "paradigms_by_gender": {
+      "1": 250,
+      "2": 250
+    },
+    "sha256": {
+      "surnames.parquet": "292a6d97dc58252432b8426e33d2d753a10a1182d6e46a3dd5df31832aaccfe6",
+      "russian-surnames.tsv": "fa599b92931e905c4391d9a195f21dcba787b5b474f674fb6889848e8c50aab1",
+      "russian-popular-surnames.tsv": "d7f91f5fb5b995a7156d2401ef1ed0e8a883052b864753a9bf06f3e2fa48e5ba"
+    }
+  },
+  "patronymics": {
+    "aggregate_source": "midnames.parquet",
+    "declension_source": "russian-patronymics.tsv",
+    "output": "russian-popular-patronymics.tsv",
+    "paradigms_by_gender": {
+      "1": 97,
+      "2": 68
+    },
+    "sha256": {
+      "midnames.parquet": "f29e9a6f37ba6528b46c76ddfbb0be676458fc57110f3f0989525c2dceb06b55",
+      "russian-patronymics.tsv": "a65b98acaaf6cbff5671338f4ab23781e61e2164871e2c6b427d6aa0bec83d7b",
+      "russian-popular-patronymics.tsv": "b08c243a44b068842d289343f027ea4b516e20486fdc4986ffc67a0068005dea"
+    }
+  }
+}

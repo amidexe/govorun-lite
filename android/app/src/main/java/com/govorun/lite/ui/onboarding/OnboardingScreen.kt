@@ -78,14 +78,23 @@ fun OnboardingScreen(
 ) {
     val surfaceStep = state.step == OnboardingStep.DICTATION_SURFACE
     // Keep the entry page when Android changes the active IME during setup.
-    val first = rememberSaveable(state.step) {
+    val first = rememberSaveable(state.step, state.keyboardOnlySetup) {
         if (state.directSetup) SurfacePage.SETUP else SurfacePage.CHOICE
     }
     var inputPage by rememberSaveable(state.step) { mutableStateOf(first) }
     var visitedSetup by rememberSaveable(state.step) { mutableStateOf(false) }
     val offer = onTryImprovement != null
     val next = state.nextSurfaceSetup
-    val page = if (inputPage == SurfacePage.IMPROVEMENT && !offer) first else inputPage
+    val page = when {
+        inputPage == SurfacePage.IMPROVEMENT && !offer -> first
+        inputPage == SurfacePage.CHOICE && state.keyboardOnlySetup -> SurfacePage.SETUP
+        else -> inputPage
+    }
+    LaunchedEffect(surfaceStep, state.keyboardOnlySetup, state.canContinue, offer) {
+        if (surfaceStep && state.keyboardOnlySetup && state.canContinue) {
+            if (offer) inputPage = SurfacePage.IMPROVEMENT else onContinue()
+        }
+    }
     LaunchedEffect(surfaceStep, page, next) {
         if (surfaceStep && inputPage == SurfacePage.IMPROVEMENT && next != null) {
             visitedSetup = true
@@ -115,7 +124,7 @@ fun OnboardingScreen(
     }
     BackHandler(enabled = surfaceStep && page != first, onBack = back)
     val permissionPage = state.step == OnboardingStep.TRY_IT && state.permissionOnly
-    val needsPermission = permissionPage && !state.micGranted
+    val needsPermission = permissionPage && !state.canContinue
     val systemAction = next.takeIf { surfaceStep && page == SurfacePage.SETUP }
     val label = when {
         needsPermission -> if (state.micDenied) "Открыть настройки" else "Разрешить"
@@ -160,6 +169,7 @@ fun OnboardingScreen(
             OnboardingStep.WELCOME -> WelcomeStep()
             OnboardingStep.TRY_IT -> if (permissionPage) OnboardingPage {
                 OnboardingHero("Доступ к микрофону", if (state.micGranted) "Доступ разрешён. Можно диктовать."
+                    else if (state.canDeferMicrophone) "Печатать уже можно. Для диктовки нажмите на птичку на клавиатуре."
                     else if (state.micDenied) "В настройках приложения откройте «Разрешения» и разрешите доступ к микрофону."
                     else "Разрешите Говоруну использовать микрофон для диктовки.")
             } else TryStep(state, onTry, onAppSettings)
@@ -244,7 +254,10 @@ private fun TryStep(
 ) = OnboardingPage {
     val status = when {
         state.recording -> stringResource(R.string.onb_try_tap_to_stop)
+        state.canDeferMicrophone && state.micDenied -> "Для набора нажмите «Далее». Для диктовки разрешите микрофон в настройках Android."
+        state.canDeferMicrophone -> "Для набора нажмите «Далее». Для диктовки нажмите на птичку ещё раз."
         !state.micGranted && state.micDenied -> "Разрешите микрофон в настройках Android."
+        !state.micGranted && state.micDeclined -> "Нажмите на птичку, чтобы снова запросить доступ."
         state.micGranted && !state.modelReady -> stringResource(R.string.onb_try_preparing)
         state.transcript.isNotBlank() -> null
         else -> "Нажмите на птичку и скажите фразу."

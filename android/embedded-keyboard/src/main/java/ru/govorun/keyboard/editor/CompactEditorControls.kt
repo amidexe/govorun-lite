@@ -13,7 +13,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import ru.govorun.keyboard.*
 import ru.govorun.keyboard.R
-import ru.govorun.keyboard.ui.deletionDragWordCount
 import ru.govorun.keyboard.ui.refreshBar
 import ru.govorun.keyboard.ui.startManualEdit
 
@@ -53,7 +52,7 @@ internal class CompactEditorKeyGesture(
     private var downX = 0f
     private var downY = 0f
     private var dragAllowed = false
-    private var words: Int? = null
+    private val swipeDelete = WordDeleteDrag()
 
     var clickingFromTouch = false
         private set
@@ -61,6 +60,7 @@ internal class CompactEditorKeyGesture(
     private var pressedView: View? = null
     private val repeat = begin?.let {
         BackspaceRepeat(Handler(Looper.getMainLooper()), it) {
+            if (!held) pressedView?.let(::keyFeedback)
             held = true
             pressedView?.parent?.requestDisallowInterceptTouchEvent(true)
         }
@@ -78,8 +78,6 @@ internal class CompactEditorKeyGesture(
                 dragAllowed = canDrag()
                 pressedView = view
                 view.isPressed = true
-                view.context.playKeyboardKeySound(key)
-                view.performKeyboardHaptic()
                 repeat?.start()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -92,11 +90,12 @@ internal class CompactEditorKeyGesture(
             MotionEvent.ACTION_UP -> {
                 if (pressedView !== view) return true
                 updateDrag(view, event)
-                val count = words
+                val count = swipeDelete.count
                 val tap = view.isPressed && count == null && !held && !outside
                 clear(view)
                 if (count != null) finishWords(count > 0)
                 if (tap) {
+                    keyFeedback(view)
                     clickingFromTouch = true
                     try { view.performClick() } finally { clickingFromTouch = false }
                 }
@@ -108,36 +107,40 @@ internal class CompactEditorKeyGesture(
 
     private fun updateDrag(view: View, event: MotionEvent): Boolean {
         if (!dragAllowed || held) return false
-        val count = deletionDragWordCount(downX - event.rawX, event.rawY - downY,
-            view.resources.displayMetrics.density, words != null) ?: return false
-        if (words == null) {
+        val previous = swipeDelete.count
+        val count = swipeDelete.update(downX - event.rawX, event.rawY - downY,
+            view.resources.displayMetrics.density) ?: return false
+        if (previous == null) {
             repeat?.stop()
             view.parent?.requestDisallowInterceptTouchEvent(true)
+            keyFeedback(view)
         }
-        if (count != words) {
-            words = count
-            previewWords(count)
-        }
+        if (count != previous) previewWords(count)
         return true
     }
 
     fun cancel(view: View) {
-        val dragging = words != null
+        val dragging = swipeDelete.count != null
         clear(view)
         if (dragging) finishWords(false)
     }
 
+    private fun keyFeedback(view: View) {
+        view.context.playKeyboardKeySound(key)
+        view.performKeyboardHaptic()
+    }
+
     private fun clear(view: View) {
         repeat?.stop()
-        if (pressedView === view && (held || words != null)) view.parent?.requestDisallowInterceptTouchEvent(false)
-        words = null
+        if (pressedView === view && (held || swipeDelete.count != null)) view.parent?.requestDisallowInterceptTouchEvent(false)
+        swipeDelete.reset()
         dragAllowed = false
         pressedView = null
         view.isPressed = false
     }
 }
 
-internal fun KeyboardHeader.playedCompactKeyOnContact(key: String) = when (key) {
+internal fun KeyboardHeader.playedCompactKeySound(key: String) = when (key) {
     "⌫" -> deleteGesture.clickingFromTouch
     "↵" -> enterGesture.clickingFromTouch
     else -> false
@@ -149,7 +152,7 @@ internal fun KeyboardService.editRecordingField(key: String) {
     playKeySound(key)
     if (!backspace.release(connection)) return
     // These are editor operations. Neither key ends a phrase or submits the field.
-    val changed = if (key == "↵") connection.commitText("\n", 1) else EditorOps.delete(connection)
+    val changed = if (key == "↵") connection.commitText("\n", 1) else EditorOps.delete(connection, editorInfo = currentInputEditorInfo)
     if (changed) {
         startManualEdit()
         dictationEditor.reset()

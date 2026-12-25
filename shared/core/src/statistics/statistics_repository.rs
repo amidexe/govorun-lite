@@ -7,6 +7,12 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+/// Local attribution for a completed official improvement. Only daily counts leave the client.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ImprovementSource { Dictation, Text }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatisticsDocumentError { InvalidAction, InvalidStorage, StorageUnavailable, Conflict }
 impl From<StoreError> for StatisticsDocumentError {

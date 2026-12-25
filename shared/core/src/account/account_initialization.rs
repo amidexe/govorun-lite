@@ -28,22 +28,6 @@ impl AccountHost {
         .await
     }
 
-    #[cfg(any(test,feature="private-fixtures"))]
-    pub async fn initialize_with_runtime_transport(
-        self: &Arc<Self>,
-        native: impl Into<HostSession>,
-        transport: Arc<dyn govorun_core::Transport>,
-        terms: u32,
-    ) -> Result<(), &'static str> {
-        self.initialize_configured(
-            native.into(),
-            transport,
-            terms,
-            "https://accounts.govorun.club",
-            true,
-        )
-        .await
-    }
 
     async fn initialize_configured(
         self: &Arc<Self>,

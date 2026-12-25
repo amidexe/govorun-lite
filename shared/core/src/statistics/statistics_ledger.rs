@@ -19,7 +19,11 @@ use std::collections::BTreeMap;
     deny_unknown_fields
 )]
 pub(crate) enum Event {
-    StyleProcessing { account: String, failed: bool, #[serde(default)] slow: bool },
+    StyleProcessing {
+        account: String, failed: bool, #[serde(default)] slow: bool,
+        #[serde(default)] source: Option<crate::statistics_repository::ImprovementSource>,
+    },
+    DictationCompleted { surface: DictationSurface },
     Words {
         count: i64,
     },
@@ -51,6 +55,14 @@ pub(crate) enum Event {
         processing_milliseconds: i64,
         success: bool,
     },
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum DictationSurface {
+    Keyboard,
+    Bird,
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -158,7 +170,7 @@ fn record(state: &mut State, today: String, event: Event) -> Result<()> {
     });
     let mut next = previous.clone();
     match event {
-        Event::StyleProcessing { account, failed, slow } => {
+        Event::StyleProcessing { account, failed, slow, source } => {
             if failed && slow { return Err(Error::InvalidRequest); }
             account_key(&account)?;
             // Reuse account-scoped day counters: copying local word history
@@ -171,8 +183,24 @@ fn record(state: &mut State, today: String, event: Event) -> Result<()> {
             day.style_attempts = add(day.style_attempts, 1)?;
             if failed { day.style_failures = add(day.style_failures, 1)?; }
             if slow { day.style_slow = add(day.style_slow, 1)?; }
+            if !failed {
+                use crate::statistics_repository::ImprovementSource;
+                let counter = match source {
+                    Some(ImprovementSource::Dictation) => Some(&mut day.dictation_improvements),
+                    Some(ImprovementSource::Text) => Some(&mut day.text_improvements),
+                    None => None,
+                };
+                if let Some(value) = counter { *value = add(*value, 1)?; }
+            }
             day.revision = add(day.revision, 1)?;
             return Ok(());
+        }
+        Event::DictationCompleted { surface } => {
+            let count = match surface {
+                DictationSurface::Keyboard => &mut next.keyboard_dictations,
+                DictationSurface::Bird => &mut next.bird_dictations,
+            };
+            *count = add(*count, 1)?;
         }
         Event::Words { count } => increment(&mut next, count, 0)?,
         Event::Seconds { seconds } => increment(&mut next, 0, seconds)?,

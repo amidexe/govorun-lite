@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import ru.govorun.keyboard.DictationInsertionKind
 import ru.govorun.keyboard.DictationTrigger
+import ru.govorun.keyboard.VoicePhase
 import ru.govorun.keyboard.TextImprovementResult
 import ru.govorun.keyboard.TextImprovementStatus
 
@@ -39,8 +40,11 @@ class KeyboardEngineService : Service() {
         app.keyboardEngine = this
         edits.launch {
             GovorunAccountRepository.state.map {
-                KeyboardSurfaceSettings.smartEditsAvailable(this@KeyboardEngineService) to
-                    KeyboardSurfaceSettings.editNeedsSubscription(this@KeyboardEngineService)
+                Triple(
+                    KeyboardSurfaceSettings.smartEditsAvailable(this@KeyboardEngineService),
+                    KeyboardSurfaceSettings.editNeedsSubscription(this@KeyboardEngineService),
+                    it.networkRefusal,
+                )
             }
                 .distinctUntilChanged().collect { publishSettings() }
         }
@@ -67,20 +71,33 @@ class KeyboardEngineService : Service() {
     internal fun volumeTarget(): VolumeDictationTarget? {
         val current = peer?.takeIf { it.volumeAvailable } ?: return null
         val gesture = ++volumeGesture
+        fun start(): (() -> Boolean)? {
+            if (!current.send { volume(gesture, VOLUME_START) }) return null
+            current.volumeRecording = gesture
+            val previousRequest = current.request
+            main.postDelayed({
+                if (current.volumeRecording == gesture && current.request == previousRequest)
+                    current.volumeRecording = null
+            }, VOLUME_START_TIMEOUT_MS)
+            return stop@{
+                if (current.volumeRecording != gesture) return@stop false
+                current.volumeRecording = null
+                current.send { volume(gesture, VOLUME_STOP) }
+            }
+        }
         return VolumeDictationTarget(
+            owner = current,
             prepare = { current.send { volume(gesture, VOLUME_PREPARE) } },
             discardPreparation = { current.send { volume(gesture, VOLUME_DISCARD) } },
-            startHold = {
-                if (current.send { volume(gesture, VOLUME_START) }) {
-                    { current.send { volume(gesture, VOLUME_STOP) }; Unit }
-                } else null
-            },
+            startHold = { start()?.let { stop -> { stop(); Unit } } },
+            startHandsFree = ::start,
         )
     }
 
     private inner class Peer(val callback: IKeyboardClient) {
         val death = IBinder.DeathRecipient { main.post { disconnect(this) } }
         var volumeAvailable = false
+        var volumeRecording: Long? = null
         var request = 0L
         var editRequest = 0L
         var editWork: Job? = null
@@ -90,10 +107,12 @@ class KeyboardEngineService : Service() {
             this@KeyboardEngineService,
             app.keyboardStats,
             { phase, status, keep, canChangeStyle, stylingNotApplied ->
+                if (phase != VoicePhase.CONNECTING && phase != VoicePhase.LISTENING) volumeRecording = null
                 send { state(request, phase.ordinal, status, keep, canChangeStyle, stylingNotApplied) }
             },
             ::insert,
             speech = { active -> send { speech(request, active) } },
+            level = { value, bluetooth -> send { recordingLevel(request, value, bluetooth) } },
             haptic = { kind -> send { dictationHaptic(request, kind.ordinal) } },
             notice = { message -> send { showNotice(request, message) } },
         )
@@ -202,12 +221,17 @@ class KeyboardEngineService : Service() {
             runCatching { client.improved(request, 0, TextImprovementStatus.UNAVAILABLE.ordinal, null) }
         }) {
             if (editWork?.isActive == true) {
-                send { improved(request, 0, TextImprovementStatus.FAILED.ordinal, null) }
+                send { improved(request, 0, TextImprovementStatus.BUSY.ordinal, null) }
                 return@onPeer
             }
             editRequest = request
             editWork = edits.launch {
-                proofreader.improve(text, target(packageName, inputType, imeOptions), style) { improved(request, it) }
+                proofreader.improve(text, target(packageName, inputType, imeOptions), style) { result ->
+                    // The IME allows a new edit once it receives this result. The old delivery
+                    // has its own ID and can still await its receipt and report the outcome.
+                    if (editRequest == request) editWork = null
+                    improved(request, result)
+                }
             }
         }
 
@@ -224,6 +248,7 @@ class KeyboardEngineService : Service() {
     }
 
     internal companion object {
+        private const val VOLUME_START_TIMEOUT_MS = 1_500L
         const val VOLUME_PREPARE = 0
         const val VOLUME_DISCARD = 1
         const val VOLUME_START = 2

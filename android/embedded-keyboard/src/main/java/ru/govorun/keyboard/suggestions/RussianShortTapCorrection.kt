@@ -13,23 +13,116 @@ internal class RussianShortTapCorrection(
     private val literalForms: RussianLiteralForms?,
     private val placeSpellings: RussianPlaceSpellings?,
     private val standalone: CenteredRuntime?,
+    private val search: RupPrefixSearch,
 ) {
     fun measuredFallback(surface: String, taps: List<List<TypedLexicon.TapOption>>, previous: String?,
         rapid: Boolean, expired: () -> Boolean): String? {
         val raw = measuredShortWord(surface, taps) ?: return null
         if (expired() || dictionary.contextId(raw) != null || tables.evidence(raw, -1) and 1 != 0 ||
             literalForms?.protects(raw) != false || placeSpellings?.get(raw) != null) return null
-        if (raw.length >= 4 && standalone?.attestedSpelling(raw) == false) {
-            dictionary.shortOmission(raw, taps, rapid, expired)?.let { return it }
+        val unseen = raw.length >= 4 && standalone?.attestedSpelling(raw) == false
+        if (unseen) dictionary.shortOmission(raw, taps, rapid, expired)?.let { return it }
+        if (raw.length !in 3..5 || raw.length <= 4 && literalForms.protectsShort(raw) && !literalForms.isCaseMarked(raw))
+            return null
+        if (previous != null && conversation != null && surface.all(Char::isLowerCase)) {
+            dictionary.contextId(previous)?.let { id ->
+                adjacentContextCorrection(dictionary, context, conversation, id, raw, taps, rapid, expired)?.let { return it }
+            }
         }
-        if (raw.length !in 3..5 || surface.any { !it.isLowerCase() } || previous == null ||
-            raw.length <= 4 && literalForms.protectsShort(raw) && !literalForms.isCaseMarked(raw)) return null
-        val precedingId = dictionary.contextId(previous) ?: return null
-        return adjacentContextCorrection(dictionary, context, conversation ?: return null, precedingId, raw, taps, rapid, expired)
+        if (raw.length != 4 || !unseen || expired() || surface.drop(1).any { !it.isLowerCase() } ||
+            literalForms.protectsShort(raw) || literalForms.protects(raw, verifyFragments = true)) return null
+        return uniqueSlip(raw, taps, expired)
+    }
+
+    /** One measured neighbour need not meet the two-edit floor. Still abstain on a credible
+     * competing edit, including another adjacent key, a transposition or a missed letter. */
+    private fun uniqueSlip(raw: String, taps: List<List<TypedLexicon.TapOption>>, expired: () -> Boolean): String? {
+        val nearby = search.find(raw, 1, 24, 24_000, expired)
+        val candidate = dictionary.uniqueAdjacentWord(raw, taps, nearby) ?: return null
+        val key = TypedLexicon.key(candidate)
+        val i = raw.indices.singleOrNull { raw[it] != key[it] } ?: return null
+        if (taps[i].none { it.letter.lowercaseChar() == key[i] } || !dictionary.predictions.allows(candidate) ||
+            literalForms?.isCaseMarked(key) != false || standalone?.repeatedlyObserved(key) != true) return null
+        val id = dictionary.contextId(key) ?: return null
+        if (tables.evidence(key, id) and 1 == 0) return null
+        val count = dictionary.frequency(id)
+        for (hit in nearby.hits) {
+            if (hit.id == id) continue
+            val rival = TypedLexicon.key(dictionary.word(hit.id))
+            if (rival.length == raw.length) {
+                if (hit.count > 4L * count ||
+                    hit.count >= MIN_ATTESTED_EDGE_COUNT && raw.indices.count { raw[it] != rival[it] } > 1) return null
+            } else {
+                if (hit.count >= MIN_NEIGHBOR_FREQUENCY || 2L * hit.count > count) return null
+                if (hit.count >= MIN_ATTESTED_EDGE_COUNT && raw.indices.any { j ->
+                        j > 0 && raw[j] == raw[j - 1] && raw.removeRange(j, j + 1) == rival }) return null
+            }
+        }
+        return candidate.takeUnless { expired() }
     }
 
     // Prepared with the dictionary off the input thread. The space key has a 2 ms deadline.
     private val fourLetterIndex = FourLetterTapIndex(dictionary)
+
+    internal fun indexedWord(key: String) = fourLetterIndex.words[key]
+
+    /** Two taps shifted one key in the same direction need not be consecutive.
+     * Check both against the measured neighbourhood. A known literal requires
+     * independent evidence from the tap positions or the previous word. */
+    fun parallelSlips(surface: String, taps: List<List<TypedLexicon.TapOption>>, previous: String?,
+        rapid: Boolean, expired: () -> Boolean): ShortNeighborChoice? {
+        if (surface.length != 4 || surface.drop(1).any { !it.isLowerCase() } || expired()) return null
+        val raw = measuredShortWord(surface, taps) ?: return null
+        val literal = fourLetterIndex.words[raw]
+        val frequency = literal?.let(dictionary::frequency) ?: 0
+        if (frequency >= MIN_ATTESTED_EDGE_COUNT || placeSpellings?.get(raw) != null ||
+            literalForms?.protects(raw) != false || literalForms.isCaseMarked(raw) ||
+            standalone?.repeatedlyObserved(raw) != false) return null
+        val precedingId = previous?.let(dictionary::contextId)
+        if (literal != null && attested(precedingId, literal, 1)) return null
+        var winner = -1
+        var strongest = 0
+        var competitor = frequency
+        var leaning = false
+        val letters = raw.toCharArray()
+        for (i in 0..2) for (a in taps[i]) {
+            if (expired()) return null
+            val left = a.letter.lowercaseChar()
+            val direction = dictionary.horizontalNeighborDirection(raw[i], left) ?: continue
+            letters[i] = left
+            for (j in i + 1..3) {
+                val right = dictionary.horizontalNeighbor(raw[j], direction) ?: continue
+                val b = taps[j].firstOrNull { it.letter.lowercaseChar() == right } ?: continue
+                letters[j] = right
+                val id = fourLetterIndex.words[String(letters)]
+                letters[j] = raw[j]
+                if (id == null || id == winner) continue
+                val n = dictionary.frequency(id)
+                if (n > strongest) {
+                    competitor = maxOf(competitor, strongest)
+                    strongest = n
+                    winner = id
+                    leaning = a.distanceSquared <= .8f && b.distanceSquared <= .8f
+                } else competitor = maxOf(competitor, n)
+            }
+            letters[i] = raw[i]
+        }
+        if (strongest < MIN_TARGET || strongest < 16L * competitor || expired()) return null
+        val word = dictionary.word(winner)
+        if (!word.all(Char::isLowerCase) || !dictionary.predictions.allows(word)) return null
+        // Never displace a plausible single-key explanation, including a different ending.
+        for (i in raw.indices) for (option in taps[i]) {
+            val alt = option.letter.lowercaseChar()
+            if (alt == raw[i]) continue
+            val other = fourLetterIndex.words[raw.replaceRange(i, i + 1, alt.toString())] ?: continue
+            if (dictionary.frequency(other) * 16L > strongest) return null
+        }
+        val recognized = literal != null || tables.evidence(raw, -1) and 1 != 0 || standalone.attestedSpelling(raw)
+        val supported = attested(precedingId, winner, 24)
+        val automatic = if (recognized) strongest >= 1000L * maxOf(frequency, 1) &&
+            (supported || rapid && leaning) else !fourLetterIndex.hasCloserWord(raw) || supported || rapid && leaning
+        return ShortNeighborChoice(word, automatic).takeUnless { expired() }
+    }
 
     /** Two neighboring presses can both land in the centers of unintended keys. */
     fun consecutiveSlips(raw: String, taps: List<List<TypedLexicon.TapOption>>, expired: () -> Boolean): String? {

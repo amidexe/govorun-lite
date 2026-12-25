@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Duotone
 import com.adamglin.phosphoricons.duotone.FileText
+import com.govorun.lite.network.NetworkRefusal
+import com.govorun.lite.ui.NetworkStatus
 import com.product.ui.ProductDivider
 import com.product.ui.ProductTokens
 import com.product.ui.SettingsLinkRow
@@ -20,8 +22,12 @@ internal fun OnlineAccessCard(
     onOpenAccess: () -> Unit,
     onAcceptTerms: () -> Unit,
     onReadTerms: () -> Unit,
+    onOpenNetwork: (NetworkRefusal) -> Unit,
 ) {
     SettingsSection {
+        state.networkRefusal?.let { refusal ->
+            NetworkStatus(refusal, Modifier.padding(horizontal = ProductTokens.Spacing.Section), onOpenNetwork)
+        }
         if (!state.hasAccess) {
             Text(
                 if (state.signedIn) "Для улучшения текста нужен доступ к сервису Говоруна."

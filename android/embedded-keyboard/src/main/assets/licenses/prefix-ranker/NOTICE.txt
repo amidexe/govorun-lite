@@ -1,0 +1,32 @@
+Русская модель подсказок Говоруна · S2
+
+Команда Говоруна обучила модель и токенизатор с нуля для подсказок
+следующего слова и дополнения по первым буквам. Веса упакованы в GGUF (Q8_0).
+
+При обучении использованы русскоязычные материалы из следующих источников.
+
+FineWeb2, Hugging Face и соавторы, раздел rus_Cyrl.
+https://huggingface.co/datasets/HuggingFaceFW/fineweb-2
+This model contains information from FineWeb2, which is made available
+under the Open Data Commons Attribution License (ODC-By) v1.0.
+https://opendatacommons.org/licenses/by/1-0/
+Условия использования Common Crawl
+https://commoncrawl.org/terms-of-use
+Права на отдельные тексты остаются у их правообладателей.
+
+Предложения проекта Tatoeba, русская выгрузка от 12 декабря 2026 года.
+https://tatoeba.org/en/downloads
+Авторы перечислены в разделе «Модель подсказок · авторы Tatoeba»
+и в файле licenses/prefix-ranker/Tatoeba-authors.txt.
+Creative Commons Attribution 2.0 France (CC BY 2.0 FR)
+https://creativecommons.org/licenses/by/2.0/fr/
+При подготовке данных выполнены отбор, нормализация, разбиение и токенизация.
+
+Индекс путей токенов построен по русскому словарю подсказок Говоруна.
+Источники словаря и лицензии указаны в licenses/russian-suggestions/NOTICE.txt.
+
+Рантайм llama.cpp и ggml b13097 распространяется на условиях MIT.
+https://github.com/ggml-org/llama.cpp/releases/tag/b13097
+SentencePiece 0.2.1 распространяется на условиях Apache 2.0.
+https://github.com/google/sentencepiece/tree/v0.2.1
+Лицензии компонентов включены в этот каталог.

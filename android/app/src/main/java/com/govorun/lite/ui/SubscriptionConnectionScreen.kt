@@ -17,6 +17,7 @@ import com.govorun.lite.account.AccountState
 import com.govorun.lite.account.BillingUiState
 import com.govorun.lite.account.connectionHint
 import com.govorun.lite.account.connectionMessage
+import com.govorun.lite.network.NetworkRefusal
 import com.product.ui.ProductScaffold
 import com.product.ui.ProductTokens
 import com.product.ui.productScreenPadding
@@ -27,6 +28,7 @@ internal fun SubscriptionConnectionScreen(
     state: BillingUiState,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onOpenNetwork: (NetworkRefusal) -> Unit,
 ) {
     val busy = state.working || state.loading
     BackHandler(onBack = onBack)
@@ -39,7 +41,7 @@ internal fun SubscriptionConnectionScreen(
             BillingCard {
                 Column(verticalArrangement = Arrangement.spacedBy(ProductTokens.Spacing.Md)) {
                     val refusal = account.networkRefusal.takeUnless { account.networkAvailable }
-                    if (refusal != null) NetworkStatus(com.govorun.lite.account.networkRefusalMessage(refusal))
+                    if (refusal != null) NetworkStatus(refusal, onOpenNetwork = onOpenNetwork)
                     else {
                         Text(
                             if (busy && account.networkAvailable) "Проверяем доступ…"

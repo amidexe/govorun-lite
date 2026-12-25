@@ -31,15 +31,20 @@ internal object AndroidSettingsModule {
                 )
             }
         },
-        runtime = SettingsRuntime { effects ->
-            LiteAccessibilityService.instance?.run {
-                if (SettingsEffect.THEME in effects) applyBubbleThemeFromPrefs()
-                if (SettingsEffect.SIZE in effects) applyBubbleSizeFromPrefs()
-                if (SettingsEffect.ALPHA in effects) applyBubbleAlphaFromPrefs()
-                if (SettingsEffect.SIDE in effects) applyBubbleSideFromPrefs()
-                if (SettingsEffect.EDGE_MARGIN in effects) applyBubbleEdgeMarginFromPrefs()
-                if (SettingsEffect.SELECTION_EDIT in effects) refreshBirdSelection()
-            }
-        },
+        runtime = SettingsRuntime(::refresh),
     )
+
+    fun refreshAppearance() = refresh(SettingsEffect.entries.toSet())
+
+    private fun refresh(effects: Set<SettingsEffect>) {
+        LiteAccessibilityService.instance?.run {
+            if (SettingsEffect.THEME in effects) applyBubbleThemeFromPrefs()
+            if (SettingsEffect.SIZE in effects) applyBubbleSizeFromPrefs()
+            if (SettingsEffect.ALPHA in effects) applyBubbleAlphaFromPrefs()
+            if (SettingsEffect.SIDE in effects) applyBubbleSideFromPrefs()
+            if (SettingsEffect.EDGE_MARGIN in effects) applyBubbleEdgeMarginFromPrefs()
+            if (SettingsEffect.SELECTION_EDIT in effects) refreshBirdSelection()
+            if (SettingsEffect.BIRD_AVAILABILITY in effects) refreshDictationSurface()
+        }
+    }
 }

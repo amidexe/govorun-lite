@@ -15,11 +15,15 @@ import androidx.core.content.res.ResourcesCompat
 import com.govorun.lite.LiteApp
 import com.govorun.lite.R
 import com.govorun.lite.overlay.KeyboardBirdView
+import com.govorun.lite.util.DictationSurfaceSettings
+import com.govorun.lite.ui.OnboardingActivity
 import com.govorun.lite.ui.MainActivity
 import com.govorun.lite.ui.SettingsActivity
 import com.govorun.lite.ui.StylizationActivity
 import com.govorun.lite.ui.SubscriptionActivity
 import com.govorun.lite.ui.design.GovorunTheme
+import com.govorun.lite.ui.noticeText
+import com.product.ui.ProductTextStyleItem
 import com.govorun.lite.service.VolumeDictationTarget
 import com.govorun.lite.stats.AndroidStatsRecorder
 import com.govorun.lite.shared.SharedDictationRules
@@ -35,7 +39,8 @@ import ru.govorun.keyboard.VoicePhase
 import ru.govorun.keyboard.KeyboardVoiceEditor
 import ru.govorun.keyboard.KeyboardToolbarSnapshot
 
-class EmbeddedKeyboardApp : LiteApp(), EmbeddedVoiceProvider, ru.govorun.keyboard.KeyboardStatisticsHost {
+class EmbeddedKeyboardApp : LiteApp(), EmbeddedVoiceProvider, ru.govorun.keyboard.KeyboardStatisticsHost,
+    ru.govorun.keyboard.suggestions.EmbeddedRussianRankerHost {
     override fun countableField(info: android.view.inputmethod.EditorInfo?) = com.govorun.lite.stats.InputStatisticsStore.countableField(info)
     override fun recordInputDay(day: String, words: Long, swipeWords: Long, characters: Long, swipeMillimetres: Long, voiceWords: Long, startedAt: Long) {
         com.govorun.lite.stats.InputStatisticsStore.enqueue(this, day,
@@ -57,6 +62,15 @@ class EmbeddedKeyboardApp : LiteApp(), EmbeddedVoiceProvider, ru.govorun.keyboar
     }
 
     override fun createKeyboardLayout(): EmbeddedKeyboardLayout = KeyboardLayoutSession(this) { surfaceSettings.value }
+
+    override fun createRussianRanker(): ru.govorun.keyboard.suggestions.EmbeddedRussianRanker? =
+        RussianMaskedRanker.create(this)
+
+    override fun openKeyboardSetupIfNeeded(context: Context): Boolean {
+        if (DictationSurfaceSettings.keyboardSelection(context) == DictationSurfaceSettings.KeyboardSelection.GOVORUN) return false
+        context.startActivity(OnboardingActivity.dictationSurfaceIntent(context, tryKeyboard = true))
+        return true
+    }
 
     override fun openKeyboardPanelSettings(context: Context) {
         context.startActivity(Intent(context, SettingsActivity::class.java)
@@ -85,13 +99,28 @@ class EmbeddedKeyboardApp : LiteApp(), EmbeddedVoiceProvider, ru.govorun.keyboar
 
     override fun compactKeyboardOnVolumeHold() = surfaceSettings.value.compactOnVolumeHold
     override val keyboardControlsOnLeft get() = surfaceSettings.value.birdOnLeft
+    override val keyboardLinkCleaningEnabled get() = surfaceSettings.value.cleanClipboardLinks
+
+    override suspend fun readKeyboardLinkCleaning(): Boolean? = withContext(Dispatchers.IO) {
+        runCatching { KeyboardStyleCatalogProvider.readLinkCleaning(this@EmbeddedKeyboardApp) }.getOrNull()
+    }
+
+    override suspend fun setKeyboardLinkCleaning(enabled: Boolean): Boolean {
+        val saved = withContext(Dispatchers.IO) {
+            runCatching { KeyboardStyleCatalogProvider.setLinkCleaning(this@EmbeddedKeyboardApp, enabled) }.getOrDefault(false)
+        }
+        if (saved) surfaceSettings.value = surfaceSettings.value.copy(cleanClipboardLinks = enabled)
+        return saved
+    }
 
     private val defaultEditStyles by lazy { defaultKeyboardEditingStyles(this) }
 
     override val keyboardEditMinimumCharacters by lazy { SharedDictationRules.minimumCharacters }
     override val keyboardEditMaximumCharacters get() = SharedDictationRules.maximumCharacters
     override val keyboardSmartEditsAvailable get() = surfaceSettings.value.smartEditsAvailable
-    override val keyboardEditNetworkBlock get() = surfaceSettings.value.editNetworkBlock
+    override fun keyboardEditNetworkNotice(context: Context) = surfaceSettings.value.networkRefusal?.let { refusal ->
+        ProductTextStyleItem(refusal.noticeText(context), { SettingsActivity.openNetwork(context, refusal) })
+    }
     override val keyboardEditNeedsSubscription get() = surfaceSettings.value.editNeedsSubscription
     override val keyboardUsesOwnServer get() = surfaceSettings.value.selfHostedEdits
     override fun keyboardEditStyles() = surfaceSettings.value.let {
@@ -140,14 +169,16 @@ class EmbeddedKeyboardApp : LiteApp(), EmbeddedVoiceProvider, ru.govorun.keyboar
         override var onLeft: Boolean = false
             private set
 
-        override fun render(phase: VoicePhase, foreground: Int, background: Int, themedRecordingInk: Int?, automatic: Boolean) {
+        override fun render(phase: VoicePhase, foreground: Int, automatic: Boolean) {
             onLeft = surfaceSettings.value.birdOnLeft
-            face.render(foreground, background,
-                active = phase == VoicePhase.CONNECTING || phase == VoicePhase.LISTENING,
-                listen = phase == VoicePhase.LISTENING, failed = phase == VoicePhase.ERROR,
-                themedRecordingInk = themedRecordingInk, automatic = automatic, selfHosted = keyboardUsesOwnServer)
+            face.render(foreground, failed = phase == VoicePhase.ERROR,
+                automatic = automatic, selfHosted = keyboardUsesOwnServer)
         }
     }
+
+    @Composable
+    override fun keyboardBackupDestination(owner: androidx.activity.ComponentActivity, onChanged: () -> Unit) =
+        com.govorun.lite.ui.keyboardBackupDestination(owner, onChanged)
 
     @Composable
     override fun KeyboardSettingsTheme(content: @Composable () -> Unit) {

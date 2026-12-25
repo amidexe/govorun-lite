@@ -1,0 +1,4 @@
+<resources>
+    <string name="network_notice_offline">Офлайн · Выключите в меню</string>
+    <string name="network_notice_roaming">Офлайн в роуминге · Выключите в настройках</string>
+</resources>

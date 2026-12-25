@@ -5,8 +5,12 @@ sealed interface BusinessCommandEvent2 { val `kind`: String }
 data class BusinessCommandEvent2_styleProcessing(
     val `account`: String,
     val `failed`: Boolean,
-    val `slow`: Boolean
+    val `slow`: Boolean,
+    val `source`: BusinessCommandImprovementSource?
 ) : BusinessCommandEvent2 { override val `kind`: String = "styleProcessing" }
+data class BusinessCommandEvent2_dictationCompleted(
+    val `surface`: BusinessCommandDictationSurface
+) : BusinessCommandEvent2 { override val `kind`: String = "dictationCompleted" }
 data class BusinessCommandEvent2_words(
     val `count`: Long
 ) : BusinessCommandEvent2 { override val `kind`: String = "words" }

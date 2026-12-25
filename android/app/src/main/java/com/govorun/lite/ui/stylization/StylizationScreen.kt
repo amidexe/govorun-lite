@@ -30,6 +30,7 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.PencilSimple
 import com.adamglin.phosphoricons.regular.SlidersHorizontal
 import com.govorun.lite.stylization.InlineStylizationConsentCard
+import com.govorun.lite.stylization.OfficialStyleLanguages
 import com.govorun.lite.stylization.descriptionRes
 import com.govorun.lite.stylization.hasInlineStylizationConsent
 import com.govorun.lite.stylization.titleRes
@@ -40,6 +41,8 @@ import com.product.ui.ProductTokens
 import com.product.ui.SettingsLinkRow
 import com.product.ui.SettingsRadioRow
 import com.product.ui.SettingsSection
+import com.govorun.lite.network.NetworkRefusal
+import com.govorun.lite.ui.NetworkStatus
 import com.govorun.lite.ui.ProcessingServers
 import com.govorun.lite.ui.SelfHostedImprovements
 import com.govorun.lite.stylization.SelfHostedConnection
@@ -73,6 +76,7 @@ internal data class StylizationUiState(
     val termsAccepted: Boolean = false,
     val processingReady: Boolean = false,
     val processingMessage: String? = null,
+    val networkRefusal: NetworkRefusal? = null,
 )
 
 @Composable
@@ -91,6 +95,7 @@ internal fun StylizationScreen(
     onCustomEditorVisibilityChange: (Boolean) -> Unit,
     onReadTerms: () -> Unit,
     onOpenAccess: () -> Unit,
+    onOpenNetwork: (NetworkRefusal) -> Unit = {},
     onAcceptTerms: () -> Unit,
     onEditServer: (String?) -> Unit,
     onChooseServer: (String?) -> Unit,
@@ -163,7 +168,7 @@ internal fun StylizationScreen(
                 ProcessingServers(state.connections, state.activeServerId, state.selfHosted, onChooseServer, onEditServer)
             }
             if (!canConfigure) {
-                item { OnlineAccessCard(state, onOpenAccess, onAcceptTerms, onReadTerms) }
+                item { OnlineAccessCard(state, onOpenAccess, onAcceptTerms, onReadTerms, onOpenNetwork) }
             }
             if (state.selfHosted) item {
                 SelfHostedImprovements(state.ownPrompts, state.selectedOwnPrompt, state.hasGeneralPrompt, state.keyboard,
@@ -171,7 +176,7 @@ internal fun StylizationScreen(
             } else if (canConfigure) {
                 item {
                     SettingsSection("Стиль по умолчанию") {
-                        ProcessingNotice(state)
+                        ProcessingNotice(state, onOpenNetwork)
                         TextStyle.entries.filterNot { it == TextStyle.CUSTOM }.forEachIndexed { index, style ->
                             if (index > 0) ProductDivider()
                             val active = state.selectedStyle == style
@@ -215,11 +220,12 @@ internal fun StylizationScreen(
             }
             if (canConfigure) item {
                 SettingsSection("После диктовки") {
-                    com.product.ui.SettingsSwitchRow(title = "Улучшать автоматически",
+                    com.product.ui.SettingsSwitchRow(title = stringResource(R.string.stylization_automatic),
                         summary = if (state.selfHosted) "После диктовки свой сервер обработает текст по выбранному промпту."
                         else "После диктовки Говорун применит стиль по умолчанию к тексту от " +
                             "${com.govorun.lite.shared.SharedDictationRules.minimumCharacters} до " +
-                            "${android.icu.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("ru")).format(com.govorun.lite.shared.SharedDictationRules.maximumCharacters)} знаков.",
+                            "${android.icu.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("ru")).format(com.govorun.lite.shared.SharedDictationRules.maximumCharacters)} знаков. " +
+                            "Языки — ${OfficialStyleLanguages.description}.",
                         checked = state.enabled,
                         onCheckedChange = onToggle)
                     if (state.enabled) {
@@ -304,14 +310,19 @@ internal fun showProcessingUnavailable(state: StylizationUiState): Boolean =
         !state.processingReady && state.processingMessage != null
 
 @Composable
-private fun ProcessingNotice(state: StylizationUiState) {
+private fun ProcessingNotice(state: StylizationUiState, onOpenNetwork: (NetworkRefusal) -> Unit) {
     if (showProcessingUnavailable(state)) {
-        Text(
-            state.processingMessage ?: stringResource(R.string.stylization_service_temporarily_unavailable),
-            modifier = Modifier.padding(ProductTokens.Spacing.Section),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val refusal = state.networkRefusal
+        if (refusal != null) {
+            NetworkStatus(refusal, Modifier.padding(horizontal = ProductTokens.Spacing.Section), onOpenNetwork)
+        } else {
+            Text(
+                state.processingMessage ?: stringResource(R.string.stylization_service_temporarily_unavailable),
+                modifier = Modifier.padding(ProductTokens.Spacing.Section),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         ProductDivider()
     }
 }

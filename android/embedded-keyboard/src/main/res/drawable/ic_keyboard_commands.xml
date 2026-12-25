@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Four 7.5 dp tiles with a 2.5 dp gutter. Keep the 1.5 dp header stroke. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:pathData="M5.875,4.0h2.25a1.875,1.875 0,0,1 1.875,1.875v2.25a1.875,1.875 0,0,1 -1.875,1.875h-2.25a1.875,1.875 0,0,1 -1.875,-1.875v-2.25a1.875,1.875 0,0,1 1.875,-1.875ZM5.875,14.0h2.25a1.875,1.875 0,0,1 1.875,1.875v2.25a1.875,1.875 0,0,1 -1.875,1.875h-2.25a1.875,1.875 0,0,1 -1.875,-1.875v-2.25a1.875,1.875 0,0,1 1.875,-1.875ZM15.875,4.0h2.25a1.875,1.875 0,0,1 1.875,1.875v2.25a1.875,1.875 0,0,1 -1.875,1.875h-2.25a1.875,1.875 0,0,1 -1.875,-1.875v-2.25a1.875,1.875 0,0,1 1.875,-1.875ZM15.875,14.0h2.25a1.875,1.875 0,0,1 1.875,1.875v2.25a1.875,1.875 0,0,1 -1.875,1.875h-2.25a1.875,1.875 0,0,1 -1.875,-1.875v-2.25a1.875,1.875 0,0,1 1.875,-1.875Z" />
+</vector>

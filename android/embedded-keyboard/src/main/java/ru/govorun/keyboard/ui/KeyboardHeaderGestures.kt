@@ -15,18 +15,18 @@ import ru.govorun.keyboard.RecordingMotion
 import ru.govorun.keyboard.VoicePhase
 
 internal fun KeyboardHeader.isExpandSwipe(
-    event: MotionEvent, distance: Float = gestureDistance, x: Float = event.x, y: Float = event.y,
+    event: MotionEvent, distance: Float = gestureDistance,
 ): Boolean {
     val start = expandDown ?: return false
-    if (!canSwipeLayout || event.pointerCount != 1) return false
-    if (collapseSwipe) return true
-    val sideways = abs(x - start.x)
-    val up = if (compactMode) start.y - y else y - start.y
+    if (!compactMode || !canSwipeLayout || event.pointerCount != 1) return false
+    val sideways = abs(event.x - start.x)
+    val travel = start.y - event.y
     // A horizontal start belongs to the control under the finger until release.
-    if (sideways > touchSlop && sideways >= abs(up)) expandDown = null
-    val vertical = up > distance && up > sideways * 1.2f
-    collapseSwipe = vertical && !compactMode
-    return vertical
+    if (sideways > touchSlop && sideways >= abs(travel)) {
+        expandDown = null
+        return false
+    }
+    return travel > distance && travel > sideways * 1.2f
 }
 
 internal fun KeyboardHeader.modeActionId() = if (compactMode) AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.id
@@ -51,11 +51,52 @@ private fun KeyboardHeader.compactDropAt(offset: Float, dx: Float, dy: Float): C
     }
 }
 
+internal fun KeyboardHeader.canFoldFromBird() =
+    !compactMode && (!active || canConfirm()) && !press.holding && canSwipeLayout
+
+private fun KeyboardHeader.trackBirdFold(dx: Float, dy: Float, rawX: Float, rawY: Float) {
+    val sideways = abs(dx)
+    if (!canFoldFromBird() || furthestBirdDown - dy > touchSlop ||
+        sideways > touchSlop && sideways >= dy
+    ) {
+        foldingFromBird = false
+        return
+    }
+    if (dy > 1.5f * sideways && press.move(rawX, rawY)) {
+        // A downward pull owns this contact. Keep a tap-started recording running
+        // and leave horizontal cancellation to gestures that started sideways.
+        touchHold = false
+        downOnBird = false
+        timer.removeCallbacks(hold)
+        setBirdPressed(false)
+        discardPreparedVoice()
+    }
+    furthestBirdDown = maxOf(furthestBirdDown, dy)
+}
+
+internal fun KeyboardHeader.cancelDictationSwipe() {
+    downOnBird = false
+    if (dictationSelected) {
+        dictationSelected = false
+        previewDictation(false)
+    }
+}
+
+// Use the same threshold on move and release, including a flick with no intermediate move.
+private fun KeyboardHeader.trackDictationSwipe(dx: Float, dy: Float) {
+    val select = downOnBird && !touchHold && press.dragging &&
+        canSwipeDictation() && RecordingMotion.isSwipeFromBird(dx, dy, gestureDistance, swipeFromLeft)
+    if (select == dictationSelected) return
+    dictationSelected = select
+    if (!previewDictation(select)) cancelDictationSwipe()
+}
+
 internal fun KeyboardHeader.trackBirdTouch(rawX: Float, rawY: Float) {
     val previousX = previousBirdTouchX - downX
     previousBirdTouchX = rawX
     val dx = rawX - downX
     val dy = rawY - downY
+    if (foldingFromBird) trackBirdFold(dx, dy, rawX, rawY)
     if (touchHold && canConfirm()) {
         press.move(rawX, rawY)
         if (floating || !panelGesturesOnDown) return
@@ -78,10 +119,15 @@ internal fun KeyboardHeader.trackBirdTouch(rawX: Float, rawY: Float) {
         } else {
             updateVoiceControls()
         }
-    } else if (!touchHold && maxOf(abs(dx), abs(dy)) > gestureDistance && press.move(rawX, rawY)) {
-        setBirdPressed(false)
-        timer.removeCallbacks(hold)
-        discardPreparedVoice()
+    } else if (!touchHold) {
+        // Once the finger is deliberately moving inward, a slow drag must not start recording.
+        val inward = downOnBird && RecordingMotion.isSwipeFromBird(dx, dy, 0f, swipeFromLeft)
+        if ((inward || maxOf(abs(dx), abs(dy)) > gestureDistance) && press.move(rawX, rawY)) {
+            setBirdPressed(false)
+            timer.removeCallbacks(hold)
+            discardPreparedVoice()
+        }
+        trackDictationSwipe(dx, dy)
     }
 }
 
@@ -126,6 +172,8 @@ internal fun KeyboardHeader.finishVoiceTouch(release: MotionEvent? = null) {
     val dx = rawX - downX
     val dy = rawY - downY
     val dragged = press.dragging
+    val fold = release?.actionMasked == MotionEvent.ACTION_UP && dragged && foldingFromBird && canFoldFromBird() &&
+        dy >= 2 * rowHeight && dy > 2f * abs(dx) && furthestBirdDown - dy <= touchSlop
     if (maxOf(abs(dx), abs(dy)) > gestureDistance) press.move(rawX, rawY)
     val velocity = if (release != null) {
         voiceVelocity?.let { tracker ->
@@ -136,15 +184,19 @@ internal fun KeyboardHeader.finishVoiceTouch(release: MotionEvent? = null) {
     } else 0f
     val target = if (release != null && panelGesturesOnDown && !floating && dockedCompact && touchHold && canConfirm())
         compactDropAt(compactBirdOffset(dx), dx, dy) else null
+    if (release == null || fold || target != null) cancelDictationSwipe() else trackDictationSwipe(dx, dy)
+    val deleteSelection = dictationSelected
+    dictationSelected = false
+    downOnBird = false
     val result = clearVoiceTouch()
     if (target == null) returnBird(velocity)
     when {
         target == CompactDrop.DISCARD -> cancelRecording()
         // Android can abort a pointer stream after the microphone already captured audio.
         result == BirdPress.Result.HOLD && canConfirm() -> finishRecording()
+        fold -> compact()
         release != null && result == BirdPress.Result.TAP -> owner.performClick()
-        release != null && dragged && downOnBird && canSwipeDictation() &&
-            RecordingMotion.isSwipeFromBird(dx, dy, gestureDistance, swipeFromLeft) -> deleteDictation()
+        deleteSelection -> deleteDictation()
     }
     discardPreparedVoice()
 }
@@ -154,6 +206,7 @@ private fun KeyboardHeader.clearVoiceTouch(): BirdPress.Result {
     voiceVelocity = null
     voiceTouchOwner = null
     voicePointerId = -1
+    foldingFromBird = false
     touchHold = false
     compactDrop = null
     setBirdPressed(false)

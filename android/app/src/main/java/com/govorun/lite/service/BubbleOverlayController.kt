@@ -232,12 +232,14 @@ class BubbleOverlayController(
         applyKeepScreenFlag()
     }
 
-    fun showNotice(message: Int) {
+    fun showNotice(message: Int) = showNotice(service.getString(message))
+
+    fun showNotice(message: String) {
         val input = touchView ?: return
         val fill = MaterialColors.getColor(input, com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFECE6F0.toInt())
         val ink = MaterialColors.getColor(input, com.google.android.material.R.attr.colorOnSurface, 0xFF1D1B20.toInt())
         val typeface = ResourcesCompat.getFont(input.context, com.product.ui.R.font.geist_variable) ?: android.graphics.Typeface.DEFAULT
-        notice?.show(service.getString(message), ProductNotice.Style(fill, ink, typeface))
+        notice?.show(message, ProductNotice.Style(fill, ink, typeface))
     }
 
     fun showStylizationFallback() {

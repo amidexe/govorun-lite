@@ -14,8 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.govorun.lite.ui.AccountActivity
-import com.govorun.lite.ui.MainActivity
-import com.govorun.lite.ui.SubscriptionActivity
 import com.govorun.lite.ui.design.GovorunTheme
 import kotlinx.coroutines.launch
 
@@ -36,17 +34,23 @@ class AccountCallbackActivity : ComponentActivity() {
         }
         val callback = intent?.data
         lifecycleScope.launch {
-            val signedIn = callback != null &&
-                GovorunAccountRepository.completeAuthCallback(this@AccountCallbackActivity, callback)
-            if (signedIn) {
+            val result = callback?.let { GovorunAccountRepository.completeAuthCallback(this@AccountCallbackActivity, it) }
+                ?: LoginReturn.FAILED
+            if (result == LoginReturn.SIGNED_IN) {
                 finishAccountLogin(this@AccountCallbackActivity)
             } else {
                 startActivity(Intent(this@AccountCallbackActivity, AccountActivity::class.java)
-                    .putExtra(AccountActivity.EXTRA_RESUME_LOGIN,
-                        GovorunAccountRepository.state.value.deviceLimitReached))
+                    .putExtra(AccountActivity.EXTRA_RESUME_LOGIN, result == LoginReturn.DEVICE_LIMIT)
+                    .putExtra(AccountActivity.EXTRA_LOGIN_ERROR, result.message))
                 finish()
             }
         }
     }
 
+}
+
+internal enum class LoginReturn(val message: String? = null) {
+    SIGNED_IN, DEVICE_LIMIT,
+    SERVICE_UNAVAILABLE("Не удалось связаться с сервисом аккаунтов. Попробуйте войти позже."),
+    FAILED("Не удалось завершить вход. Начните вход ещё раз."),
 }

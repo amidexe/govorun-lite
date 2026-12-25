@@ -43,6 +43,26 @@ pub(crate) struct DeviceDay {
     pub(crate) style_failures: i64,
     #[serde(default)]
     pub(crate) style_slow: i64,
+    #[serde(default, skip_serializing_if = "unused_source")]
+    pub(crate) dictation_improvements: i64,
+    #[serde(default, skip_serializing_if = "unused_source")]
+    pub(crate) text_improvements: i64,
+    #[serde(default)]
+    pub(crate) keyboard_dictations: i64,
+    #[serde(default)]
+    pub(crate) bird_dictations: i64,
+}
+// Legacy days and their receipts must keep their original representation.
+fn unused_source(count: &i64) -> bool { *count == 0 }
+
+impl DeviceDay {
+    // Unknown clients, unrelated products and legacy observations have no origin.
+    // Slow replies overlap either source. Validate only after checking nonnegative counters.
+    pub(crate) fn valid_improvements(&self) -> bool {
+        let success = self.style_attempts - self.style_failures;
+        self.style_slow <= success && self.dictation_improvements <= success
+            && self.text_improvements <= success - self.dictation_improvements
+    }
 }
 #[derive(Clone, Default, Debug, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -108,6 +128,24 @@ fn counters(values: &[i64]) -> Result<()> {
     }
 }
 
+/// Compact only at the network boundary. Keep the existing journal, pending
+/// acknowledgements and old installations independent of the wire encoding.
+pub(crate) fn upload(mut value: Value) -> Result<Value> {
+    validate_upload(value.clone())?;
+    let days = value["days"].as_array_mut().ok_or(Error::InvalidRequest)?;
+    for day in days {
+        let fields = day.as_object_mut().ok_or(Error::InvalidRequest)?;
+        let voice = fields.remove("dictationImprovements").unwrap_or(json!(0));
+        let text = fields.remove("textImprovements").unwrap_or(json!(0));
+        if voice == 0 && text == 0 { continue; }
+        let attempts = fields.remove("styleAttempts").ok_or(Error::InvalidRequest)?;
+        let failures = fields.remove("styleFailures").ok_or(Error::InvalidRequest)?;
+        let slow = fields.remove("styleSlow").unwrap_or(json!(0));
+        fields.insert("styleCounts".to_owned(), Value::Array(vec![attempts, failures, slow, voice, text]));
+    }
+    Ok(value)
+}
+
 /// Admission for the exact numeric upload produced by the statistics ledger.
 pub(crate) fn validate_upload(value: Value) -> Result<()> {
     #[derive(Deserialize)]
@@ -124,9 +162,11 @@ pub(crate) fn validate_upload(value: Value) -> Result<()> {
     let mut dates = std::collections::HashSet::new();
     for day in upload.days {
         date(&day.date)?;
-        counters(&[day.words, day.speech_seconds, day.recognitions, day.recognition_errors, day.style_attempts, day.style_failures, day.style_slow])?;
+        counters(&[day.words, day.speech_seconds, day.recognitions, day.recognition_errors,
+            day.style_attempts, day.style_failures, day.style_slow, day.dictation_improvements, day.text_improvements,
+            day.keyboard_dictations, day.bird_dictations])?;
         counters(&day.recognition_rtf_buckets)?;
-        if day.style_failures > day.style_attempts || day.style_slow > day.style_attempts - day.style_failures || day.recognition_rtf_buckets.len() != 5 || day.revision != wire_revision(&day)
+        if !day.valid_improvements() || day.recognition_rtf_buckets.len() != 5 || day.revision != wire_revision(&day)
             || !dates.insert(day.date) {
             return Err(Error::InvalidRequest);
         }
@@ -209,7 +249,8 @@ fn accept(current: Snapshot, response: Response) -> Result<Value> {
 }
 
 pub(crate) fn wire_revision(day: &DeviceDay) -> i64 {
-    [day.words, day.speech_seconds, day.recognitions, day.recognition_errors, day.style_attempts, day.style_failures, day.style_slow]
+    [day.words, day.speech_seconds, day.recognitions, day.recognition_errors, day.style_attempts, day.style_failures,
+        day.style_slow, day.dictation_improvements, day.text_improvements, day.keyboard_dictations, day.bird_dictations]
         .iter().chain(&day.recognition_rtf_buckets)
         .fold(1_i64, |sum, value| sum.saturating_add(*value).min(MAX_GENERATION))
 }
@@ -241,9 +282,10 @@ fn prepare(
             day.speech_seconds,
             day.recognitions,
             day.recognition_errors, day.style_attempts, day.style_failures, day.style_slow,
+            day.dictation_improvements, day.text_improvements, day.keyboard_dictations, day.bird_dictations,
         ])?;
         counters(&day.recognition_rtf_buckets)?;
-        if day.style_failures > day.style_attempts || day.style_slow > day.style_attempts - day.style_failures || day.recognition_rtf_buckets.len() != 5 {
+        if !day.valid_improvements() || day.recognition_rtf_buckets.len() != 5 {
             return Err(Error::InvalidRequest);
         }
         day.revision = wire_revision(&day);
@@ -264,6 +306,14 @@ fn prepare(
             if let Some(fields) = wire.as_object_mut() {
                 fields.remove("styleAttempts"); fields.remove("styleFailures");
                 fields.remove("styleSlow");
+            }
+        }
+        if let Some(fields) = wire.as_object_mut() {
+            if day.keyboard_dictations == 0 {
+                fields.remove("keyboardDictations");
+            }
+            if day.bird_dictations == 0 {
+                fields.remove("birdDictations");
             }
         }
         wire

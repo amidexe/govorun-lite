@@ -3,19 +3,16 @@ package ru.govorun.keyboard
 
 import android.content.*
 import android.inputmethodservice.InputMethodService
-import android.media.AudioManager
 import android.os.*
 import android.text.InputType
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.*
 import android.widget.*
-import java.util.concurrent.Executors
 import ru.govorun.keyboard.dictation.DictationEditor
 import ru.govorun.keyboard.dictation.DictationTarget
-import ru.govorun.keyboard.dictation.discardDictationRestoreIfMoved
 import ru.govorun.keyboard.dictation.onTranscript
+import ru.govorun.keyboard.dictation.prepareDictationTarget
 import ru.govorun.keyboard.editor.*
 import ru.govorun.keyboard.suggestions.*
 import ru.govorun.keyboard.ui.*
@@ -31,12 +28,26 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     internal var reviseWord = false
     internal val wordEdit = EditorWordState()
     internal val suggestions = SuggestionState()
+    internal var pendingTypedKey: Pair<Long, Long>? = null
+    private var restoreTyped: Runnable? = null
+    // The local service supplies edit availability separately from the editor text.
+    internal var waitingForInitialSettings = true
+    internal val refreshParagraphAction = Runnable {
+        if (headerInitialized && header.commandBar.settleOpening()) refreshBar()
+        updateParagraphAction()
+    }
+    internal var suggestImprovements = true
+    internal val expireCaretRow = Runnable {
+        if (suggestions.expireCaretHold() && visible) refreshBar()
+    }
     internal val refreshTyped = Runnable {
         val revise = reviseWord
         val wordsRequested = pendingTypedSuggestions || revise
+        val typedAt = pendingTypedKey?.takeIf { it.first == revision && pendingTypedSuggestions && !revise }?.second
+        pendingTypedKey = null
         reviseWord = false
         pendingTypedSuggestions = false
-        suggestTypedWord(revise, wordsRequested)
+        suggestTypedWord(revise, wordsRequested, typedAt = typedAt)
     }
     lateinit var surface: KeyboardSurface; internal set
     internal lateinit var root: LinearLayout
@@ -49,31 +60,31 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
         val info = currentInputEditorInfo ?: return null
         return if (visible) EditorTarget(epoch, connection, info) else null
     }
-
     internal fun ownsEditor(target: EditorTarget) =
         visible && target.matches(epoch, currentInputConnection, currentInputEditorInfo)
-
     internal var revision = 0L
     internal var visible = false
+        set(value) {
+            if (field != value) typedSuggestions.setKeyboardVisible(value)
+            field = value
+        }
     internal var password = false
     internal var privateMode = false
-    @Volatile internal var inlineSpellingLanguage: String? = null
     internal val russianContextTail = Regex("""(?<![\p{L}\p{N}])([а-яё]{1,64})[ \t]*$""", RegexOption.IGNORE_CASE)
     internal var capsLock = false
     internal var shift = false
     internal var shiftTime = 0L
     internal var lastDecodeRejection = 0
-    internal data class SwipeRequest(val points: List<TracePoint>, val bounds: Map<Char, FloatArray>, val language: String)
     internal val queuedSwipes = ArrayDeque<SwipeRequest>()
     internal var decodingSwipeRevision: Long? = null
     internal var pendingTypedSuggestions = false
-    internal data class SpaceTap(val end: Int, val time: Long)
+    internal data class SpaceTap(val end: Int, val time: Long, val punctuation: Char? = null)
     internal var spaceTap: SpaceTap? = null
     internal val gestures = EditorGestures()
     internal val suggestionFilter by lazy { KeyboardProfanityFilter(assets) }
     private val systemDictionaryState = lazy {
         SystemUserDictionary(contentResolver, main) {
-            typedSuggestions.discardBoundary()
+            typedSuggestions.boundaryCorrection.discardBoundary()
             if (visible && surfaceInitialized) {
                 if (suggestions.offer.systemWords.isNotEmpty()) {
                     suggestions.clearWords()
@@ -86,34 +97,62 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     internal val systemDictionary by systemDictionaryState
     private val reloadAppearance = Runnable {
         if (::surface.isInitialized) {
-            val russian = Appearance.prefs(this).getString("language", "ru") != "en"
-            if (russian == surface.russian) resize() else applyKeyboardLanguage(russian)
+            val layout = Appearance.prefs(this).savedKeyboardLayout()
+            if (layout == surface.keyboardLayout) resize() else applyKeyboardLanguage(layout)
         }
     }
+    // Coalesce callbacks for preferences saved in the same transaction.
+    private val refreshWordMode = Runnable { refreshWordSuggestions() }
     private val preferenceListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs,key ->
         if (key == HardwareKeyboardMode.PREF || key == null) main.post { onHardwareKeyboardModeChanged() }
         if (key == COMPACT_IN_LANDSCAPE || key == FLOATING_LANDSCAPE_DOCK || key == FLOATING_AUTO_COLLAPSE) main.post { refreshKeyboardSettings() }
         if (key == KEY_RECORDING_EFFECT) main.post { refreshBar() }
         if (key == KeyboardPreferences.SYSTEM_USER_DICTIONARY || key == null) main.post { refreshSystemDictionary() }
-        if (key == INLINE_AUTOFILL && !prefs.getBoolean(INLINE_AUTOFILL, false)) clearInlineAutofill()
-        if(key in listOf("mode","color","numbers","borders",KeyboardPreferences.HEIGHT,"language",KeyboardPreferences.FONT,EMOJI_KEY_IN_LETTERS,FLOATING_LANDSCAPE_DOCK)) {
+        if(key in listOf("mode","color","numbers",KeyboardPreferences.LANDSCAPE_DIGITS,"borders",KeyboardPreferences.HEIGHT,
+                KeyboardPreferences.PORTRAIT_HEIGHT,KeyboardPreferences.LANDSCAPE_HEIGHT,KeyboardLayout.PREFERENCE,KeyboardPreferences.FONT,KeyboardTypography.WEIGHT,
+                KeyboardPreferences.SPLIT_PORTRAIT, KeyboardPreferences.SPLIT_LANDSCAPE, KeyboardPreferences.SPLIT_DUPLICATES,
+                EMOJI_KEY_IN_LETTERS,KeyboardUtilityKey.HIDE_UTILITY_KEY,KeyboardPreferences.SWAP_COMMA_AND_UTILITY,FLOATING_LANDSCAPE_DOCK)) {
             main.removeCallbacks(reloadAppearance);main.post(reloadAppearance)
         }
-        if (key in listOf(KeyboardPreferences.DIGIT_HINTS, KeyboardPreferences.SYMBOL_HINTS,
-                KeyboardPreferences.LONG_PRESS_DIGITS, KeyboardPreferences.SYMBOL_HOLD_MS)) {
+        if (key in KeyboardPreferences.bottomPositionKeys && ::root.isInitialized) root.requestApplyInsets()
+        if (key in listOf(KeyboardPreferences.SYMBOL_HINTS,
+                KeyboardPreferences.LONG_PRESS_DIGITS, KeyboardPreferences.SYMBOL_HOLD_MS, KeyboardPreferences.KEY_DEPTH,
+                KeyboardPreferences.LANGUAGE_SWIPE)) {
             main.post { if (::surface.isInitialized) surface.invalidate() }
         }
-        if (key == TrailStyle.PREF) main.post { if (::root.isInitialized) root.invalidate() }
-        if(key=="learn_words")main.post { PersonalDictionary.invalidatePendingLearning(this);revision++;clearSlate() }
-        if (key == KeyboardPreferences.CAPITALS) main.post { refreshCase() }
-        if (key == KeyboardPreferences.SUGGESTIONS) main.post { refreshBar() }
-        if (key == "learn_words" && !Appearance.prefs(this).getBoolean("learn_words", true)) main.post { discardRecentLearning() }
-        if (KeyboardCommandLayout.isPreference(key) || KeyboardEditingStyles.isPreference(key)) main.post { refreshBar() }
-        if (key == CLIPBOARD_HISTORY) main.post { syncClipboard(); clipboardPanel?.historyChanged() }
-        if (key in listOf(KeyboardPreferences.TYPED_SUGGESTIONS, KeyboardPreferences.PROFANITY)) {
-            main.post { revision++; clearSlate() }
+        if (key == KeyboardPreferences.KEY_PRESS_PREVIEW || key == null) {
+            main.post {
+                if (::surface.isInitialized) {
+                    surface.releasedPreview = null
+                    (surface.overlayHost ?: surface).invalidate()
+                }
+            }
         }
-        if (key == KeyboardPreferences.PERIOD) main.post { spaceTap = null }
+        if (key == SwipeTrailSetting.PREF) main.post { if (::root.isInitialized) root.invalidate() }
+        if(key=="learn_words")main.post { PersonalDictionary.invalidatePendingLearning(this);revision++;clearSlate() }
+        if (key == KeyboardPreferences.CAPITALS || key == null) main.post { if (visible) refreshCase() }
+        if (key == KeyboardPreferences.AUTO_COMMANDS || key == null) main.post { if (visible) refreshBar() }
+        if (WordSuggestionMode.affectedBy(key)) {
+            main.removeCallbacks(refreshWordMode)
+            main.post(refreshWordMode)
+        }
+        if (key == KeyboardPreferences.SUGGEST_IMPROVEMENTS || key == null) main.post {
+            suggestImprovements = KeyboardPreferences.suggestImprovements(prefs)
+            editing.showParagraph(null)
+            main.removeCallbacks(refreshParagraphAction)
+            if (visible) { refreshBar(); scheduleTypedRefresh() }
+        }
+        if (key == KeyboardPreferences.DYNAMIC_SUGGESTIONS || key == null) main.post {
+            if (headerInitialized) {
+                header.suggestions.dynamic = KeyboardPreferences.dynamicSuggestions(prefs)
+                refreshBar()
+            }
+        }
+        if (key == "learn_words" && !Appearance.prefs(this).getBoolean("learn_words", true)) main.post { discardRecentLearning() }
+        onPanelPreferencesChanged(prefs, key)
+        if (key == KeyboardPreferences.PROFANITY) main.post { revision++; clearSlate() }
+        if (key == KeyboardPreferences.PERIOD || key == KeyboardPreferences.PUNCTUATION_SPACES)
+            main.post { spaceTap = null; refreshCase() }
         if (key == KeyboardPreferences.WORD_SWIPE || key == null) main.post {
             scheduleSwipePreparation()
             if (!decodeWorker.isShutdown && !prefs.getBoolean(KeyboardPreferences.WORD_SWIPE, true)) {
@@ -124,12 +163,20 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
         }
     }
     private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) { invalidateEditor(); voice.stop() }
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action == Intent.ACTION_SCREEN_ON) scheduleHeaderRefresh()
+            else { invalidateEditor(); voice.stop() }
+        }
     }
     override fun onCreate() {
         super.onCreate(); instance = this
-        typedSuggestions.prepareAutoCorrection(if (Appearance.prefs(this).getString("language", "ru") == "en") "en" else "ru")
-        Appearance.prefs(this).registerOnSharedPreferenceChangeListener(preferenceListener)
+        syncClipboardHistory()
+        val prefs = Appearance.prefs(this)
+        suggestImprovements = KeyboardPreferences.suggestImprovements(prefs)
+        val language = prefs.savedKeyboardLayout().tag
+        typedSuggestions.prepareAutoCorrection(language)
+        scheduleSwipePreparation(language)
+        prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         voice = Dictation(this, { text, recording ->
             if (voice.phase != VoicePhase.PROCESSING) dictationEditor.finishProcessing()
             if (!voice.active) dictationTarget = null
@@ -138,8 +185,9 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
             refreshBar()
             if (!voice.active && visible) scheduleTypedRefresh()
         }, ::onTranscript)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
-        else registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        val screenEvents = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, screenEvents, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(screenReceiver, screenEvents)
 
     }
     override fun onEvaluateFullscreenMode() = false
@@ -156,13 +204,17 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     override fun onCreateInputView(): View = createKeyboardInputView()
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        if (!restarting) inlineAutofillDismissed = false
         val identity = info?.let { EditorIdentity(it.packageName, it.fieldId, it.inputType, it.imeOptions) }
-        val resumed = restarting && visible && identity != null && identity == editorIdentity &&
-            !password && typedCorrectionEnabled() && currentInputConnection?.let(backspace::resumeAfterRestart) == true
+        val sameEditor = restarting && visible && identity != null && identity == editorIdentity
+        val resumed = sameEditor && !password && typedCorrectionEnabled() && currentInputConnection?.let(backspace::resumeAfterRestart) == true
         inputMeter.start(info, restarting && identity != null && identity == editorIdentity)
         editorIdentity = identity
-        invalidateEditor(preserveTypedWord = resumed); voice.stop()
+        val recording = dictationTarget.takeIf { restarting && visible && voice.active && !privateMode }
+        invalidateEditor(preserveTypedWord = resumed, sameEditor = sameEditor)
+        val next = if (recording != null) captureEditor() else null
+        if (recording != null && next != null && recording.resumeEmptyField(next)) {
+            dictationTarget = recording
+        } else voice.stop()
         password = isKeyboardPasswordInput(info?.inputType ?: 0)
         privateMode = password || (info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
         refreshSystemDictionary()
@@ -172,9 +224,9 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     }
 
     private fun refreshSystemDictionary() {
-        val enabled = KeyboardPreferences.systemUserDictionaryEnabled(Appearance.prefs(this))
-        if (enabled && !privateMode && KeyboardTextContext.allowsPersonalLearning(currentInputEditorInfo)) systemDictionary.refresh()
-        else if (!enabled && systemDictionaryState.isInitialized()) systemDictionary.disable()
+        if (canReadSystemDictionary()) systemDictionary.refresh()
+        else if (systemDictionaryState.isInitialized() &&
+            !KeyboardPreferences.systemUserDictionaryEnabled(Appearance.prefs(this))) systemDictionary.disable()
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -182,8 +234,8 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
         surface.compact = keyboardLayout.onEditorStart(
             info, restarting && visible, surface.compact, hardwareKeyboardMode(), landscapeOpensCompact(),
         )
+        val opening = !visible || !restarting
         visible = true
-        restoreSelectionForTextEdit(info)
         voice.setVisible(true)
         warmTemplates()
         val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
@@ -194,23 +246,50 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
             else -> null
         }
         if (!restarting) surface.page = KeyboardPage.LETTERS
-        applyKeyboardLanguage(keyboardLanguages.initialLanguage(surface.russian))
+        applyKeyboardLanguage(keyboardLanguages.initialLanguage(surface.keyboardLayout))
+        surface.rawKeyEditor = info.expectsRawKeys()
         surface.privateField = password; surface.emojiHistoryAllowed = !privateMode; surface.emoji = false
         surface.punctuation=when(variation) { InputType.TYPE_TEXT_VARIATION_URI -> "/"; InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> "@"; else -> "," }
         if(!voice.active) status="Готово"
+        if (opening) surface.loadSymbolRow(Appearance.prefs(this))
+        restoreEditorHeader(info, opening)
         refreshCase(); resize()
-        scheduleTypedRefresh()
+        restoreVisibleTypedSuggestions()
     }
+
+    internal fun restoreVisibleTypedSuggestions(expectedCaret: Int? = null, fromToolbar: Boolean = false) {
+        restoreTyped?.let(main::removeCallbacks)
+        restoreTyped = null
+        val editor = captureEditor() ?: return
+        if (surface.compact || surface.numeric || password) return
+        val startRevision = revision
+        restoreTyped = Runnable {
+            restoreTyped = null
+            if (ownsEditor(editor) && revision == startRevision && !pendingTypedSuggestions && !reviseWord) {
+                if (expectedCaret == null) {
+                    suggestTypedWord(revise = false, wordsRequested = true, restoringEditor = true)
+                } else if (EditorOps.position(editor.connection) == (expectedCaret to expectedCaret)) {
+                    if (editing.typedCaret != expectedCaret) recheckTypingOffer()
+                    historyLearning.cancelTypedEdits(editor.connection, expectedCaret)
+                    reviseWordAtCursor(fromToolbar)
+                }
+            }
+        }.also { main.postDelayed(it, if (expectedCaret == null) 0L else 150L) }
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) { if (finishingInput) finishTypedWord(); visible = false; swipePreparationLanguage = null; resetShift(); voice.setVisible(false); invalidateEditor(); voice.stop(); super.onFinishInputView(finishingInput) }
     override fun onWindowHidden() { visible = false; swipePreparationLanguage = null; resetShift(); voice.setVisible(false); invalidateEditor(); voice.stop(); super.onWindowHidden() }
 
-    internal fun scheduleSwipePreparation() {
+    internal fun scheduleSwipePreparation(startingLanguage: String? = null) {
         if (decodeWorker.isShutdown) return
         val prefs = Appearance.prefs(this)
-        val language = if (visible && !password && surfaceInitialized && surface.acceptsWordSwipes &&
-            prefs.getBoolean(KeyboardPreferences.WORD_SWIPE, true)) {
-            if (surface.russian) "ru" else "en"
-        } else null
+        val language = when {
+            !prefs.getBoolean(KeyboardPreferences.WORD_SWIPE, true) -> null
+            startingLanguage != null -> startingLanguage
+            visible && !password && surfaceInitialized && surface.acceptsWordSwipes ->
+                surface.keyboardLayout.tag
+            else -> null
+        }
         if (swipePreparationLanguage == language) return
         swipePreparationLanguage = language
         if (language == null) return
@@ -220,7 +299,7 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
             }
         }
     }
-    override fun onFinishInput() { finishTypedWord(); invalidateEditor(); voice.stop(); super.onFinishInput() }
+    override fun onFinishInput() { finishTypedWord(); invalidateEditor(); voice.stop(); super.onFinishInput(); editorIdentity = null }
     internal val backspace = BackspaceEditing()
 
     private data class EditorIdentity(val app: String?, val field: Int, val type: Int, val options: Int)
@@ -256,10 +335,11 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
         KeyboardTextImprovement(
             maximumCharacters = keyboardEditMaximumCharacters,
             connection = { currentInputConnection.takeIf { canImproveText() } },
+            deliveryConnection = { currentInputConnection.takeIf { visible && !privateMode && isKeyboardToolTextField(currentInputEditorInfo) } },
             editor = { currentInputEditorInfo.takeIf(::isKeyboardToolTextField) },
             request = { text, info, style, completed -> voice.improve(text, info, style, completed) },
             onStateChanged = { refreshBar() },
-            onApplied = ::afterToolEdit,
+            onApplied = { afterToolEdit() },
             onTooShort = { header.showEditMinimum(it) },
             feedback = ::improvementFeedback,
             fieldEpoch = { epoch },
@@ -286,28 +366,29 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     override fun refreshKeyboardSettings(): Unit = applyPanelSettings()
 
     internal var renderedPalette: Palette? = null
-    internal var inlineAutofillSuggestions = emptyList<android.view.inputmethod.InlineSuggestion>()
-    internal var inlineAutofillDismissed = false
-
     override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle) =
-        if (!Appearance.prefs(this).getBoolean(INLINE_AUTOFILL, false) || (::header.isInitialized && header.floating)) null
+        if (headerInitialized && header.floating) null
         else KeyboardInlineAutofill.request(this, Appearance.palette(this))
 
     override fun onInlineSuggestionsResponse(response: android.view.inputmethod.InlineSuggestionsResponse): Boolean {
-        if (!currentInputStarted || inlineAutofillDismissed || !Appearance.prefs(this).getBoolean(INLINE_AUTOFILL, false)) return false
-        val passwordField = isKeyboardPasswordInput(currentInputEditorInfo?.inputType ?: 0)
-        // Android uses TYPE_ACTION for authentication, including the saved-password picker.
-        // Keep matched data suggestions available for other autofill fields.
-        inlineAutofillSuggestions = response.inlineSuggestions.filter {
-            passwordField || it.info.type == android.view.inputmethod.InlineSuggestionInfo.TYPE_SUGGESTION
-        }
-        refreshBar()
-        return inlineAutofillSuggestions.isNotEmpty()
+        if (!currentInputStarted || !visible || !headerInitialized) return false
+        // A manual Autofill request can return a provider action in any text field.
+        header.inlineAutofill.show(response.inlineSuggestions)
+        return response.inlineSuggestions.isNotEmpty()
     }
 
     internal var toolPane: android.widget.FrameLayout? = null
     internal var clipboardPanel: KeyboardClipboardPanel? = null
-    internal val clipboardHistory = lazy { KeyboardClipboard(this) { clipboardPanel?.historyChanged() } }
+    internal val quickPaste by lazy { KeyboardQuickPaste(this, ::scheduleHeaderRefresh) }
+    internal val clipboardLinkCleaner by lazy { ClipboardLinkCleaner.load(assets) }
+    internal val clipboardHistory = lazy {
+        KeyboardClipboard(this, isPinned = { text -> templates.current().any { it.text == text } },
+            canCollect = { (editorIdentity == null || !privateMode) &&
+                android.content.ComponentName.unflattenFromString(android.provider.Settings.Secure.getString(
+                    contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty())?.packageName == packageName }) {
+            clipboardPanel?.historyChanged()
+        }
+    }
     internal var loadingTemplates = false
     internal val templates by lazy { KeyboardTemplates.get(this) }
 
@@ -328,19 +409,24 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
         if (::header.isInitialized) header.recordingBar.setSpeechActive(active)
     }
 
+    override fun updateRecordingLevel(level: Float) {
+        if (::header.isInitialized) header.recordingBar.setSpeechLevel(level, voice.bluetoothInput)
+    }
+
     override fun showDictationNotice(message: String) {
         if (::header.isInitialized && header.isShown) header.showNotice(message)
     }
 
-    override fun isRecordingEditor(editor: Long) = editor == epoch && !password && dictationTarget?.field?.let(::ownsEditor) == true
+    override fun isRecordingEditor(editor: Long) = !password &&
+        dictationTarget?.let { it.recordingEpoch == editor && ownsEditor(it.field) } == true
 
     override fun beginDictationEditSession() {
-        resetTextImprovement()
-        dictationTarget = captureEditor()?.let { DictationTarget(it, editorSelection(it.connection)) }
+        dictationEditor.beginDictation()
+        dictationTarget = prepareDictationTarget()
     }
 
     override fun rememberDeliveredEdit(editor: Long, text: String, original: String) {
-        if (editor != epoch || privateMode || !isKeyboardToolTextField(currentInputEditorInfo)) return
+        if (!isRecordingEditor(editor) || privateMode || !isKeyboardToolTextField(currentInputEditorInfo)) return
         textImprovement.value.confirmInsertion(text, original)
         refreshBar()
     }
@@ -354,53 +440,21 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
     internal var aliasEnd: Int? = null
     internal var aliasWaitingForTemplates: InputConnection? = null
     internal var deletionCandidate: Pair<InputConnection, String>? = null
+    internal val deletionUndo = ArrayDeque<KeyboardDeletionSnapshot.Swipe>()
 
     internal val editing = EditingState()
 
     internal val textEditHost get() = application as EmbeddedVoiceProvider
 
+    @Deprecated("Only delivered by some editors")
+    override fun onViewClicked(focusChanged: Boolean) {
+        super.onViewClicked(focusChanged)
+        wordEdit.acceptSwipe()
+    }
+
     override fun onUpdateSelection(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {
         super.onUpdateSelection(a,b,c,d,e,f)
-        if (a != c || b != d) {
-            val selectionChanged = observeSelectionForTextEdit(c, d)
-            if (gestures.activeDeleteRepeat == null && (selectionChanged || (::header.isInitialized && header.showsCompactTextEdit))) refreshBar()
-        }
-        discardDictationRestoreIfMoved(c, d)
-        if ((a != c || b != d) && textImprovement.isInitialized()) textImprovement.value.selectionChanged(c, d)
-        val wasRapid = backspace.needsRapidConfirmation
-        val expectedComposition = backspace.onSelectionChanged(currentInputConnection, a, b, c, d, e, f)
-        if (wasRapid && !backspace.needsRapidConfirmation && !expectedComposition && learningAllowed()) historyLearning.discardPending()
-        val expectedSpaceUpdate = gestures.expectedSelection.isBelatedExpectedUpdate(a,c,b,d)
-        if (!expectedSpaceUpdate) gestures.expectedSelection.reset()
-        if (gestures.activeDeleteRepeat == null) selectionForEditorAction(c, d)
-        spaceTap?.let { if (!expectedSpaceUpdate) spaceTap = null }
-        wordEdit.replacement?.let { pending -> if(currentInputConnection?.let { validReplacement(pending,it) }!=true)wordEdit.replacement=null }
-        if (wordEdit.end != null && (c != wordEdit.end || d != wordEdit.end) && currentInputConnection?.let { EditorOps.position(it) } != wordEdit.end?.let { it to it }) clearSlate()
-        
-        if (gestures.movingCursor || gestures.activeDeleteRepeat != null) return
-        val selection = c to d
-        val dragSelection = gestures.spaceDragSelection
-        // The drag already handled this position. An older notification may also arrive after release.
-        if (selection == dragSelection) return
-        val revise = c == d && c >= 0 && (a != c || b != d) &&
-            editing.typedCaret != c && !expectedComposition && !expectedSpaceUpdate &&
-            suggestions.accepted?.let { it.connection === currentInputConnection && it.end == c } != true
-        val typingCaretMoved = editing.typedCaret != null && c == d && c >= 0 && editing.typedCaret != c
-        val isCurrent = (revise || dragSelection != null || typingCaretMoved) &&
-            currentInputConnection?.let { ic ->
-                EditorOps.position(ic) ?: if (typingCaretMoved) readTypingCaret(ic)?.let { it to it } else null
-            } == selection
-        if (dragSelection != null) {
-            if (!isCurrent) return
-            gestures.spaceDragSelection = null
-        }
-        if (!expectedComposition || e < 0 || f != d) refreshCase()
-        if (typingCaretMoved && isCurrent && editing.clearTypingOffer()) refreshBar()
-        if (revise && isCurrent) {
-            currentInputConnection?.let { historyLearning.cancelTypedEdits(it, c) }
-            reviseWordAtCursor()
-        }
-        if (a != c || b != d) scheduleTypedRefresh()
+        handleSelectionUpdate(a, b, c, d, e, f)
     }
     override fun onConfigurationChanged(config: android.content.res.Configuration) {
         super.onConfigurationChanged(config)
@@ -414,8 +468,10 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
             // Android can finish an active editor here and enqueue its final learning writes.
             super.onDestroy()
         } finally {
+            visible = false
             invalidateEditor()
             if (clipboardHistory.isInitialized()) clipboardHistory.value.close()
+            quickPaste.listen(false)
             if (::header.isInitialized) header.disposeTools()
             voice.close()
             keepScreenOn(false)
@@ -423,6 +479,7 @@ class KeyboardService : InputMethodService(), KeyboardVoiceEditor {
             Appearance.prefs(this).unregisterOnSharedPreferenceChangeListener(preferenceListener)
             main.removeCallbacks(reloadAppearance)
             main.removeCallbacks(refreshTyped)
+            main.removeCallbacks(refreshWordMode)
             main.removeCallbacks(flushPersonalContinuations)
             if (systemDictionaryState.isInitialized()) systemDictionary.close()
             typedSuggestions.close()

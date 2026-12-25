@@ -6,7 +6,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.view.View
@@ -34,13 +34,13 @@ internal fun keyboardHaloReserve(resources: Resources, compact: Boolean) =
 
 private class KeyboardWindowBackground(private val root: View, color: Int) : ColorDrawable(color) {
     private var end: Int? = null
-    private var gradient: GradientDrawable? = null
+    private var shade: Drawable? = null
 
     fun update(start: Int, end: Int?) {
         if (color == start && this.end == end) return
         color = start
         this.end = end
-        gradient = end?.let { keyboardThemeBackground(start, it, 0f) }
+        shade = end?.let { keyboardThemeBackground(start, it, 0f) }
         invalidateSelf()
     }
 
@@ -48,10 +48,10 @@ private class KeyboardWindowBackground(private val root: View, color: Int) : Col
         val saved = canvas.save()
         val top = bounds.top + root.paddingTop
         canvas.clipRect(bounds.left, top, bounds.right, bounds.bottom)
-        val shade = gradient
-        if (shade == null) super.draw(canvas) else {
-            shade.setBounds(bounds.left, top, bounds.right, bounds.bottom)
-            shade.draw(canvas)
+        val backdrop = shade
+        if (backdrop == null) super.draw(canvas) else {
+            backdrop.setBounds(bounds.left, top, bounds.right, bounds.bottom)
+            backdrop.draw(canvas)
         }
         canvas.restoreToCount(saved)
     }
@@ -67,10 +67,10 @@ internal fun keyboardWindowBackground(root: View, palette: Palette, compact: Boo
         )
         else -> color
     }
-    val end = if (compact || floating) null else keyboardTheme(root.context)?.gradientEnd(color)
+    val theme = if (compact || floating) null else keyboardTheme(root.context)
     val background = root.background as? KeyboardWindowBackground
         ?: KeyboardWindowBackground(root, fill).also { root.background = it }
-    background.update(fill, end)
+    background.update(fill, theme?.gradientEnd(color))
 }
 
 private fun compactDockMargin(root: View): Int =
@@ -97,40 +97,98 @@ internal fun dockedCompactBounds(root: View): Rect {
     return Rect(root.paddingLeft + margin, bottom - height, root.width - root.paddingRight - margin, bottom)
 }
 
+private val navigationInsets = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
+private val dockedInsets = navigationInsets or WindowInsets.Type.captionBar()
+
+internal fun keyboardNavigationFrameHeight(resources: Resources): Int {
+    val name = if (KeyboardGeometry.landscape(resources)) "navigation_bar_frame_height_landscape"
+        else "navigation_bar_frame_height"
+    val id = resources.getIdentifier(name, "dimen", "android")
+    return if (id != 0) resources.getDimensionPixelSize(id) else 0
+}
+
+@Suppress("DEPRECATION")
+internal fun dockedKeyboardSystemBottom(root: View, window: Window?, insets: WindowInsets?): Int {
+    val reported = insets?.getInsets(dockedInsets)?.bottom ?: 0
+    if (window == null) return reported
+    val decorInsets = window.decorView.rootWindowInsets
+    val decorBottom = decorInsets?.getInsets(dockedInsets)?.bottom ?: 0
+    if (Build.VERSION.SDK_INT <= 32) {
+        val navType = WindowInsets.Type.navigationBars()
+        val windowNav = window.windowManager.currentWindowMetrics.windowInsets.getInsets(navType).bottom
+        val hasBottomBar = windowNav > 0 || (insets?.getInsets(navType)?.bottom ?: 0) > 0 ||
+            (decorInsets?.getInsets(navType)?.bottom ?: 0) > 0
+        if (hasBottomBar) {
+            // Legacy gesture mode can deliver the app inset even while SystemUI draws the full frame over the IME.
+            val frame = keyboardNavigationFrameHeight(root.resources)
+            return maxOf(reported, decorBottom, decorInsets?.stableInsetBottom ?: 0, windowNav, frame)
+        }
+    }
+    if (root.height > 0) return reported
+    // An empty startup frame can report a visible bottom bar as being above the view.
+    val displayBottom = window.windowManager.currentWindowMetrics.windowInsets.getInsets(navigationInsets).bottom
+    return maxOf(reported, decorBottom, displayBottom)
+}
+
+internal fun keyboardExtraBottom(root: View): Int =
+    (KeyboardPreferences.extraBottomDp(Appearance.prefs(root.context)) * root.resources.displayMetrics.density).roundToInt()
+
 /** Keep the painted window edge-to-edge; safe areas constrain controls, not its background. */
 internal fun applyKeyboardWindowLayout(root: View, surface: View?, header: View?, compact: Boolean, insets: WindowInsets): Int {
-    val floating = (header as? KeyboardHeader)?.floating == true
+    val detached = (root.parent as? FloatingKeyboardHost)?.active == true
+    val floating = detached || (header as? KeyboardHeader)?.floating == true
     val capsule = compact && canHideImeStrip
     val window = (root.context as? InputMethodService)?.window?.window
-    window?.let { compactSystemStrip(it, compact) }
+    window?.let { compactSystemStrip(it, compact || detached) }
     val nav = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.captionBar())
     val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
     val left = maxOf(nav.left, cutout.left); val right = maxOf(nav.right, cutout.right)
     val width = root.width.takeIf { it > 0 } ?: root.resources.displayMetrics.widthPixels
-    val landscape = KeyboardGeometry.landscape(root.resources)
     val density = root.resources.displayMetrics.density
-    val unit = KeyboardGeometry.unit(width, root.resources)
-    val bottom = if (floating) maxOf(nav.bottom, cutout.bottom)
-    else if (compact) compactDockBottom(root, insets)
-    else maxOf(nav.bottom, KeyboardGeometry.dockedBottomReserve(unit, root.resources))
+    val systemBottom = if (floating || compact) maxOf(nav.bottom, cutout.bottom)
+    else dockedKeyboardSystemBottom(root, window, insets)
+    val bottom = when {
+        floating -> systemBottom
+        compact -> compactDockBottom(root, insets)
+        else -> systemBottom + keyboardExtraBottom(root)
+    }
     val top = if (floating) maxOf(insets.getInsets(WindowInsets.Type.statusBars()).top, cutout.top)
     else if (capsule) (24 * density).toInt() else keyboardHaloReserve(root.resources, compact)
-    root.setPadding(left, top, right, bottom)
-    val side = if (landscape && !compact) maxOf((width * .05f).toInt(), left, right) else 0
+    val dockedBottomChanged = !floating && !compact && root.paddingBottom != bottom
+    if (!detached) root.setPadding(left, top, right, bottom)
+    // The IME caption can resize during layout, after Android has measured the wrap-content window.
+    // Request a new window measurement with the final bottom padding on the next frame.
+    if (dockedBottomChanged) root.postOnAnimation { root.requestLayout() }
+    // Android can reserve the side navigation bar outside the IME. Count that
+    // space once, alongside the cutout and bars still inside the input view.
+    val metrics = if (!compact && !floating && KeyboardGeometry.landscape(root.resources))
+        window?.windowManager?.currentWindowMetrics else null
+    val outside = ((metrics?.bounds?.width() ?: width) - width).coerceAtLeast(0)
+    // During a 180° rotation getLocationOnScreen can still report the old origin.
+    val displayLeft = if (outside > 0) metrics?.windowInsets?.getInsets(dockedInsets)?.left else null
+    val outsideLeft = ((displayLeft ?: 0) - left).coerceIn(0, outside)
+    val safeLeft = outsideLeft + left
+    val safeRight = outside - outsideLeft + right
+    val centeredInset = if (compact || floating) null else
+        KeyboardGeometry.centeredInset(width + outside, safeLeft, safeRight, root.resources)
+    val leftMargin = centeredInset?.minus(safeLeft) ?: 0
+    val rightMargin = centeredInset?.minus(safeRight) ?: 0
     fun margin(view: View?, start: Int, end: Int) {
         val params = view?.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         if (params.leftMargin == start && params.rightMargin == end) return
         params.leftMargin = start; params.rightMargin = end; view.layoutParams = params
     }
-    margin(surface, if (side > 0) side - left else 0, if (side > 0) side - right else 0)
+    margin(surface, leftMargin, rightMargin)
     val dockEdge = compactDockMargin(root)
     if (floating) margin(header, 0, 0)
     else if (capsule) margin(header, dockEdge, dockEdge)
-    else margin(header, if (side > 0) side - left else 0, if (side > 0) side - right else 0)
-    return nav.bottom
+    else margin(header, leftMargin, rightMargin)
+    return maxOf(systemBottom, insets.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom)
 }
 
 internal fun keyboardWindowInsets(root: View, out: InputMethodService.Insets, compact: Boolean = false) {
+    val host = root.parent as? FloatingKeyboardHost
+    if (host?.active == true) return host.setInsets(out)
     val location = IntArray(2); root.getLocationInWindow(location)
     val top = location[1] + root.paddingTop
     out.contentTopInsets = top
@@ -153,11 +211,14 @@ internal fun keyboardWindowInsets(root: View, out: InputMethodService.Insets, co
     out.touchableRegion.set(location[0], top, location[0] + root.width, location[1] + root.height)
 }
 
+private val needsTransparentSamsungNavigationBar: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+        Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
 /** The opaque input view supplies the navigation background on edge-to-edge Android. */
 @Suppress("DEPRECATION")
 internal fun configureKeyboardWindow(window: Window, background: Int, floating: Boolean = false) {
-    val samsungNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
-        Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    val samsungNavigation = needsTransparentSamsungNavigationBar
     if (initializedKeyboardWindows.put(window, Unit) == null) {
         window.setBackgroundDrawableResource(android.R.color.transparent)
         if (Build.VERSION.SDK_INT >= 30) {

@@ -81,6 +81,7 @@ abstract class BuildSwipeDecoder @Inject constructor(
 val buildSwipeDecoder by tasks.registering(BuildSwipeDecoder::class) {
     source.set(layout.projectDirectory.dir("native"))
     rustFiles.from(fileTree("native") { include("Cargo.toml", "Cargo.lock", "LICENSE", "src/**/*.rs") })
+    rustFiles.from("data/swipe-ru/words.dat", "data/swipe-ru/beam.dat", "data/swipe-ru/context-neural.dat")
     builder.set(layout.projectDirectory.file("build_native.py"))
     sdk.set(androidComponents.sdkComponents.sdkDirectory)
     ndkVersion.set(ndkRevision)

@@ -50,7 +50,7 @@ internal fun KeyboardService.observeTypedWord(ic: InputConnection, beforeEdit: S
             ?.takeIf { PersonalSpellings.numberedLabel(it, surface.russian) && canLearnCandidate(it) } ?: typed
     } else typed
     val history = personalContext(ic, word, around) ?: return null
-    return TypedWordObservation(ic, around.offset + around.selectionEnd, if (surface.russian) "ru" else "en", word, history)
+    return TypedWordObservation(ic, around.offset + around.selectionEnd, surface.keyboardLayout.tag, word, history)
 }
 
 internal fun KeyboardService.finishTypedWord() {
@@ -73,17 +73,29 @@ internal fun KeyboardService.rememberTypedWord(observation: TypedWordObservation
         if (profile.feedback.generation() != expected || !Appearance.prefs(this).getBoolean("learn_words", true))
             return@rememberTyped
         val wasHidden = KeyboardLearning.ignored(this, word)
+        if (language == "ru" && word.length >= 4 && Appearance.prefs(this).getBoolean(KEY_AUTO_CORRECT, true) &&
+            (!profile.words(language).contains(word) || profile.feedback.learnedFromTyping(language, word)) &&
+            typedSuggestions.boundaryCorrection.hasExactMissingSpace(word, history)) return@rememberTyped
         if (wasHidden) PersonalDictionary.restoreSuggestion(this, word, { it() })
         if (!learningStillAllowed(word)) return@rememberTyped
         try {
-            val memory = if (PersonalSpellings.numberedLabel(word, language == "ru")) profile.spellings(language) else profile.words(language)
+            val label = PersonalSpellings.numberedLabel(word, language == "ru")
+            val vocabulary = profile.vocabulary(language)
+            val memory = if (label) profile.spellings(language) else vocabulary.words
             val generation = memory.resetGeneration()
+            val alreadyLearned = memory.contains(word)
+            val implicit = !alreadyLearned || profile.feedback.learnedFromTyping(language, word)
+            val spelling = if (language == "ru" && implicit && !label) word.lowercase(java.util.Locale.ROOT) else word
             // Restoring a hidden suggestion already records this occurrence in the word dictionary.
-            val recordedByRestore = wasHidden && memory === profile.words(language) && memory.contains(word)
-            if (recordedByRestore || (word.length >= 2 && memory.accepts(word) && memory.available() &&
-                (memory.contains(word) || profile.feedback.confirm(language, word, expected)) &&
-                memory.learnIfUnchanged(word, generation))) {
-                typedSuggestions.discardBoundary()
+            val recordedByRestore = wasHidden && !label && alreadyLearned
+            val eligible = word.length >= 2 && memory.accepts(spelling) && memory.available() &&
+                (!implicit || label || vocabulary.allowsImplicitTyping(word))
+            val confirmed = !recordedByRestore && eligible &&
+                (alreadyLearned || profile.feedback.confirm(language, word, expected))
+            val saved = recordedByRestore || confirmed && memory.learnIfUnchanged(spelling, generation)
+            if (saved) typedSuggestions.boundaryCorrection.discardBoundary()
+            val recent = language == "ru" && eligible && word.length >= PersonalTypedWords.RECENT_WORD_LENGTH
+            if (saved || recent) {
                 main.post {
                     val prefix = wordEdit.word
                     if (visible && learningAllowed() && prefix != null && prefix.length >= 2 &&
@@ -97,9 +109,27 @@ internal fun KeyboardService.rememberTypedWord(observation: TypedWordObservation
     }
 }
 
+internal fun KeyboardService.discardCorrectedJoin(language: String, original: String) {
+    if (!learningAllowed()) return
+    historyLearning.cancel(language, original)
+    historyLearning.cancelTypedWord(language, original)
+    val profile = PersonalDictionary.profile(this)
+    val generation = profile.feedback.generation()
+    learningWorker.execute {
+        if (profile.feedback.generation() != generation || !learningStillAllowed(original)) return@execute
+        try {
+            if (profile.feedback.learnedFromTyping(language, original) && profile.words(language).contains(original)) {
+                profile.forget(language, original)
+            } else profile.feedback.discardTypingConfirmation(language, original, generation)
+        } catch (_: java.io.IOException) {
+            android.util.Log.w("GovorunDictionary", "Corrected boundary history could not be removed")
+        }
+    }
+}
+
 internal fun KeyboardService.rememberRevertedCorrection(original: String, replacement: String) {
     if (!learningAllowed() || KeyboardLearning.ignored(this, original)) return
-    val language = if (surface.russian) "ru" else "en"
+    val language = surface.keyboardLayout.tag
     historyLearning.cancel(language, replacement)
     val vocabulary = PersonalDictionary.profile(this).vocabulary(language)
     val memory = vocabulary.words
@@ -114,7 +144,7 @@ internal fun KeyboardService.rememberRevertedCorrection(original: String, replac
             if (!known && original.length !in 2..4) return@execute
             val confirmed = evidence.reject(language, original, replacement, expected)
             if (confirmed && known) memory.learnIfUnchanged(original, generation)
-            typedSuggestions.discardBoundary()
+            typedSuggestions.boundaryCorrection.discardBoundary()
         } catch (_: java.io.IOException) {
             android.util.Log.w("GovorunDictionary", "Correction feedback could not be saved")
         }
@@ -167,14 +197,25 @@ internal fun KeyboardService.discardRecentLearning() {
 
 internal fun KeyboardService.rememberWord(language: String, word: String, previous: String? = null, explicit: Boolean = false,
     continuation: ContinuationChoice? = null,
-    safeContext: List<String>? = currentInputConnection?.let { personalContext(it, word) }) {
-    if (!learningAllowed() || safeContext == null || !canLearnCandidate(word)) return
+    safeContext: List<String>? = currentInputConnection?.let { personalContext(it, word) },
+    onSaved: ((Boolean) -> Unit)? = null) {
+    if (!learningAllowed() || safeContext == null || !canLearnCandidate(word)) {
+        onSaved?.invoke(false)
+        return
+    }
     if (explicit && KeyboardLearning.ignored(this, word)) {
-        PersonalDictionary.restoreSuggestion(this, word, { learningWorker.execute(it) }) { typedSuggestions.discardBoundary() }
+        PersonalDictionary.restoreSuggestion(this, word, { learningWorker.execute(it) }) { restored ->
+            typedSuggestions.boundaryCorrection.discardBoundary()
+            if (onSaved != null) main.post { onSaved(restored) }
+        }
         return
     }
     val vocabulary = PersonalDictionary.profile(this).vocabulary(language)
     val memory = vocabulary.words
+    if (onSaved != null && !memory.accepts(word)) {
+        onSaved(false)
+        return
+    }
     val evidence = PersonalDictionary.profile(this).feedback
     val evidenceGeneration = evidence.generation()
     if (KeyboardTextContext.isSingleDigit(word)) {
@@ -185,23 +226,29 @@ internal fun KeyboardService.rememberWord(language: String, word: String, previo
     }
     val session = epoch
     historyLearning.remember(language, word, previous, memory, explicit) { generation ->
+        var saved = false
         try {
             val known = vocabulary.recognizes(word)
             if (learningStillAllowed(word) && (explicit || known) && evidence.generation() == evidenceGeneration) {
                 val safePrevious = previous?.takeIf(vocabulary::recognizes)
-                if (memory.learnIfUnchanged(word, safePrevious, generation)) typedSuggestions.discardBoundary()
+                saved = memory.learnIfUnchanged(word, safePrevious, generation)
+                if (saved) {
+                    if (explicit) evidence.discardTypingConfirmation(language, word, evidenceGeneration)
+                    typedSuggestions.boundaryCorrection.discardBoundary()
+                }
                 if (continuation != null) savePersonalContinuation(language, continuation.copy(history = safeContext), word, retyped = explicit)
             }
         } catch (_: java.io.IOException) {
-            main.post { if (epoch == session) { status = "Не удалось запомнить исправление"; refreshBar() } }
+            if (onSaved == null) main.post { if (epoch == session) { status = "Не удалось запомнить исправление"; refreshBar() } }
         }
+        if (onSaved != null) main.post { onSaved(saved) }
     }
 }
 
 internal fun KeyboardService.beforeHistoryEdit(connection: android.view.inputmethod.InputConnection, deletion: Boolean = false,
     letters: Boolean = false, beforeEdit: SurroundingText? = null, rapidPrefix: String? = null): SurroundingText? {
     if (deletion || letters) RecoveryText.clear()
-    return if (learningAllowed()) historyLearning.beforeEdit(connection, if (surface.russian) "ru" else "en", deletion, letters, backspace, beforeEdit, rapidPrefix) else null
+    return if (learningAllowed()) historyLearning.beforeEdit(connection, surface.keyboardLayout.tag, deletion, letters, backspace, beforeEdit, rapidPrefix) else null
 }
 
 internal fun KeyboardService.rememberExactSpelling(language: String, word: String) {
@@ -248,7 +295,7 @@ private fun KeyboardService.hideContinuation(word: String, choice: ContinuationC
 }
 
 internal fun KeyboardService.forgetSuggestion(word: String) {
-    val language = if (surface.russian) "ru" else "en"
+    val language = surface.keyboardLayout.tag
     val choice = suggestions.offer.continuation
     if (wordEdit.word == "" && choice != null && learningAllowed()) {
         hideContinuation(word, choice, language)
@@ -265,13 +312,13 @@ private fun KeyboardService.forgetWord(word: String, language: String) {
     learningWorker.execute {
         try {
             PersonalDictionary.profile(this).forget(language, word)
-            typedSuggestions.discardBoundary()
+            typedSuggestions.boundaryCorrection.discardBoundary()
         } catch (_: java.io.IOException) {
             main.post { status = "Не удалось удалить слово из личных подсказок"; refreshBar() }
         }
     }
     typedSuggestions.cancel()
-    typedSuggestions.discardBoundary()
+    typedSuggestions.boundaryCorrection.discardBoundary()
     suggestions.forget(word)
     refreshBar()
 }

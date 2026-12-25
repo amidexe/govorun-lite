@@ -3,6 +3,9 @@ package com.govorun.lite.transcriber
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 
+internal fun isBluetoothMicrophone(type: Int?): Boolean =
+    type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type == AudioDeviceInfo.TYPE_BLE_HEADSET
+
 /** A session's stable device identity; a Bluetooth communication sink can represent its matching input. */
 internal data class MicrophoneDevice(val id: Int, val type: Int) {
     val phone: Boolean get() = type == AudioDeviceInfo.TYPE_BUILTIN_MIC
@@ -37,7 +40,7 @@ internal class MicrophoneChoice(private val headset: Boolean, available: List<Mi
 
     companion object {
         fun usable(type: Int, mode: Int): Boolean = priority(type) != null &&
-            (mode == AudioManager.MODE_NORMAL || type !in setOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+            (mode == AudioManager.MODE_NORMAL || !isBluetoothMicrophone(type))
 
         fun priority(type: Int): Int? = when (type) {
             AudioDeviceInfo.TYPE_USB_HEADSET -> 0
@@ -52,9 +55,10 @@ internal class MicrophoneChoice(private val headset: Boolean, available: List<Mi
 }
 
 /** Android drops requests on disconnection: every open must submit again, regardless of the reported sink. */
-internal class MicrophoneCommunication<T>(private val set: (T) -> Boolean, private val clear: () -> Unit) {
-    var owned = false
+internal class MicrophoneCommunication<T : Any>(private val set: (T) -> Boolean, private val clear: () -> Unit) {
+    val owned get() = device != null
+    var device: T? = null
         private set
-    @Synchronized fun request(device: T): Boolean = set(device).also { if (it) owned = true }
-    @Synchronized fun close() { if (owned) { owned = false; clear() } }
+    @Synchronized fun request(device: T): Boolean = set(device).also { if (it) this.device = device }
+    @Synchronized fun close() { if (owned) { device = null; clear() } }
 }

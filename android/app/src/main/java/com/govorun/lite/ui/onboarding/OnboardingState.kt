@@ -6,6 +6,8 @@ import com.govorun.lite.util.RecordingModePrefs
 data class OnboardingState(
     val step: OnboardingStep = OnboardingStep.WELCOME,
     val micGranted: Boolean = false,
+    val microphoneDeferred: Boolean = false,
+    val micDeclined: Boolean = false,
     val micDenied: Boolean = false,
     val modelReady: Boolean = false,
     val recording: Boolean = false,
@@ -16,6 +18,7 @@ data class OnboardingState(
     val keyboardInvitation: Boolean = false,
     val includeMicrophone: Boolean = true,
     val repairing: Boolean = false,
+    val replay: Boolean = false,
     val repairInput: Boolean = false,
     val birdServiceEnabled: Boolean = false,
     val birdShortcutEnabled: Boolean = false,
@@ -29,6 +32,12 @@ data class OnboardingState(
     val otherKeyboardEnabled: Boolean = false,
     val recordingMode: String = RecordingModePrefs.REPEAT_TAP,
 ) {
+    // A refusal only enables the existing Next action. It never advances setup by itself.
+    val canDeferMicrophone get() = step == OnboardingStep.TRY_IT && !micGranted &&
+        (micDeclined || micDenied || microphoneDeferred) && !repairing && !replay &&
+        (!switchSurface || keyboardInvitation)
+    val deferredKeyboard get() = microphoneDeferred && !micGranted && !repairing &&
+        surface == DictationSurface.KEYBOARD
     val permissionOnly: Boolean get() = switchSurface || repairing
     val directSetup: Boolean get() = keyboardOnlySetup || repairing && activeSurface == DictationSurface.KEYBOARD
 
@@ -43,7 +52,7 @@ data class OnboardingState(
     val canContinue: Boolean
         get() = when (step) {
             OnboardingStep.WELCOME -> true
-            OnboardingStep.TRY_IT -> micGranted
+            OnboardingStep.TRY_IT -> micGranted || canDeferMicrophone
             OnboardingStep.DICTATION_SURFACE -> when (surface) {
                 DictationSurface.BIRD -> accessibilityReady && otherKeyboardSelected
                 DictationSurface.KEYBOARD -> keyboardEnabled && keyboardSelected
@@ -97,3 +106,16 @@ internal val OnboardingState.nextSurfaceSetup: SurfaceSetup?
         }
         null -> null
     }
+
+internal object OnboardingSavedState {
+    const val MIC = "setup_microphone_step"
+    const val MIC_DECLINED = "setup_microphone_declined"
+    const val REPAIR_INPUT = "repair_input_step"
+    const val SURFACE = "dictation_surface"
+    const val PENDING_SETUP = "surface_pending_setup"
+    const val RETURNED_SETUP = "surface_returned_setup"
+    const val WAITING_FOR_PICKER = "surface_waiting_for_picker"
+    const val SETUP_LOST_FOCUS = "surface_setup_lost_focus"
+    const val REPLAY_INITIAL_SURFACE = "replay_initial_surface"
+    const val RECORDING_MODE = "onboarding_recording_mode"
+}

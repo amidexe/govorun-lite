@@ -7,9 +7,6 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[features]
-private-fixtures = []
-
 [dependencies]
 govorun-core = { path = "../core" }
 govorun-document-store = { path = "../document-store" }

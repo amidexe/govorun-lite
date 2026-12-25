@@ -1,6 +1,8 @@
 package com.govorun.lite.ui
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
@@ -19,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.govorun.lite.LiteApp
+import com.govorun.lite.settings.AdditionalFeaturesPrefs
 import com.govorun.lite.settings.SettingsController
 import com.govorun.lite.settings.AndroidSettingsModule
 import com.govorun.lite.R
@@ -33,9 +36,12 @@ import com.govorun.lite.ui.settings.SettingsUiState
 import com.govorun.lite.util.AccessibilityHelper
 import com.govorun.lite.util.DictationSurfaceSettings
 import com.govorun.lite.util.KeyboardInputPrefs
+import com.govorun.lite.util.DictionaryRegexPrefs
+import com.govorun.lite.util.Prefs
 import kotlinx.coroutines.launch
 import com.govorun.lite.stylization.diagnosticOrElse
 import com.govorun.lite.network.NetworkPolicy
+import com.govorun.lite.network.NetworkRefusal
 
 /**
  * Compose shell: renders snapshots and handles Android navigation.
@@ -62,12 +68,16 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         snapshotReader = SettingsSnapshotReader(this)
         settings = AndroidSettingsModule.create(this)
+        val networkRefusal = intent.getStringExtra(EXTRA_NETWORK_REFUSAL)?.let { name ->
+            NetworkRefusal.entries.firstOrNull { it.name == name }
+        }
         setContent {
             GovorunTheme {
                 SettingsScreen(
                     uiState,
                     initialPage = com.govorun.lite.ui.settings.SettingsPage.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_PAGE) },
                     openNetwork = intent.getBooleanExtra(EXTRA_NETWORK, false),
+                    networkRefusal = networkRefusal,
                     openKeyboardAdvanced = keyboardAdvanced,
                     openAbout = intent.getBooleanExtra(EXTRA_ABOUT, false),
                     openBird = intent.getBooleanExtra(EXTRA_BIRD, false),
@@ -136,6 +146,11 @@ class SettingsActivity : ComponentActivity() {
                 NetworkPolicy.setOffline(this, event.enabled)
                 (application as LiteApp).keyboardSettingsChanged()
             }
+            is SettingsEvent.SetAdditionalFeatures -> {
+                AdditionalFeaturesPrefs.setEnabled(this, event.enabled)
+                if (!event.enabled) (application as LiteApp).keyboardSettingsChanged()
+            }
+            is SettingsEvent.SetDictionaryRegex -> DictionaryRegexPrefs.write(this, event.enabled)
             SettingsEvent.OpenStylization -> open(StylizationActivity::class.java)
             SettingsEvent.OpenAccount -> open(AccountActivity::class.java)
             SettingsEvent.OpenSubscription -> open(SubscriptionActivity::class.java)
@@ -205,6 +220,16 @@ class SettingsActivity : ComponentActivity() {
     companion object {
         internal const val EXTRA_PAGE = "settings_page"
         const val EXTRA_NETWORK = "open_network"
+        private const val EXTRA_NETWORK_REFUSAL = "network_refusal"
+
+        internal fun openNetwork(context: Context, refusal: NetworkRefusal?) {
+            val intent = Intent(context, SettingsActivity::class.java)
+                .putExtra(EXTRA_NETWORK, true)
+                .putExtra(EXTRA_NETWORK_REFUSAL, refusal?.name)
+            if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+
         internal const val EXTRA_ABOUT = "open_about"
         internal const val EXTRA_BIRD = "open_bird"
         internal const val EXTRA_DICTATION_CONTROLS = "open_dictation_controls"

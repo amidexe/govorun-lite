@@ -54,6 +54,8 @@ import com.govorun.lite.account.shouldFinishAccountLogin
 import com.govorun.lite.account.AuthProvider
 import com.govorun.lite.account.GovorunAccountRepository
 import com.govorun.lite.account.StarterActivationHandoff
+import com.govorun.lite.network.NetworkPolicy
+import com.govorun.lite.network.NetworkRefusal
 import com.govorun.lite.ui.design.GovorunTheme
 import com.product.ui.productCardColors
 import com.product.ui.ProductDivider
@@ -78,15 +80,19 @@ class AccountActivity : ComponentActivity() {
                         finishAccountLogin(this@AccountActivity)
                     }
                 }
+                var loginError by rememberSaveable { mutableStateOf(intent.getStringExtra(EXTRA_LOGIN_ERROR)) }
                 val starterRequested = StarterActivationHandoff.pending(this)
                 AccountScreen(
-                    state = state,
+                    state = if (!state.signedIn && state.message == null) state.copy(message = loginError) else state,
                     starterRequested = starterRequested,
                     stylizationRequested = intent.getBooleanExtra(EXTRA_RETURN_TO_STYLIZATION, false),
                     finishingLogin = completingLogin,
                     onBack = ::finish,
                     onOpenSubscription = { startActivity(Intent(this, SubscriptionActivity::class.java)) },
-                    onLogin = {
+                    onOpenNetwork = { SettingsActivity.openNetwork(this, it) },
+                    onLogin = login@{
+                        if (NetworkPolicy.activeRefusal(this) != null) return@login
+                        loginError = null
                         completingLogin = true
                         if (intent.getBooleanExtra(EXTRA_RETURN_TO_SUBSCRIPTION, false)) {
                             AccountLoginReturnHandoff.beginSubscription(this)
@@ -110,13 +116,9 @@ class AccountActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        GovorunAccountRepository.clearAbandonedLogin()
-    }
-
     companion object {
         const val EXTRA_RETURN_TO_SUBSCRIPTION = "return_to_subscription"
+        internal const val EXTRA_LOGIN_ERROR = "login_return_error"
         const val EXTRA_RESUME_LOGIN = "resume_explicit_login"
         internal const val EXTRA_FROM_UPGRADE_SETUP = "from_upgrade_setup"
         const val EXTRA_RETURN_TO_STYLIZATION = "return_to_stylization"
@@ -143,6 +145,7 @@ internal fun AccountScreen(
     onKeepLocalData: () -> Unit,
     onRequestDataSync: () -> Unit,
     onOpenSubscription: () -> Unit = {},
+    onOpenNetwork: (NetworkRefusal) -> Unit = {},
     stylizationRequested: Boolean = false,
     finishingLogin: Boolean = false,
 ) {
@@ -172,7 +175,7 @@ internal fun AccountScreen(
                 item { AccountSubscriptionCard(state, onOpenSubscription) }
                 item { AccountDevicesSummaryCard(state, onOpen = { devicesOpen = true }) }
             } else if (!state.deviceLimitReached) {
-                item { AccountLoginCard(state, starterRequested, onLogin, onRetry, stylizationRequested) }
+                item { AccountLoginCard(state, starterRequested, onLogin, onRetry, onOpenNetwork, stylizationRequested) }
             }
             if (!state.signedIn && !finishingLogin) {
                 item { TextButton(onClick = onOpenSubscription) { Text("Подписка и лимиты") } }
@@ -190,8 +193,11 @@ private fun AccountLoginCard(
     starterRequested: Boolean,
     onLogin: (AuthProvider) -> Unit,
     onRetry: () -> Unit,
+    onOpenNetwork: (NetworkRefusal) -> Unit,
     stylizationRequested: Boolean,
 ) {
+    val networkRefusal = state.networkRefusal
+    val canSignIn = state.available && networkRefusal == null
     Card(
         modifier = Modifier.productFeedCard(),
         shape = RoundedCornerShape(ProductTokens.Radius.Card),
@@ -242,34 +248,38 @@ private fun AccountLoginCard(
                     style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("Повторить") }
             } else {
-                if (!stylizationRequested) Text(
-                    if (starterRequested) {
-                        "После входа новый аккаунт получит пробный доступ без карты и подписки. " +
-                            "Если вы уже пользовались Говоруном, мы восстановим ваш текущий доступ."
-                    } else {
-                        "Войдите, чтобы попробовать улучшение диктовки и синхронизировать настройки, словарь, стили и статистику."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                state.message?.let {
-                    Text(
-                        it,
-                        modifier = Modifier.padding(top = ProductTokens.Spacing.Lg),
+                if (networkRefusal != null) {
+                    NetworkStatus(networkRefusal, onOpenNetwork = onOpenNetwork)
+                } else {
+                    if (!stylizationRequested) Text(
+                        if (starterRequested) {
+                            "После входа новый аккаунт получит пробный доступ без карты и подписки. " +
+                                "Если вы уже пользовались Говоруном, мы восстановим ваш текущий доступ."
+                        } else {
+                            "Войдите, чтобы попробовать улучшение диктовки и синхронизировать настройки, словарь, стили и статистику."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    state.message?.let {
+                        Text(
+                            it,
+                            modifier = Modifier.padding(top = ProductTokens.Spacing.Lg),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
                 AccountLoginLegalNotice(compact = stylizationRequested)
                 Button(
-                    enabled = state.available,
+                    enabled = canSignIn,
                     onClick = { onLogin(AuthProvider.YANDEX) },
                     modifier = Modifier.fillMaxWidth().padding(top = ProductTokens.Spacing.Xl),
                 ) {
                     Text("Продолжить с Яндексом")
                 }
                 OutlinedButton(
-                    enabled = state.available && BuildConfig.BUILD_TYPE != "billingTest",
+                    enabled = canSignIn && BuildConfig.BUILD_TYPE != "billingTest",
                     onClick = { onLogin(AuthProvider.VK) },
                     modifier = Modifier.fillMaxWidth().padding(top = ProductTokens.Spacing.Lg),
                 ) {

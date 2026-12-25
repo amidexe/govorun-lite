@@ -1,4 +1,7 @@
 <resources>
+    <string name="keyboard_height_title">Keyboard height</string>
+    <string name="keyboard_height_portrait">Portrait</string>
+    <string name="keyboard_height_landscape">Landscape</string>
     <string name="embedded_keyboard_label">Клавиатура Говоруна</string>
     <string name="embedded_subtype_ru" translatable="false">Русский (Россия)</string>
     <string name="embedded_subtype_en" translatable="false">English (US)</string>
@@ -8,7 +11,12 @@
     <string name="keyboard_compact_in_landscape_summary">Turn off to open with the full keyboard.</string>
     <string name="keyboard_delete_acceleration">Backspace acceleration</string>
     <string name="keyboard_delete_acceleration_summary">Holding Backspace deletes words at increasing speed in text fields. In regular mode, it deletes one character at a time at a steady rate.</string>
+    <string name="keyboard_split">Split keyboard</string>
+    <string name="keyboard_join">Join keyboard</string>
     <string name="keyboard_command_settings">Keyboard settings</string>
+    <string name="keyboard_command_left">Move cursor left</string>
+    <string name="keyboard_command_right">Move cursor right</string>
+    <string name="keyboard_command_emoji">Emoji</string>
     <string name="keyboard_panel_modes">Keyboard modes</string>
     <string name="keyboard_panel_mode_full">Full keyboard</string>
     <string name="keyboard_panel_mode_compact">Compact panel</string>
@@ -22,4 +30,9 @@
     <string name="keyboard_vibration_settings_unavailable">Open the phone settings and look for vibration under Sound.</string>
     <string name="keyboard_fold_action">Collapse keyboard</string>
     <string name="keyboard_expand_action">Expand keyboard</string>
+    <string name="keyboard_float_keys">Floating keyboard</string>
+    <string name="keyboard_dock_keys">Dock keyboard</string>
+    <string name="keyboard_move_keys">Move or resize keyboard</string>
+    <string name="keyboard_reset_keys">Reset keyboard size and position</string>
+    <string name="keyboard_release_dock">Release to dock</string>
 </resources>

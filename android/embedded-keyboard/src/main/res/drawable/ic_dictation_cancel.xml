@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from Phosphor XCircle Regular (MIT), revision 2b75f3ad12b420c9504ef05df8d2564a28f8500e. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M21,12 A9,9 0,1 1,3 12 A9,9 0,1 1,21 12 M9,9 L15,15 M15,9 L9,15" />
+</vector>

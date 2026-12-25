@@ -22,6 +22,9 @@ internal class EditorWordState {
         private set
     var replacement: ManualReplacement? = null
 
+    // A deliberate edit ends one-tap swipe undo, but the next word still needs a space.
+    fun acceptSwipe() { undo = null }
+
     fun track(word: String, end: Int?, suffix: String = "") {
         this.word = word
         this.end = end

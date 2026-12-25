@@ -9,6 +9,9 @@ import ru.govorun.keyboard.KeyboardHeader
 internal fun KeyboardHeader.voiceAccessibilityDelegate(): View.AccessibilityDelegate = object : View.AccessibilityDelegate() {
     override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(host, info)
+        if (recordingBar.bluetoothInput && phase == ru.govorun.keyboard.VoicePhase.LISTENING) {
+            info.stateDescription = "Запись с микрофона Bluetooth-гарнитуры"
+        }
         if (floatingDock.collapsed || canHold() || (canConfirm() && !heldRecording)) info.addAction(
             AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
                 when {

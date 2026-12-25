@@ -50,6 +50,7 @@ import com.adamglin.phosphoricons.regular.CloudSlash
 import com.adamglin.phosphoricons.regular.Gear
 import com.adamglin.phosphoricons.regular.SquaresFour
 import com.adamglin.phosphoricons.regular.Star
+import com.adamglin.phosphoricons.regular.GameController
 import com.adamglin.phosphoricons.regular.UserCircle
 import com.govorun.lite.network.NetworkPolicy
 import kotlinx.coroutines.launch
@@ -62,6 +63,7 @@ internal fun HomeDrawerLayout(
     openNetworkRequest: Int,
     productsNotice: String? = null,
     showAccount: Boolean = true,
+    showTypingGame: Boolean = false,
     content: @Composable (openDrawer: () -> Unit) -> Unit,
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -97,6 +99,11 @@ internal fun HomeDrawerLayout(
                                 PhosphorIcons.Regular.UserCircle,
                                 if (account.signedIn) account.displayName else "Войти",
                             ) { navigate(HomeEvent.OpenAccount) }
+                        }
+                        if (showAccount && showTypingGame) {
+                            DrawerItem(PhosphorIcons.Regular.GameController, "Тренажёр печати") {
+                                navigate(HomeEvent.OpenTypingGame)
+                            }
                         }
                         DrawerItem(PhosphorIcons.Regular.Star, "Оставить отзыв") { navigate(HomeEvent.OpenReview) }
                         DrawerItem(

@@ -4,6 +4,11 @@
   "licence": "MIT; full notice in assets/third_party_licenses.txt",
   "changes": "Convert SVGs to Android VectorDrawable with theme tint. Adapt Return and Caps Lock as described per asset.",
   "assets": {
+    "ic_keyboard_cut.xml": {
+      "source": "assets/regular/scissors.svg",
+      "gitBlobSha": "9800e6c8b7ac25707cca4567d84eb5c089b6f7e3",
+      "svgSha256": "54180ec6ac157bafe78c40b16a0a03b588886e1e86497241c97ba9f4aacdeab8"
+    },
     "ic_shift.xml": {
       "source": "assets/regular/arrow-fat-up.svg",
       "gitBlobSha": "331dd405df068318b63d820b40684f2f24cf31f6",
@@ -66,6 +71,21 @@
       "gitBlobSha": "89e1e61302a8da97147f75cbb58262c19a2840ae",
       "svgSha256": "96646775c552eb7944a88071ec3d7b93f28fd0e19ae995cfb52957403e38422e"
     },
+    "ic_emoji_pin_active.xml": {
+      "source": "assets/fill/push-pin-fill.svg",
+      "gitBlobSha": "ed35c2de6c77bfc616cc7c7c9f9622451c0aa9f1",
+      "svgSha256": "b3a7a363401c6e09ccd0fc5a7f6813c3183dab69b07eaca3419acf2fafe942b3"
+    },
+    "ic_emoji_clock.xml": {
+      "source": "assets/regular/clock.svg",
+      "gitBlobSha": "decf49eea1e2d6cdb5b569c140f8dd89b294a963",
+      "svgSha256": "b8c6c2899d2b9af48a55ba02ba6d7faf89b757915772dd24f5397f7b0d02aa5c"
+    },
+    "ic_emoji_clock_active.xml": {
+      "source": "assets/fill/clock-fill.svg",
+      "gitBlobSha": "329df688d5309eebd386860572e2610fbc2a2554",
+      "svgSha256": "4abe98cfc61350de60baf70ce93e85b3a9acbb80e34f9cf19688661aaddbc140"
+    },
     "ic_emoji_pin.xml": {
       "source": "assets/regular/push-pin.svg",
       "gitBlobSha": "26dd7b80c9d4b6265ac9d14aa1a36a7092fe28be",
@@ -75,6 +95,121 @@
       "source": "assets/regular/text-aa.svg",
       "gitBlobSha": "ec412dc7dc832fbe4e239c541aae601f6398db77",
       "svgSha256": "e964560ce335191f6bfc660ee8be894d6459561516152f9fceaddb0b8d00b0d2"
+    },
+    "ic_clipboard_clock.xml": {
+      "source": "assets/regular/clock-counter-clockwise.svg",
+      "gitBlobSha": "d05eb178d06a2ba9509196f3d7fddcd596cff1ae",
+      "svgSha256": "06aa1cb0d2664789232f4addb1c5932c8ce14e48465c8e8fb09a651b619b44e3"
+    },
+    "ic_clipboard_bookmark.xml": {
+      "source": "assets/regular/bookmark-simple.svg",
+      "gitBlobSha": "8429ae980f31ab0861403238fa77206bc5053f88",
+      "svgSha256": "493a836009ab98f8d4ca84f088cc03f2785cdee86daa1643e003865ff3168b41"
+    },
+    "ic_clipboard_expand.xml": {
+      "source": "assets/regular/arrows-out-simple.svg",
+      "gitBlobSha": "359b13fb451ee16945fb58e8a4a3690d172e9fb9",
+      "svgSha256": "df766bb615bf2ec178d2fa0e095684b4da0ecc6eba1f228ffba00139f16a4611"
+    },
+    "ic_clipboard_collapse.xml": {
+      "source": "assets/regular/arrows-in-simple.svg",
+      "gitBlobSha": "d18668e7d990d64c3bd235e02abdffd14db252ba",
+      "svgSha256": "07f22540ba343ad71cb9afab17d3bf62c1475c899a1ba6379bcafb738c7a750f"
+    },
+    "ic_clipboard_more.xml": {
+      "source": "assets/regular/dots-three-vertical.svg",
+      "gitBlobSha": "321aa93efb6bdd76bfcb00869e9141419be0f0f2",
+      "svgSha256": "85fdecd2193efcd7e80a83607b66d2680fef8f3d1e93380c26f9851b24edbd01"
+    },
+    "ic_emoji_reactions.xml": {
+      "source": "assets/regular/heart.svg",
+      "gitBlobSha": "c7248cb254afd2e3617098ea27cd2274ccecd550",
+      "svgSha256": "312dee73d1d969631d5498012f619ccf4edbdf31e1be3e65af4f4f1b3ac1b2dd"
+    },
+    "ic_emoji_nature.xml": {
+      "source": "assets/regular/paw-print.svg",
+      "gitBlobSha": "ec1c15277d3bc3cdf34bd59c1d029ad10371d0e0",
+      "svgSha256": "da36f1f7ed3d7f32262863c8d0d21230042f5b023e4ca8802a66f400d889d0f6"
+    },
+    "ic_emoji_food.xml": {
+      "source": "assets/regular/pizza.svg",
+      "gitBlobSha": "25eab5a2dbe06e1ee01270bec79715499d4df8bc",
+      "svgSha256": "f9613812efeac9cc2f2e2c1e5c6ce62c7aa8dd97aebebf2540766451f26e0c8a"
+    },
+    "ic_emoji_activities.xml": {
+      "source": "assets/regular/soccer-ball.svg",
+      "gitBlobSha": "da89dc16a2c6d072efc8a5a925aa763aeebc72a4",
+      "svgSha256": "32f4b1b42d041b9b7ba35cd16230bcb478955259df609402ffd96ea731d115a3"
+    },
+    "ic_emoji_travel.xml": {
+      "source": "assets/regular/car.svg",
+      "gitBlobSha": "b254ea483aaaa80ecb374ea1f86e9d8381ecd54a",
+      "svgSha256": "394e30a020b4e1dbe4dc789f0161e607142211b4b0f65f97855ec1de4ad2397b"
+    },
+    "ic_emoji_objects.xml": {
+      "source": "assets/regular/lightbulb.svg",
+      "gitBlobSha": "bc72b9e2ed5798cfa78b3a0d478101dc6459161b",
+      "svgSha256": "b61e4d9685a1d74e579a7dbbe0d5222bdf8dcdcaf5b67825a17ff45363e4fadd"
+    },
+    "ic_emoji_symbols.xml": {
+      "source": "assets/regular/shapes.svg",
+      "gitBlobSha": "4fd1ac7b0a9dc47fd7971956fdc3568277c4570c",
+      "svgSha256": "c75e2c304e0383be46b1b8e8895baf8d17ef656c9c9a72cb29a3fb95216853df"
+    },
+    "ic_emoji_flags.xml": {
+      "source": "assets/regular/flag.svg",
+      "gitBlobSha": "fa4c65eef1281841b7d21decf7d4a26e058b9e9f",
+      "svgSha256": "2460f65cc31b6c3ab52ff936b56cfd38b3f179aab5c27fbd810f177d0c7ad24d"
+    },
+    "ic_emoji_people.xml": {
+      "source": "assets/regular/hand-waving.svg",
+      "gitBlobSha": "130a200aeafe23e5f3f2834ed7fcc02a6f898a99",
+      "svgSha256": "07c4c9d18c9a4c86508fde52cddaf95aa1499552c99bfeebc404d5b991fdf41f"
+    },
+    "ic_bluetooth_input.xml": {
+      "source": "assets/regular/bluetooth.svg",
+      "gitBlobSha": "718bc0a8594fe031f13f3e18e45f4f3a32c274ba",
+      "svgSha256": "b7acd2d97b06217902bfe61cafd4dda5432a0823ebee5cca8a26175efab46b91"
+    },
+    "ic_keyboard_plus_minus.xml": {
+      "source": "assets/regular/plus-minus.svg",
+      "gitBlobSha": "072c12eb32e0427370ed7c0246e5b357884d791a",
+      "svgSha256": "69f57daac8cfa870b406f70915aad73f6ec24f18bb0fd49acaa6321944c60ad8"
+    },
+    "ic_keyboard_arrow_left.xml": {
+      "source": "assets/regular/arrow-left.svg",
+      "gitBlobSha": "0d0558ab264327028be5cc2443d27f50ef9f4b38",
+      "svgSha256": "3c2001cf957d182fc54927e4b286cc8cf66dd97830f441ca2650d42a63a9006a"
+    },
+    "ic_keyboard_arrow_right.xml": {
+      "source": "assets/regular/arrow-right.svg",
+      "gitBlobSha": "7ef927ee191294774c75c796cb85311c4a0c01a1",
+      "svgSha256": "e45bc4a12592b8723110db42c6deffdf177e4fe7704cf50324963fa0a59b2d74"
+    },
+    "ic_keyboard_caret_down.xml": {
+      "source": "assets/regular/caret-down.svg",
+      "gitBlobSha": "c6e84e840434f8d913527e9bf72aeeffc1261d7f",
+      "svgSha256": "53f0cf2d0b144ac3cb07e353e0cd0853ffb3ed432d741460ce288edfcb0924b1"
+    },
+    "ic_keyboard_hash.xml": {
+      "source": "assets/regular/hash.svg",
+      "gitBlobSha": "4d298adcfa7af47a6f1d2694c7dda5a163ed2eaf",
+      "svgSha256": "d4bbccddbcd96657fdc42f1c2e4fe50d5fd6a6ab7fdc4321a95b577060b7c745"
+    },
+    "ic_keyboard_code.xml": {
+      "source": "assets/regular/code.svg",
+      "gitBlobSha": "3efc4c4f2c08a282b4d83c5dde2ef7a67ad11ce8",
+      "svgSha256": "882462ff89cc7b864cb2af1a3a2660bd796f01bdac35b6d4cff7c131fb74e3dc"
+    },
+    "ic_keyboard_sigma.xml": {
+      "source": "assets/regular/sigma.svg",
+      "gitBlobSha": "3baee479b3725a2bca33bd9bdc68b7fde134b783",
+      "svgSha256": "5948dc6b3a4c2b8ce9bedf0e39d0a1a5bc212f6522ca8f66cad24fa506c854b2"
+    },
+    "ic_keyboard_star.xml": {
+      "source": "assets/regular/star.svg",
+      "gitBlobSha": "4e640f4895f9b27bbcc29d23ee98ce70e8b7da1c",
+      "svgSha256": "165cd96e51d60442fb9c7aa89592fa6ef28f22d18368c85771be302c2e977101"
     }
   }
 }
